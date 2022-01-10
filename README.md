@@ -112,6 +112,11 @@ sudo apt-get install build-essential libevent-dev
 sudo pkg_add autoconf automake libtool libevent
 ```
 
+##### macOS
+```
+brew install autoconf automake libtool
+```
+
 ##### Other
 Please submit a pull request to add dependencies for your system, or update these.
 
