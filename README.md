@@ -112,6 +112,19 @@ sudo apt-get install build-essential libevent-dev
 sudo pkg_add autoconf automake libtool libevent
 ```
 
+##### macOS
+```
+brew install autoconf automake libtool
+```
+
+##### Apple M1
+
+Add environment variables as follows before running configure.
+```
+export CPATH=/opt/homebrew/include
+export LIBRARY_PATH=/opt/homebrew/lib
+```
+
 ##### Other
 Please submit a pull request to add dependencies for your system, or update these.
 
