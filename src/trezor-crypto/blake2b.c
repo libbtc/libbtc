@@ -33,7 +33,11 @@ typedef struct blake2b_param__
     uint8_t  reserved[14];  /* 32 */
     uint8_t  salt[BLAKE2B_SALTBYTES]; /* 48 */
     uint8_t  personal[BLAKE2B_PERSONALBYTES];  /* 64 */
+#ifdef __GNUC__
 } __attribute__((packed)) blake2b_param;
+#else
+} blake2b_param;
+#endif
 
 static const uint64_t blake2b_IV[8] =
 {

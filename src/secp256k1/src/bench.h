@@ -10,7 +10,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "sys/time.h"
+#ifdef WIN32
+#  include "winsock.h"
+#else
+#  include "sys/time.h"
+#endif
 
 static int64_t gettime_i64(void) {
     struct timeval tv;

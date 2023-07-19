@@ -186,13 +186,14 @@ btc_bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* strsize
 
 void btc_pubkey_from_key(const btc_key* privkey, btc_pubkey* pubkey_inout)
 {
+    const btc_bool compressed = true;
     if (pubkey_inout == NULL || privkey == NULL)
         return;
 
-    size_t in_out_len = BTC_ECKEY_COMPRESSED_LENGTH;
+    size_t in_out_len = compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH;
 
-    btc_ecc_get_pubkey(privkey->privkey, pubkey_inout->pubkey, &in_out_len, true);
-    pubkey_inout->compressed = true;
+    btc_ecc_get_pubkey(privkey->privkey, pubkey_inout->pubkey, &in_out_len, compressed);
+    pubkey_inout->compressed = compressed;
 }
 
 

@@ -6,6 +6,13 @@ SET(CMAKE_C_STANDARD_REQUIRED TRUE)
 SET(LIBBTC_NAME btc)
 PROJECT(lib${LIBBTC_NAME} VERSION 0.1)
 
+IF (MSVC)
+    add_definitions(-DWIN32)
+ENDIF (MSVC)
+
+FILE(GLOB SOURCES src/*.c)
+#list(REMOVE_ITEM SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/net.c)
+
 INCLUDE(CTest)
 SET(USE_TESTS ${CMAKE_TESTING_ENABLED})
 SET(WITH_TOOLS TRUE CACHE BOOL "enable bitcoin tool cli application")
@@ -54,6 +61,11 @@ IF(WITH_LOGDB)
 ENDIF()
 FILE(TOUCH src/libbtc-config.h)
 
+INCLUDE_DIRECTORIES( include )
+INCLUDE_DIRECTORIES( src/logdb/include )
+INCLUDE_DIRECTORIES( src/secp256k1 )
+INCLUDE_DIRECTORIES( ${GMP_INSTALL_DIR}/include )
+INCLUDE_DIRECTORIES( ${GMP_INCLUDE_DIR} )
 
 ADD_LIBRARY(${LIBBTC_NAME})
 
@@ -89,6 +101,7 @@ INSTALL(FILES
 
 INSTALL(FILES
     src/trezor-crypto/base58.h
+    src/trezor-crypto/bip39.h
     src/trezor-crypto/blake2_common.h
     src/trezor-crypto/blake2b.h
     src/trezor-crypto/blake256.h
@@ -98,6 +111,8 @@ INSTALL(FILES
     src/trezor-crypto/hmac.h
     src/trezor-crypto/memzero.h
     src/trezor-crypto/options.h
+    src/trezor-crypto/pbkdf2.h
+    src/trezor-crypto/rand.h
     src/trezor-crypto/ripemd160.h
     src/trezor-crypto/segwit_addr.h
     src/trezor-crypto/sha2.h
@@ -129,12 +144,16 @@ TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
 
 TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
     src/trezor-crypto/base58.c
+    src/trezor-crypto/bip39.c
+    src/trezor-crypto/bip39_english.h
     src/trezor-crypto/blake2b.c
     src/trezor-crypto/blake256.c
     src/trezor-crypto/groestl.c
     src/trezor-crypto/hasher.c
     src/trezor-crypto/hmac.c
     src/trezor-crypto/memzero.c
+    src/trezor-crypto/pbkdf2.c
+    src/trezor-crypto/rand.c
     src/trezor-crypto/ripemd160.c
     src/trezor-crypto/segwit_addr.c
     src/trezor-crypto/sha2.c
@@ -288,4 +307,3 @@ IF(WITH_TOOLS)
         TARGET_INCLUDE_DIRECTORIES(bitcoin-spv PRIVATE src)
     ENDIF()
 ENDIF()
-
