@@ -272,7 +272,7 @@ void btc_wallet_free(btc_wallet* wallet)
 //                wallet->next_childindex = hdnode->child_num + 1;
 //        }
 
-//        if (rec->key->len == strlen(tx_key) + SHA256_DIGEST_LENGTH && memcmp(rec->key->str, tx_key, strlen(tx_key)) == 0) {
+//        if (rec->key->len == strlen(tx_key) + BTC_SHA256_DIGEST_LENGTH && memcmp(rec->key->str, tx_key, strlen(tx_key)) == 0) {
 //            btc_wtx* wtx = btc_wallet_wtx_new();
 //            struct const_buffer buf = {rec->value->str, rec->value->len};
 
@@ -280,7 +280,7 @@ void btc_wallet_free(btc_wallet* wallet)
 //            btc_wallet_wtx_deserialize(wtx, &buf);
 
 //            /* rip out the hash from the record key (avoid re-SHA256) */
-//            cstring* wtxhash = cstr_new_buf(rec->key->str + strlen(tx_key), SHA256_DIGEST_LENGTH);
+//            cstring* wtxhash = cstr_new_buf(rec->key->str + strlen(tx_key), BTC_SHA256_DIGEST_LENGTH);
 
 //            /* add wtx to the rbtree */
 //            RBTreeInsert(wallet->wtxes_rbtree, wtxhash, wtx);

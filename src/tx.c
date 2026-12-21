@@ -31,10 +31,10 @@
 
 #include <btc/base58.h>
 #include <btc/ecc.h>
+#include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/segwit_addr.h>
 #include <btc/serialize.h>
-#include <btc/sha2.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 
@@ -384,8 +384,7 @@ void btc_tx_hash(const btc_tx* tx, uint256 hashout)
     btc_tx_serialize(txser, tx, false);
 
 
-    sha256_Raw((const uint8_t*)txser->str, txser->len, hashout);
-    sha256_Raw(hashout, BTC_HASH_LENGTH, hashout);
+    btc_hash((const uint8_t*)txser->str, txser->len, hashout);
     cstr_free(txser, true);
 }
 
@@ -659,8 +658,7 @@ btc_bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned
         ser_s32(s, hashtype);
     }
 
-    sha256_Raw((const uint8_t*)s->str, s->len, hash);
-    sha256_Raw(hash, BTC_HASH_LENGTH, hash);
+    btc_hash((const uint8_t*)s->str, s->len, hash);
 
     cstr_free(s, true);
 

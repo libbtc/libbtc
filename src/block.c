@@ -31,9 +31,9 @@
 
 
 #include <btc/block.h>
+#include <btc/hash.h>
 
 #include <btc/serialize.h>
-#include <btc/sha2.h>
 #include <btc/utils.h>
 
 btc_block_header* btc_block_header_new()
@@ -101,8 +101,7 @@ btc_bool btc_block_header_hash(btc_block_header* header, uint256 hash)
     cstring* s = cstr_new_sz(80);
     btc_block_header_serialize(s, header);
 
-    sha256_Raw((const uint8_t*)s->str, s->len, hash);
-    sha256_Raw(hash, SHA256_DIGEST_LENGTH, hash);
+    btc_hash((const uint8_t*)s->str, s->len, hash);
     cstr_free(s, true);
 
     btc_bool ret = true;

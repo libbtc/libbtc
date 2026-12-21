@@ -278,10 +278,10 @@ void test_logdb(logdb_log_db* (*new_func)())
         /*  hash transaction data and check hashes */
         if (strlen(tx->hextx) > 2)
         {
-            uint8_t tx_hash_check[SHA256_DIGEST_LENGTH];
-            sha256_Raw(txbin, outlen, tx_hash_check);
-            sha256_Raw(tx_hash_check, 32, tx_hash_check);
-            u_assert_int_eq(memcmp(tx_hash_check, txbin_rev, SHA256_DIGEST_LENGTH), 0);
+            uint8_t tx_hash_check[BTC_SHA256_DIGEST_LENGTH];
+            btc_sha256_raw(txbin, outlen, tx_hash_check);
+            btc_sha256_raw(tx_hash_check, 32, tx_hash_check);
+            u_assert_int_eq(memcmp(tx_hash_check, txbin_rev, BTC_SHA256_DIGEST_LENGTH), 0);
         }
 
     }

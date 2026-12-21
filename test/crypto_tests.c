@@ -20,6 +20,7 @@
 #include <btc/sha2.h>
 #include <btc/utils.h>
 
+#include "../src/sha256_impl.h"
 #include "utest.h"
 
 struct ripemd160_vector {
@@ -155,7 +156,7 @@ static const struct hmac_vector hmac_sha512_vectors[] = {
 
 static void check_hex(const uint8_t* bin, size_t len, const char* hex)
 {
-    char out[SHA512_DIGEST_LENGTH * 2 + 1];
+    char out[BTC_SHA512_DIGEST_LENGTH * 2 + 1];
     utils_bin_to_hex(bin, len, out);
     u_assert_str_eq(out, hex);
 }
@@ -174,14 +175,14 @@ void test_ripemd160()
 /* one million times 'a' (FIPS 180-2 and the RIPEMD-160 paper) */
 void test_hash_million_a()
 {
-    uint8_t hash[SHA512_DIGEST_LENGTH];
+    uint8_t hash[BTC_SHA512_DIGEST_LENGTH];
     uint8_t* msg = malloc(MILLION);
     u_assert_int_eq(msg != NULL, true);
     memset(msg, 'a', MILLION);
 
-    sha256_Raw(msg, MILLION, hash);
+    btc_sha256_raw(msg, MILLION, hash);
     check_hex(hash, 32, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
-    sha512_Raw(msg, MILLION, hash);
+    btc_sha512_raw(msg, MILLION, hash);
     check_hex(hash, 64,
               "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb"
               "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b");
@@ -193,38 +194,38 @@ void test_hash_million_a()
 /* every split position of messages around the block borders, and a digest written over its own input */
 void test_hash_streaming()
 {
-    uint8_t msg[300], expected[SHA512_DIGEST_LENGTH], hash[SHA512_DIGEST_LENGTH], copy[300];
+    uint8_t msg[300], expected[BTC_SHA512_DIGEST_LENGTH], hash[BTC_SHA512_DIGEST_LENGTH], copy[300];
     size_t len, split;
     for (len = 0; len < sizeof(msg); len++)
         msg[len] = (uint8_t)(len * 7 + 1);
 
     for (len = 0; len <= sizeof(msg); len++) {
-        sha256_Raw(msg, len, expected);
+        btc_sha256_raw(msg, len, expected);
         for (split = 0; split <= len; split++) {
-            SHA256_CTX ctx;
-            sha256_Init(&ctx);
-            sha256_Update(&ctx, msg, split);
-            sha256_Update(&ctx, msg + split, len - split);
-            sha256_Final(&ctx, hash);
-            u_assert_int_eq(memcmp(hash, expected, SHA256_DIGEST_LENGTH), 0);
+            btc_sha256_ctx ctx;
+            btc_sha256_init(&ctx);
+            btc_sha256_update(&ctx, msg, split);
+            btc_sha256_update(&ctx, msg + split, len - split);
+            btc_sha256_final(&ctx, hash);
+            u_assert_int_eq(memcmp(hash, expected, BTC_SHA256_DIGEST_LENGTH), 0);
         }
-        sha512_Raw(msg, len, expected);
+        btc_sha512_raw(msg, len, expected);
         for (split = 0; split <= len; split++) {
-            SHA512_CTX ctx;
-            sha512_Init(&ctx);
-            sha512_Update(&ctx, msg, split);
-            sha512_Update(&ctx, msg + split, len - split);
-            sha512_Final(&ctx, hash);
-            u_assert_int_eq(memcmp(hash, expected, SHA512_DIGEST_LENGTH), 0);
+            btc_sha512_ctx ctx;
+            btc_sha512_init(&ctx);
+            btc_sha512_update(&ctx, msg, split);
+            btc_sha512_update(&ctx, msg + split, len - split);
+            btc_sha512_final(&ctx, hash);
+            u_assert_int_eq(memcmp(hash, expected, BTC_SHA512_DIGEST_LENGTH), 0);
         }
-        if (len >= SHA512_DIGEST_LENGTH) {
+        if (len >= BTC_SHA512_DIGEST_LENGTH) {
             memcpy(copy, msg, len);
-            sha512_Raw(copy, len, copy);
-            u_assert_int_eq(memcmp(copy, expected, SHA512_DIGEST_LENGTH), 0);
+            btc_sha512_raw(copy, len, copy);
+            u_assert_int_eq(memcmp(copy, expected, BTC_SHA512_DIGEST_LENGTH), 0);
             memcpy(copy, msg, len);
-            sha256_Raw(msg, len, expected);
-            sha256_Raw(copy, len, copy);
-            u_assert_int_eq(memcmp(copy, expected, SHA256_DIGEST_LENGTH), 0);
+            btc_sha256_raw(msg, len, expected);
+            btc_sha256_raw(copy, len, copy);
+            u_assert_int_eq(memcmp(copy, expected, BTC_SHA256_DIGEST_LENGTH), 0);
             memcpy(copy, msg, len);
             btc_ripemd160(msg, len, expected);
             btc_ripemd160(copy, len, copy);
@@ -233,29 +234,55 @@ void test_hash_streaming()
     }
 }
 
+/* the implementation for this CPU has to match the portable one */
+void test_sha256_implementations()
+{
+    static const uint32_t init[8] = {1, 2, 3, 4, 5, 6, 7, 0xffffffff};
+    btc_sha256_transform_fn detected = btc_sha256_detect();
+    uint8_t msg[64 * 9 + 16];
+    size_t blocks, offset, i;
+
+#if defined(ENABLE_ARM_SHANI) && defined(__APPLE__)
+    /* all of these CPUs have the instructions, so don't fall back silently */
+    u_assert_int_eq(detected != btc_sha256_transform_portable, true);
+#endif
+    for (i = 0; i < sizeof(msg); i++)
+        msg[i] = (uint8_t)(i * 31 + (i >> 3));
+    for (blocks = 0; blocks <= 9; blocks++) {
+        for (offset = 0; offset < 16; offset++) {
+            uint32_t a[8], b[8];
+            memcpy(a, init, sizeof(a));
+            memcpy(b, init, sizeof(b));
+            detected(a, msg + offset, blocks);
+            btc_sha256_transform_portable(b, msg + offset, blocks);
+            u_assert_int_eq(memcmp(a, b, sizeof(a)), 0);
+        }
+    }
+}
+
 void test_hmac()
 {
-    uint8_t key[200], msg[200], mac[SHA512_DIGEST_LENGTH];
+    uint8_t key[200], msg[200], mac[BTC_SHA512_DIGEST_LENGTH];
     int keylen, msglen;
     size_t i;
     for (i = 0; i < ARRAYLEN(hmac_sha256_vectors); i++) {
         const struct hmac_vector* v = &hmac_sha256_vectors[i];
         utils_hex_to_bin(v->key_hex, key, strlen(v->key_hex), &keylen);
         utils_hex_to_bin(v->msg_hex, msg, strlen(v->msg_hex), &msglen);
-        hmac_sha256(key, keylen, msg, msglen, mac);
+        btc_hmac_sha256(key, keylen, msg, msglen, mac);
         check_hex(mac, 32, v->mac_hex);
     }
     for (i = 0; i < ARRAYLEN(hmac_sha512_vectors); i++) {
         const struct hmac_vector* v = &hmac_sha512_vectors[i];
         utils_hex_to_bin(v->key_hex, key, strlen(v->key_hex), &keylen);
         utils_hex_to_bin(v->msg_hex, msg, strlen(v->msg_hex), &msglen);
-        hmac_sha512(key, keylen, msg, msglen, mac);
+        btc_hmac_sha512(key, keylen, msg, msglen, mac);
         check_hex(mac, 64, v->mac_hex);
     }
     /* empty key and empty message */
-    hmac_sha256(key, 0, msg, 0, mac);
+    btc_hmac_sha256(key, 0, msg, 0, mac);
     check_hex(mac, 32, "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad");
-    hmac_sha512(key, 0, msg, 0, mac);
+    btc_hmac_sha512(key, 0, msg, 0, mac);
     check_hex(mac, 64,
               "b936cee86c9f87aa5d3c6f2e84cb5a4239a5fe50480a6ec66b70ab5b1f4ac673"
               "0c6c515421b327ec1d69402e53dfb49ad7381eb067b338fd7b0cb22247225d47");

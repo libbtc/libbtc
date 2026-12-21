@@ -11,6 +11,7 @@ SET(USE_TESTS ${CMAKE_TESTING_ENABLED})
 SET(WITH_TOOLS TRUE CACHE BOOL "enable bitcoin tool cli application")
 SET(WITH_WALLET TRUE CACHE BOOL "enable wallet/database functions")
 SET(WITH_NET TRUE CACHE BOOL "enable net functions")
+OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
 SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
 IF(WITH_TOOLS OR WITH_WALLET)
     SET(WITH_LOGDB TRUE)
@@ -38,6 +39,7 @@ MESSAGE(STATUS "  WITH_WALLET      = ${WITH_WALLET}")
 MESSAGE(STATUS "  WITH_TOOLS       = ${WITH_TOOLS}")
 MESSAGE(STATUS "  WITH_NET         = ${WITH_NET}")
 MESSAGE(STATUS "  RANDOM_DEVICE    = ${RANDOM_DEVICE}")
+MESSAGE(STATUS "  WITH_SHA256_HW   = ${WITH_SHA256_HW}")
 MESSAGE(STATUS "")
 
 INCLUDE(CheckCSourceCompiles)
@@ -176,11 +178,14 @@ TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
     src/ctaes.c
     src/ecc_key.c
     src/ecc_libsecp256k1.c
+    src/hmac.c
     src/memory.c
     src/random.c
     src/ripemd160.c
     src/script.c
     src/serialize.c
+    src/sha256.c
+    src/sha512.c
     src/tx.c
     src/utils.c
     src/vector.c
@@ -199,6 +204,52 @@ TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
     src/trezor-crypto/sha2.c
     src/trezor-crypto/sha3.c
 )
+
+# SHA256 with CPU instructions, the implementation is selected at runtime.
+# Only these files are compiled with the additional flags.
+IF(WITH_SHA256_HW)
+    SET(CMAKE_REQUIRED_FLAGS "-msse4.1 -msha")
+    CHECK_C_SOURCE_COMPILES("
+        #if !defined(__x86_64__)
+        #error only used on x86_64
+        #endif
+        #include <cpuid.h>
+        #include <immintrin.h>
+        int main(void)
+        {
+            __m128i i = _mm_set1_epi32(0);
+            __m128i j = _mm_set1_epi32(1);
+            __m128i k = _mm_set1_epi32(2);
+            return _mm_extract_epi32(_mm_sha256rnds2_epu32(i, j, k), 0);
+        }
+        " HAVE_X86_SHANI)
+    SET(CMAKE_REQUIRED_FLAGS "-march=armv8-a+crypto")
+    CHECK_C_SOURCE_COMPILES("
+        #if !defined(__aarch64__) || defined(__AARCH64EB__) || !(defined(__linux__) || defined(__APPLE__))
+        #error only used on little endian arm64 with Linux or macOS
+        #endif
+        #include <arm_neon.h>
+        int main(void)
+        {
+            uint32x4_t a = vdupq_n_u32(0), b = a, c = a;
+            a = vsha256h2q_u32(a, b, c);
+            a = vsha256hq_u32(a, b, c);
+            a = vsha256su0q_u32(a, b);
+            a = vsha256su1q_u32(a, b, c);
+            return (int)vgetq_lane_u32(a, 0);
+        }
+        " HAVE_ARM_SHANI)
+    UNSET(CMAKE_REQUIRED_FLAGS)
+    IF(HAVE_X86_SHANI)
+        ADD_DEFINITIONS(-DENABLE_X86_SHANI=1)
+        TARGET_SOURCES(${LIBBTC_NAME} PRIVATE src/sha256_x86_shani.c)
+        SET_SOURCE_FILES_PROPERTIES(src/sha256_x86_shani.c PROPERTIES COMPILE_OPTIONS "-msse4.1;-msha")
+    ELSEIF(HAVE_ARM_SHANI)
+        ADD_DEFINITIONS(-DENABLE_ARM_SHANI=1)
+        TARGET_SOURCES(${LIBBTC_NAME} PRIVATE src/sha256_arm_shani.c)
+        SET_SOURCE_FILES_PROPERTIES(src/sha256_arm_shani.c PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
+    ENDIF()
+ENDIF()
 
 # secp256k1 is a single compilation unit; the other .c files in its src/
 # directory are tests, benchmarks and generators with their own main().

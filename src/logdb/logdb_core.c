@@ -55,7 +55,7 @@ logdb_log_db* logdb_new_internal()
     db->hashlen = kLOGDB_DEFAULT_HASH_LEN;
     db->version = kLOGDB_DEFAULT_VERSION;
     db->support_flags = 0; /* reserved for future changes */
-    sha256_Init(&db->hashctx);
+    btc_sha256_init(&db->hashctx);
 
     return db;
 }
@@ -220,7 +220,7 @@ logdb_bool logdb_load(logdb_log_db* handle, const char *file_path, logdb_bool cr
     }
 
     /* the checksums are chained, always start from the beginning */
-    sha256_Init(&handle->hashctx);
+    btc_sha256_init(&handle->hashctx);
 
     handle->file = fopen(file_path, create ? "w+b" : "r+b");
     if (handle->file == NULL)
@@ -265,7 +265,7 @@ logdb_bool logdb_flush(logdb_log_db* db)
 {
     logdb_record *flush_rec;
     logdb_record *rec;
-    SHA256_CTX hashctx_start;
+    btc_sha256_ctx hashctx_start;
     long file_start;
     logdb_bool success = true;
 
@@ -422,49 +422,49 @@ size_t logdb_cache_size(logdb_log_db* db)
 
 logdb_bool logdb_write_record(logdb_log_db* db, logdb_record *rec)
 {
-    SHA256_CTX ctx = db->hashctx;
-    SHA256_CTX ctx_final;
-    uint8_t hash[SHA256_DIGEST_LENGTH];
+    btc_sha256_ctx ctx = db->hashctx;
+    btc_sha256_ctx ctx_final;
+    uint8_t hash[BTC_SHA256_DIGEST_LENGTH];
 
     /* serialize record to buffer */
     cstring *serbuf = cstr_new_sz(1024);
     logdb_record_ser(rec, serbuf);
 
     /* create hash of the body */
-    sha256_Raw((const uint8_t*)serbuf->str, serbuf->len, hash);
+    btc_sha256_raw((const uint8_t*)serbuf->str, serbuf->len, hash);
 
     /* write record header */
     if (fwrite(record_magic, 8, 1, db->file) != 1) {
         cstr_free(serbuf, true);
         return false;
     }
-    sha256_Update(&ctx, record_magic, 8);
+    btc_sha256_update(&ctx, record_magic, 8);
 
     /* write partial hash as body checksum&indicator (body start) */
     if (fwrite(hash, db->hashlen, 1, db->file) != 1) {
         cstr_free(serbuf, true);
         return false;
     }
-    sha256_Update(&ctx, hash, db->hashlen);
+    btc_sha256_update(&ctx, hash, db->hashlen);
 
     /* write the body */
     if (fwrite(serbuf->str, serbuf->len, 1, db->file) != 1) {
         cstr_free(serbuf, true);
         return false;
     }
-    sha256_Update(&ctx, (uint8_t *)serbuf->str, serbuf->len);
+    btc_sha256_update(&ctx, (uint8_t *)serbuf->str, serbuf->len);
 
     /* write partial hash as body checksum&indicator (body end) */
     if (fwrite(hash, db->hashlen, 1, db->file) != 1) {
         cstr_free(serbuf, true);
         return false;
     }
-    sha256_Update(&ctx, hash, db->hashlen);
+    btc_sha256_update(&ctx, hash, db->hashlen);
     
     cstr_free(serbuf, true);
 
     ctx_final = ctx;
-    sha256_Final(&ctx_final, hash);
+    btc_sha256_final(&ctx_final, hash);
     if (fwrite(hash, db->hashlen, 1, db->file) != 1)
         return false;
     db->hashctx = ctx;
@@ -493,11 +493,11 @@ static logdb_bool logdb_read_str(FILE *file, cstring *str, size_t len)
 logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enum logdb_error *error)
 {
     uint32_t len = 0;
-    SHA256_CTX ctx = db->hashctx; /* prepare a copy of context that allows rollback */
-    SHA256_CTX ctx_final;
+    btc_sha256_ctx ctx = db->hashctx; /* prepare a copy of context that allows rollback */
+    btc_sha256_ctx ctx_final;
     uint8_t magic_buf[8];
-    uint8_t hashcheck[SHA256_DIGEST_LENGTH];
-    unsigned char check[SHA256_DIGEST_LENGTH];
+    uint8_t hashcheck[BTC_SHA256_DIGEST_LENGTH];
+    unsigned char check[BTC_SHA256_DIGEST_LENGTH];
 
     /* prepate a buffer for the raw varint data */
     uint8_t readbuf[BTC_VARLEN_MAX_SIZE];
@@ -518,7 +518,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
         *error = LOGDB_ERROR_DATASTREAM_ERROR;
         return false;
     }
-    sha256_Update(&ctx, magic_buf, 8);
+    btc_sha256_update(&ctx, magic_buf, 8);
 
     /* read start hash/magic per record */
     if (fread(hashcheck, db->hashlen, 1, db->file) != 1)
@@ -526,7 +526,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
         *error = LOGDB_ERROR_DATASTREAM_ERROR;
         return false;
     }
-    sha256_Update(&ctx, hashcheck, db->hashlen);
+    btc_sha256_update(&ctx, hashcheck, db->hashlen);
 
     /* read record mode (write / delete) */
     if (fread(&rec->mode, 1, 1, db->file) != 1 ||
@@ -536,7 +536,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
         return false;
     }
 
-    sha256_Update(&ctx, (const uint8_t *)&rec->mode, 1);
+    btc_sha256_update(&ctx, (const uint8_t *)&rec->mode, 1);
 
     /* key */
     if (!deser_varlen_file(&len, db->file, readbuf, &buflen))
@@ -545,7 +545,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
         return false;
     }
 
-    sha256_Update(&ctx, readbuf, buflen);
+    btc_sha256_update(&ctx, readbuf, buflen);
 
     if (!logdb_read_str(db->file, rec->key, len))
     {
@@ -553,7 +553,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
         return false;
     }
 
-    sha256_Update(&ctx, (const uint8_t *)rec->key->str, len);
+    btc_sha256_update(&ctx, (const uint8_t *)rec->key->str, len);
 
     /* the record gets reused, don't keep the value of the previous one */
     cstr_resize(rec->value, 0);
@@ -568,7 +568,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
             return false;
         }
 
-        sha256_Update(&ctx, readbuf, buflen);
+        btc_sha256_update(&ctx, readbuf, buflen);
 
         if (!logdb_read_str(db->file, rec->value, len))
         {
@@ -576,7 +576,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
             return false;
         }
 
-        sha256_Update(&ctx, (const uint8_t *)rec->value->str, len);
+        btc_sha256_update(&ctx, (const uint8_t *)rec->value->str, len);
     }
 
     /* read start hash/magic per record */
@@ -586,11 +586,11 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
         *error = LOGDB_ERROR_DATASTREAM_ERROR;
         return false;
     }
-    sha256_Update(&ctx, hashcheck, db->hashlen);
+    btc_sha256_update(&ctx, hashcheck, db->hashlen);
 
     /* generate final checksum in a context copy */
     ctx_final = ctx;
-    sha256_Final(&ctx_final, hashcheck);
+    btc_sha256_final(&ctx_final, hashcheck);
 
     /* read checksum from file, compare */
     if (fread(check, 1, db->hashlen, db->file) != db->hashlen)

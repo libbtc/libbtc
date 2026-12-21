@@ -100,7 +100,7 @@ btc_bool btc_hdnode_from_seed(const uint8_t* seed, int seed_len, btc_hdnode* out
     if (!seed || seed_len <= 0)
         return false;
 
-    hmac_sha512((const uint8_t*)"Bitcoin seed", 12, seed, seed_len, I);
+    btc_hmac_sha512((const uint8_t*)"Bitcoin seed", 12, seed, seed_len, I);
     memcpy(out->private_key, I, BTC_ECKEY_PKEY_LENGTH);
     memcpy(out->chain_code, I + BTC_ECKEY_PKEY_LENGTH, BTC_BIP32_CHAINCODE_SIZE);
     btc_mem_zero(I, sizeof(I));
@@ -135,7 +135,7 @@ btc_bool btc_hdnode_public_ckd(btc_hdnode* inout, uint32_t i)
 
     memcpy(data, inout->public_key, BTC_ECKEY_COMPRESSED_LENGTH);
     write_be(data + BTC_ECKEY_COMPRESSED_LENGTH, i);
-    hmac_sha512(inout->chain_code, BTC_BIP32_CHAINCODE_SIZE, data, sizeof(data), I);
+    btc_hmac_sha512(inout->chain_code, BTC_BIP32_CHAINCODE_SIZE, data, sizeof(data), I);
 
     memset(&child, 0, sizeof(child));
     child.depth = inout->depth + 1;
@@ -176,7 +176,7 @@ btc_bool btc_hdnode_private_ckd(btc_hdnode* inout, uint32_t i)
         memcpy(data, inout->public_key, BTC_ECKEY_COMPRESSED_LENGTH);
     }
     write_be(data + BTC_ECKEY_COMPRESSED_LENGTH, i);
-    hmac_sha512(inout->chain_code, BTC_BIP32_CHAINCODE_SIZE, data, sizeof(data), I);
+    btc_hmac_sha512(inout->chain_code, BTC_BIP32_CHAINCODE_SIZE, data, sizeof(data), I);
 
     memset(&child, 0, sizeof(child));
     child.depth = inout->depth + 1;

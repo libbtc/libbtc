@@ -58,14 +58,14 @@ LIBBTC_API static inline void btc_hash_set(uint256 hash_dest, const uint256 hash
 //bitcoin double sha256 hash
 LIBBTC_API static inline void btc_hash(const unsigned char* datain, size_t length, uint256 hashout)
 {
-    sha256_Raw(datain, length, hashout);
-    sha256_Raw(hashout, SHA256_DIGEST_LENGTH, hashout);
+    btc_sha256_raw(datain, length, hashout);
+    btc_sha256_raw(hashout, BTC_SHA256_DIGEST_LENGTH, hashout);
 }
 
 //single sha256 hash
 LIBBTC_API static inline void btc_hash_sngl_sha256(const unsigned char* datain, size_t length, uint256 hashout)
 {
-    sha256_Raw(datain, length, hashout);
+    btc_sha256_raw(datain, length, hashout);
 }
 
 LIBBTC_END_DECL

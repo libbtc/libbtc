@@ -42,6 +42,7 @@ extern void test_sha_hmac();
 extern void test_ripemd160();
 extern void test_hash_million_a();
 extern void test_hash_streaming();
+extern void test_sha256_implementations();
 extern void test_hmac();
 extern void test_base58_limits();
 extern void test_cstr();
@@ -116,6 +117,7 @@ int main()
     u_run_test(test_ripemd160);
     u_run_test(test_hash_million_a);
     u_run_test(test_hash_streaming);
+    u_run_test(test_sha256_implementations);
     u_run_test(test_hmac);
     u_run_test(test_base58_limits);
     u_run_test(test_utils);
