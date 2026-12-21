@@ -148,24 +148,6 @@ INSTALL(FILES
     DESTINATION include/btc
 )
 
-INSTALL(FILES
-    src/trezor-crypto/base58.h
-    src/trezor-crypto/blake2_common.h
-    src/trezor-crypto/blake2b.h
-    src/trezor-crypto/blake256.h
-    src/trezor-crypto/groestl.h
-    src/trezor-crypto/groestl_internal.h
-    src/trezor-crypto/hasher.h
-    src/trezor-crypto/hmac.h
-    src/trezor-crypto/memzero.h
-    src/trezor-crypto/options.h
-    src/trezor-crypto/ripemd160.h
-    src/trezor-crypto/segwit_addr.h
-    src/trezor-crypto/sha2.h
-    src/trezor-crypto/sha3.h
-    DESTINATION include/trezor-crypto
-)
-
 TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
     src/aes256_cbc.c
     src/base58.c
@@ -183,26 +165,13 @@ TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
     src/random.c
     src/ripemd160.c
     src/script.c
+    src/segwit_addr.c
     src/serialize.c
     src/sha256.c
     src/sha512.c
     src/tx.c
     src/utils.c
     src/vector.c
-)
-
-TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
-    src/trezor-crypto/base58.c
-    src/trezor-crypto/blake2b.c
-    src/trezor-crypto/blake256.c
-    src/trezor-crypto/groestl.c
-    src/trezor-crypto/hasher.c
-    src/trezor-crypto/hmac.c
-    src/trezor-crypto/memzero.c
-    src/trezor-crypto/ripemd160.c
-    src/trezor-crypto/segwit_addr.c
-    src/trezor-crypto/sha2.c
-    src/trezor-crypto/sha3.c
 )
 
 # SHA256 with CPU instructions, the implementation is selected at runtime.

@@ -18,13 +18,13 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
-#include <stdlib.h>
+
+#include <btc/segwit_addr.h>
+
 #include <stdint.h>
 #include <string.h>
 
-#include "segwit_addr.h"
-
-uint32_t bech32_polymod_step(uint32_t pre) {
+static uint32_t bech32_polymod_step(uint32_t pre) {
     uint8_t b = pre >> 25;
     return ((pre & 0x1FFFFFF) << 5) ^
         (-((b >> 0) & 1) & 0x3b6a57b2UL) ^
@@ -56,7 +56,7 @@ static uint32_t segwit_checksum_const(int witver) {
     return witver == 0 ? BECH32_CONST : BECH32M_CONST;
 }
 
-static int bech32_encode_const(char *output, const char *hrp, const uint8_t *data, size_t data_len, uint32_t checksum_const) {
+static int bech32_encode(char *output, const char *hrp, const uint8_t *data, size_t data_len, uint32_t checksum_const) {
     uint32_t chk = 1;
     size_t i = 0;
     while (hrp[i] != 0) {
@@ -92,12 +92,8 @@ static int bech32_encode_const(char *output, const char *hrp, const uint8_t *dat
     return 1;
 }
 
-int bech32_encode(char *output, const char *hrp, const uint8_t *data, size_t data_len) {
-    return bech32_encode_const(output, hrp, data, data_len, BECH32_CONST);
-}
-
 /* checksum_const returns the constant that the checksum of the input was made for */
-static int bech32_decode_const(char* hrp, uint8_t *data, size_t *data_len, const char *input, uint32_t *checksum_const) {
+static int bech32_decode(char* hrp, uint8_t *data, size_t *data_len, const char *input, uint32_t *checksum_const) {
     uint32_t chk = 1;
     size_t i = 0;
     size_t input_len = strlen(input);
@@ -155,12 +151,6 @@ static int bech32_decode_const(char* hrp, uint8_t *data, size_t *data_len, const
     return chk == BECH32_CONST || chk == BECH32M_CONST;
 }
 
-int bech32_decode(char* hrp, uint8_t *data, size_t *data_len, const char *input) {
-    uint32_t checksum_const = 0;
-    return bech32_decode_const(hrp, data, data_len, input, &checksum_const) &&
-           checksum_const == BECH32_CONST;
-}
-
 static int convert_bits(uint8_t* out, size_t* outlen, int outbits, const uint8_t* in, size_t inlen, int inbits, int pad) {
     uint32_t val = 0;
     int bits = 0;
@@ -183,7 +173,7 @@ static int convert_bits(uint8_t* out, size_t* outlen, int outbits, const uint8_t
     return 1;
 }
 
-int segwit_addr_encode(char *output, const char *hrp, int witver, const uint8_t *witprog, size_t witprog_len) {
+int btc_segwit_addr_encode(char *output, const char *hrp, int witver, const uint8_t *witprog, size_t witprog_len) {
     uint8_t data[65] = {0};
     size_t datalen = 0;
     if (witver < 0 || witver > 16) return 0;
@@ -192,15 +182,15 @@ int segwit_addr_encode(char *output, const char *hrp, int witver, const uint8_t 
     data[0] = witver;
     convert_bits(data + 1, &datalen, 5, witprog, witprog_len, 8, 1);
     ++datalen;
-    return bech32_encode_const(output, hrp, data, datalen, segwit_checksum_const(witver));
+    return bech32_encode(output, hrp, data, datalen, segwit_checksum_const(witver));
 }
 
-int segwit_addr_decode(int* witver, uint8_t* witdata, size_t* witdata_len, const char* hrp, const char* addr) {
+int btc_segwit_addr_decode(int* witver, uint8_t* witdata, size_t* witdata_len, const char* hrp, const char* addr) {
     uint8_t data[84] = {0};
     char hrp_actual[84] = {0};
     size_t data_len = 0;
     uint32_t checksum_const = 0;
-    if (!bech32_decode_const(hrp_actual, data, &data_len, addr, &checksum_const)) return 0;
+    if (!bech32_decode(hrp_actual, data, &data_len, addr, &checksum_const)) return 0;
     if (data_len == 0 || data_len > 65) return 0;
     if (strncmp(hrp, hrp_actual, 84) != 0) return 0;
     if (data[0] > 16) return 0;

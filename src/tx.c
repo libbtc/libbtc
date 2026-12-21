@@ -725,7 +725,7 @@ btc_bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_
     int version = 0;
     uint8_t program[40] = {0};
     size_t programlen = 0;
-    if (segwit_addr_decode(&version, program, &programlen, chain->bech32_hrp, address) != 1)
+    if (btc_segwit_addr_decode(&version, program, &programlen, chain->bech32_hrp, address) != 1)
         return false;
 
     btc_tx_out* tx_out = btc_tx_out_new();

@@ -21,13 +21,15 @@
 
 #ifndef __LIBBTC_SEGWIT_ADDR_H__
 #define __LIBBTC_SEGWIT_ADDR_H__
-#define _SEGWIT_ADDR_H_ 1
 
 #include "btc.h"
 
+#include <stddef.h>
+#include <stdint.h>
+
 LIBBTC_BEGIN_DECL
 
-#include <stdint.h>
+/* Version 0 uses Bech32 (BIP173), all later versions use Bech32m (BIP350). */
 
 /** Encode a SegWit address
  *
@@ -40,7 +42,7 @@ LIBBTC_BEGIN_DECL
  *       prog_len: Number of data bytes in prog.
  *  Returns 1 if successful.
  */
-LIBBTC_API int segwit_addr_encode(char *output, const char *hrp, int ver,
+LIBBTC_API int btc_segwit_addr_encode(char *output, const char *hrp, int ver,
                        const uint8_t *prog, size_t prog_len);
 
 /** Decode a SegWit address
@@ -50,38 +52,14 @@ LIBBTC_API int segwit_addr_encode(char *output, const char *hrp, int ver,
  *       prog:     Pointer to a buffer of size 40 that will be updated to
  *                 contain the witness program bytes.
  *       prog_len: Pointer to a size_t that will be updated to contain the
- * length of bytes in prog. hrp:      Pointer to the null-terminated human
- * readable part that is expected (chain/network specific). addr:     Pointer to
- * the null-terminated address. Returns 1 if successful.
- */
-LIBBTC_API int segwit_addr_decode(int *ver, uint8_t *prog, size_t *prog_len,
-                       const char *hrp, const char *addr);
-
-/** Encode a Bech32 string
- *
- *  Out: output:  Pointer to a buffer of size strlen(hrp) + data_len + 8 that
- *                will be updated to contain the null-terminated Bech32 string.
- *  In: hrp :     Pointer to the null-terminated human readable part.
- *      data :    Pointer to an array of 5-bit values.
- *      data_len: Length of the data array.
+ *                 length of bytes in prog.
+ *  In:  hrp:      Pointer to the null-terminated human readable part that is
+ *                 expected (chain/network specific).
+ *       addr:     Pointer to the null-terminated address.
  *  Returns 1 if successful.
  */
-LIBBTC_API int bech32_encode(char *output, const char *hrp, const uint8_t *data,
-                  size_t data_len);
-
-/** Decode a Bech32 string
- *
- *  Out: hrp:      Pointer to a buffer of size strlen(input) - 6. Will be
- *                 updated to contain the null-terminated human readable part.
- *       data:     Pointer to a buffer of size strlen(input) - 8 that will
- *                 hold the encoded 5-bit data values.
- *       data_len: Pointer to a size_t that will be updated to be the number
- *                 of entries in data.
- *  In: input:     Pointer to a null-terminated Bech32 string.
- *  Returns 1 if succesful.
- */
-LIBBTC_API int bech32_decode(char *hrp, uint8_t *data, size_t *data_len,
-                  const char *input);
+LIBBTC_API int btc_segwit_addr_decode(int *ver, uint8_t *prog, size_t *prog_len,
+                       const char *hrp, const char *addr);
 
 LIBBTC_END_DECL
 
