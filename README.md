@@ -97,6 +97,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `BUILD_SHARED_LIBS` | `OFF`            | Build a shared library instead of a static one                      |
 | `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel`                |
 | `RANDOM_DEVICE`     | `/dev/urandom`   | Device to read random data from                                     |
+| `WITH_FORTIFY`      | `ON`             | Use `_FORTIFY_SOURCE` in optimized builds (not on Windows)          |
 
 ### Run the tests
 

@@ -30,6 +30,12 @@
 
 LIBBTC_BEGIN_DECL
 
+/* AES256 in CBC mode, returns the amount of bytes written to out or 0 on failure
+   - encrypt: out needs room for size rounded up to the next multiple of 16 (pad = 0: size must be a multiple of 16,
+     pad = 1: PKCS#7 padding, always adds 1-16 bytes)
+   - decrypt: out needs room for size bytes (also if the padding gets removed) and must not overlap with data,
+     the content of out must not be used if 0 was returned
+   CBC provides no authentication: use a MAC over iv + ciphertext and check it before calling aes256_cbc_decrypt */
 LIBBTC_API int aes256_cbc_encrypt(const unsigned char aes_key[32], const unsigned char iv[AES_BLOCK_SIZE], const unsigned char* data, int size, int pad, unsigned char* out);
 LIBBTC_API int aes256_cbc_decrypt(const unsigned char aes_key[32], const unsigned char iv[AES_BLOCK_SIZE], const unsigned char* data, int size, int pad, unsigned char* out);
 

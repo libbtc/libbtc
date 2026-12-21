@@ -107,10 +107,14 @@ LIBLOGDB_API void logdb_free(logdb_log_db* db);
  */
 LIBLOGDB_API void logdb_set_memmapper(logdb_log_db* db, logdb_memmapper *mapper, void *ctx);
 
-/** loads given file as database (memory mapping) */
+/** loads given file as database (memory mapping)
+    create = true creates a new database and OVERWRITES an existing file
+    the handle must be freed (and not used for another file) if loading of an existing file has failed */
 LIBLOGDB_API logdb_bool logdb_load(logdb_log_db* handle, const char *file_path, logdb_bool create, enum logdb_error *error);
 
-/** flushes database: writes down new records */
+/** flushes database: writes down new records
+    returns false if no file is open or if not all of the records could be written, in this case the records
+    stay in the cache and the flush can be repeated */
 LIBLOGDB_API logdb_bool logdb_flush(logdb_log_db* db);
 
 /** deletes record with key */

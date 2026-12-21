@@ -1,17 +1,22 @@
 
 #include <btc/aes256_cbc.h>
 #include <btc/ctaes.h>
+#include <btc/memory.h>
 
+#include <limits.h>
 #include <string.h>
 
 int aes256_cbc_encrypt(const unsigned char aes_key[32], const unsigned char iv[AES_BLOCK_SIZE], const unsigned char* data, int size, int pad, unsigned char* out)
 {
     int written = 0;
-    int padsize = size % AES_BLOCK_SIZE;
+    int padsize;
     unsigned char mixed[AES_BLOCK_SIZE];
 
-    if (!data || !size || !out)
+    /* the size of the output (incl. the padding) has to fit into an int */
+    if (!data || size <= 0 || size > INT_MAX - AES_BLOCK_SIZE || !out)
         return 0;
+
+    padsize = size % AES_BLOCK_SIZE;
 
     if (!pad && padsize != 0)
         return 0;
@@ -40,6 +45,8 @@ int aes256_cbc_encrypt(const unsigned char aes_key[32], const unsigned char iv[A
         AES256_encrypt(&aes_ctx, 1, out + written, mixed);
         written += AES_BLOCK_SIZE;
     }
+    btc_mem_zero(&aes_ctx, sizeof(aes_ctx));
+    btc_mem_zero(mixed, sizeof(mixed));
     return written;
 }
 
@@ -50,7 +57,7 @@ int aes256_cbc_decrypt(const unsigned char aes_key[32], const unsigned char iv[A
     int fail = 0;
     const unsigned char* prev = iv;
 
-    if (!data || !size || !out)
+    if (!data || size <= 0 || !out)
         return 0;
 
     if (size % AES_BLOCK_SIZE != 0)
@@ -85,5 +92,6 @@ int aes256_cbc_decrypt(const unsigned char aes_key[32], const unsigned char iv[A
 
         written -= padsize;
     }
+    btc_mem_zero(&aes_ctx, sizeof(aes_ctx));
     return written * !fail;
 }

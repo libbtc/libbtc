@@ -48,6 +48,7 @@ LIBBTC_API void* btc_calloc(size_t count, size_t size);
 LIBBTC_API void* btc_realloc(void* ptr, size_t size);
 LIBBTC_API void btc_free(void* ptr);
 
+// erases memory, never optimized away by the compiler (use it for secrets instead of memset)
 LIBBTC_API volatile void *btc_mem_zero(volatile void *dst, size_t len);
 
 LIBBTC_END_DECL

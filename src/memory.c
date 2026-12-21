@@ -24,10 +24,15 @@
 
 */
 
+#ifdef HAVE_MEMSET_S
+#  define __STDC_WANT_LIB_EXT1__ 1
+#endif
+
 #include <btc/memory.h>
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 void* btc_malloc_internal(size_t size);
 void* btc_calloc_internal(size_t count, size_t size);
@@ -67,46 +72,36 @@ void btc_free(void* ptr)
     current_mem_mapper.btc_free(ptr);
 }
 
+static void btc_mem_out_of_memory(const char* func)
+{
+    fprintf(stderr, "memory overflow: allocation failed in %s. Exiting Program.\n", func);
+    exit(-1);
+}
+
+/* malloc(0), calloc(0) and realloc(p, 0) may return NULL, which is not an
+   out-of-memory condition. Always request at least one byte. */
 void* btc_malloc_internal(size_t size)
 {
-    void* result;
-
-    if ((result = malloc(size))) { /* assignment intentional */
-        return (result);
-    } else {
-        printf("memory overflow: malloc failed in btc_malloc.");
-        printf("  Exiting Program.\n");
-        exit(-1);
-        return (0);
-    }
+    void* result = malloc(size ? size : 1);
+    if (!result)
+        btc_mem_out_of_memory("btc_malloc");
+    return result;
 }
 
 void* btc_calloc_internal(size_t count, size_t size)
 {
-    void* result;
-
-    if ((result = calloc(count, size))) { /* assignment intentional */
-        return (result);
-    } else {
-        printf("memory overflow: calloc failed in btc_calloc.");
-        printf("  Exiting Program.\n");
-        exit(-1);
-        return (0);
-    }
+    void* result = (count && size) ? calloc(count, size) : calloc(1, 1);
+    if (!result)
+        btc_mem_out_of_memory("btc_calloc");
+    return result;
 }
 
 void* btc_realloc_internal(void *ptr, size_t size)
 {
-    void* result;
-
-    if ((result = realloc(ptr, size))) { /* assignment intentional */
-        return (result);
-    } else {
-        printf("memory overflow: realloc failed in btc_realloc.");
-        printf("  Exiting Program.\n");
-        exit(-1);
-        return (0);
-    }
+    void* result = realloc(ptr, size ? size : 1);
+    if (!result)
+        btc_mem_out_of_memory("btc_realloc");
+    return result;
 }
 
 void btc_free_internal(void* ptr)
@@ -114,16 +109,20 @@ void btc_free_internal(void* ptr)
     free(ptr);
 }
 
-#ifdef HAVE_MEMSET_S
+/* erase memory in a way the compiler is not allowed to optimize away */
 volatile void *btc_mem_zero(volatile void *dst, size_t len)
 {
-    memset_s(dst, len, 0, len);
-}
+    if (!dst || !len)
+        return dst;
+#if defined(HAVE_MEMSET_S)
+    memset_s((void *)dst, len, 0, len);
+#elif defined(__GNUC__) || defined(__clang__)
+    memset((void *)dst, 0, len);
+    /* the barrier claims to read the memory, so the memset is not a dead store */
+    __asm__ __volatile__("" : : "r"(dst) : "memory");
 #else
-volatile void *btc_mem_zero(volatile void *dst, size_t len)
-{
     volatile char *buf;
     for (buf = (volatile char *)dst;  len;  buf[--len] = 0);
+#endif
     return dst;
 }
-#endif

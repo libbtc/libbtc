@@ -32,13 +32,16 @@
 LIBBTC_BEGIN_DECL
 
 //!init static ecc context
-LIBBTC_API void btc_ecc_start(void);
+//!returns false if the context could not be created or randomized (system RNG failure)
+//!functions that need the context return false until this function has succeeded
+LIBBTC_API btc_bool btc_ecc_start(void);
 
 //!destroys the static ecc context
 LIBBTC_API void btc_ecc_stop(void);
 
 //!get public key from given private key
-LIBBTC_API void btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, size_t* public_key_len, btc_bool compressed);
+//!returns false (and a zeroed public key) if the private key is invalid
+LIBBTC_API btc_bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, size_t* public_key_len, btc_bool compressed);
 
 //!ec mul tweak on given private key
 LIBBTC_API btc_bool btc_ecc_private_key_tweak_add(uint8_t* private_key, const uint8_t* tweak);
@@ -58,10 +61,10 @@ LIBBTC_API btc_bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash,
 //!create a compact (64bytes) signature with private key
 LIBBTC_API btc_bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen);
 
-//!create a compact recoverable (65bytes) signature with private key
+//!create a compact recoverable signature with private key (64bytes, the recovery id gets stored in recid)
 LIBBTC_API btc_bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomprec, size_t* outlen, int* recid);
 
-//!recover a pubkey from a signature and recid
+//!recover a pubkey from a signature (64bytes) and recid (0-3)
 LIBBTC_API btc_bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t *outlen);
 
 //!converts (and normalized) a compact signature to DER

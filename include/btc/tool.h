@@ -32,13 +32,13 @@
 
 LIBBTC_BEGIN_DECL
 
-/* generate the p2pkh address from a given hex pubkey */
+/* generate the addresses of a given (compressed) hex pubkey, the buffers need BTC_ADDRESS_MAX_SIZE (100) bytes */
 LIBBTC_API btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char *p2wpkh_address);
 
-/* generate the hex publickey from a given hex private key */
-LIBBTC_API btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_hex, char* pubkey_hex, size_t* sizeout);
+/* generate the hex publickey from a given WIF private key */
+LIBBTC_API btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout);
 
-/* generate a new private key (hex) */
+/* generate a new private key (WIF and hex, privkey_hex needs 65 bytes or can be NULL) */
 LIBBTC_API btc_bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex);
 
 LIBBTC_API btc_bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize);

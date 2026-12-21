@@ -26,15 +26,15 @@
 
 #include <logdb/logdb.h>
 #include <logdb/logdb_memdb_llist.h>
+#include <btc/memory.h>
 
-#include <assert.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 
 logdb_llist_db* logdb_llist_db_new()
 {
-    logdb_llist_db* handle = calloc(1, sizeof(logdb_llist_db));
+    logdb_llist_db* handle = btc_calloc(1, sizeof(logdb_llist_db));
     handle->head = NULL;
     return handle;
 }
@@ -58,7 +58,7 @@ void logdb_llist_db_free(void *ctx)
     }
 
     memset(handle, 0, sizeof(*handle));
-    free(handle);
+    btc_free(handle);
 }
 
 void logdb_llistdb_init(logdb_log_db* db)
@@ -74,7 +74,8 @@ void logdb_llistdb_append(void* ctx, logdb_bool load_phase, logdb_record *rec)
     logdb_record *current_db_head;
     UNUSED(load_phase);
 
-    if (rec->mode == RECORD_TYPE_ERASE && handle->head)
+    /* never store delete records (also not if there is nothing to delete) */
+    if (rec->mode == RECORD_TYPE_ERASE)
     {
         handle->head = logdb_record_rm_desc(handle->head, rec->key);
         return;

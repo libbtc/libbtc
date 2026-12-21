@@ -27,14 +27,41 @@
 
 #include <btc/script.h>
 
-#include <assert.h>
 #include <string.h>
 
 #include <btc/buffer.h>
 #include <btc/hash.h>
+#include <btc/memory.h>
 #include <btc/ripemd160.h>
 #include <btc/serialize.h>
 
+
+/* Reads one opcode and, for push operations, the length of the pushed data.
+   On success, data_len bytes are guaranteed to be available in buf. */
+static btc_bool btc_script_read_op(struct const_buffer* buf, unsigned char* opcode, uint32_t* data_len)
+{
+    *data_len = 0;
+    if (!deser_bytes(opcode, buf, 1))
+        return false;
+
+    if (*opcode < OP_PUSHDATA1) {
+        *data_len = *opcode;
+    } else if (*opcode == OP_PUSHDATA1) {
+        uint8_t v8;
+        if (!deser_bytes(&v8, buf, 1))
+            return false;
+        *data_len = v8;
+    } else if (*opcode == OP_PUSHDATA2) {
+        uint16_t v16;
+        if (!deser_u16(&v16, buf))
+            return false;
+        *data_len = v16;
+    } else if (*opcode == OP_PUSHDATA4) {
+        if (!deser_u32(data_len, buf))
+            return false;
+    }
+    return *data_len <= buf->len;
+}
 
 btc_bool btc_script_copy_without_op_codeseperator(const cstring* script_in, cstring* script_out)
 {
@@ -42,54 +69,20 @@ btc_bool btc_script_copy_without_op_codeseperator(const cstring* script_in, cstr
         return false; /* EOF */
 
     struct const_buffer buf = {script_in->str, script_in->len};
-    unsigned char opcode;
     while (buf.len > 0) {
-        if (!deser_bytes(&opcode, &buf, 1))
-            goto err_out;
+        const unsigned char* op_start = buf.p;
+        unsigned char opcode;
+        uint32_t data_len;
 
-        uint32_t data_len = 0;
+        if (!btc_script_read_op(&buf, &opcode, &data_len) || !deser_skip(&buf, data_len))
+            return false;
 
-        if (opcode < OP_PUSHDATA1 && opcode > OP_0) {
-            data_len = opcode;
-            cstr_append_buf(script_out, &opcode, 1);
-        } else if (opcode == OP_PUSHDATA1) {
-            uint8_t v8;
-            if (!deser_bytes(&v8, &buf, 1))
-                goto err_out;
-            cstr_append_buf(script_out, &opcode, 1);
-            cstr_append_buf(script_out, &v8, 1);
-            data_len = v8;
-        } else if (opcode == OP_PUSHDATA2) {
-            uint16_t v16;
-            if (!deser_u16(&v16, &buf))
-                goto err_out;
-            cstr_append_buf(script_out, &opcode, 1);
-            cstr_append_buf(script_out, &v16, 2);
-            data_len = v16;
-        } else if (opcode == OP_PUSHDATA4) {
-            uint32_t v32;
-            if (!deser_u32(&v32, &buf))
-                goto err_out;
-            cstr_append_buf(script_out, &opcode, 1);
-            cstr_append_buf(script_out, &v32, 5);
-            data_len = v32;
-        } else if (opcode == OP_CODESEPARATOR)
-            continue;
-
-        if (data_len > 0) {
-            assert(data_len < 16777215); //limit max push to 0xFFFFFF
-            unsigned char *bufpush = (unsigned char *)btc_malloc(data_len);
-            deser_bytes(bufpush, &buf, data_len);
-            cstr_append_buf(script_out, bufpush, data_len);
-            btc_free(bufpush);
-        } else
-            cstr_append_buf(script_out, &opcode, 1);
+        /* copy the opcode together with its push length and data */
+        if (opcode != OP_CODESEPARATOR)
+            cstr_append_buf(script_out, op_start, (const unsigned char*)buf.p - op_start);
     }
 
     return true;
-
-err_out:
-    return false;
 }
 
 btc_script_op* btc_script_op_new()
@@ -113,6 +106,9 @@ void btc_script_op_free(btc_script_op* script_op)
 
 void btc_script_op_free_cb(void* data)
 {
+    if (!data)
+        return;
+
     btc_script_op* script_op = data;
     btc_script_op_free(script_op);
 
@@ -125,65 +121,30 @@ btc_bool btc_script_get_ops(const cstring* script_in, vector* ops_out)
         return false; /* EOF */
 
     struct const_buffer buf = {script_in->str, script_in->len};
-    unsigned char opcode;
-
-    btc_script_op* op = NULL;
     while (buf.len > 0) {
-        op = btc_script_op_new();
-
-        if (!deser_bytes(&opcode, &buf, 1))
-            goto err_out;
-
-        op->op = opcode;
-
+        unsigned char opcode;
         uint32_t data_len;
+        if (!btc_script_read_op(&buf, &opcode, &data_len))
+            return false;
 
-        if (opcode < OP_PUSHDATA1) {
-            data_len = opcode;
-        } else if (opcode == OP_PUSHDATA1) {
-            uint8_t v8;
-            if (!deser_bytes(&v8, &buf, 1))
-                goto err_out;
-            data_len = v8;
-        } else if (opcode == OP_PUSHDATA2) {
-            uint16_t v16;
-            if (!deser_u16(&v16, &buf))
-                goto err_out;
-            data_len = v16;
-        } else if (opcode == OP_PUSHDATA4) {
-            uint32_t v32;
-            if (!deser_u32(&v32, &buf))
-                goto err_out;
-            data_len = v32;
-        } else {
-            vector_add(ops_out, op);
-            continue;
+        btc_script_op* op = btc_script_op_new();
+        op->op = opcode;
+        if (data_len > 0) {
+            op->data = btc_malloc(data_len);
+            deser_bytes(op->data, &buf, data_len);
+            op->datalen = data_len;
         }
-
-        // don't alloc a push buffer if there is no more data available
-        if (buf.len == 0 || data_len > buf.len) {
-            goto err_out;
-        }
-
-        op->data = btc_calloc(1, data_len);
-        memcpy(op->data, buf.p, data_len);
-        op->datalen = data_len;
-
         vector_add(ops_out, op);
-
-        if (!deser_skip(&buf, data_len))
-            goto err_out;
     }
 
     return true;
-err_out:
-    btc_script_op_free_cb(op);
-    return false;
 }
 
-static inline btc_bool btc_script_is_pushdata(const enum opcodetype op)
+/* The standard scripts are exact byte templates. The same data pushed with
+   OP_PUSHDATA1/2/4 is a different script (consensus rules do not treat it as P2SH). */
+static inline btc_bool btc_script_is_direct_push(const btc_script_op* op)
 {
-    return (op <= OP_PUSHDATA4);
+    return op->op < OP_PUSHDATA1 && op->datalen == (size_t)op->op;
 }
 
 static btc_bool btc_script_is_op(const btc_script_op* op, enum opcodetype opcode)
@@ -193,7 +154,7 @@ static btc_bool btc_script_is_op(const btc_script_op* op, enum opcodetype opcode
 
 static btc_bool btc_script_is_op_pubkey(const btc_script_op* op)
 {
-    if (!btc_script_is_pushdata(op->op))
+    if (!btc_script_is_direct_push(op))
         return false;
     if (op->datalen != BTC_ECKEY_COMPRESSED_LENGTH && op->datalen != BTC_ECKEY_UNCOMPRESSED_LENGTH)
         return false;
@@ -205,7 +166,7 @@ static btc_bool btc_script_is_op_pubkey(const btc_script_op* op)
 
 static btc_bool btc_script_is_op_pubkeyhash(const btc_script_op* op)
 {
-    if (!btc_script_is_pushdata(op->op))
+    if (!btc_script_is_direct_push(op))
         return false;
     if (op->datalen != 20)
         return false;
@@ -272,18 +233,22 @@ btc_bool btc_script_is_scripthash(const vector* ops, vector* data_out)
     return false;
 }
 
-static btc_bool btc_script_is_op_smallint(const btc_script_op* op)
+/* returns the number 1-16 that OP_1-OP_16 stands for, 0 for all other opcodes */
+static unsigned int btc_script_op_smallint(const btc_script_op* op)
 {
-    return ((op->op == OP_0) ||
-            (op->op >= OP_1 && op->op <= OP_16));
+    return (op->op >= OP_1 && op->op <= OP_16) ? op->op - OP_1 + 1 : 0;
 }
 
 btc_bool btc_script_is_multisig(const vector* ops)
 {
-    if ((ops->len < 3) || (ops->len > (16 + 3)) ||
-        !btc_script_is_op_smallint(vector_idx(ops, 0)) ||
-        !btc_script_is_op_smallint(vector_idx(ops, ops->len - 2)) ||
+    if ((ops->len < 4) || (ops->len > (16 + 3)) ||
         !btc_script_is_op(vector_idx(ops, ops->len - 1), OP_CHECKMULTISIG))
+        return false;
+
+    /* m-of-n: 1 <= m <= n, and n must be the amount of public keys */
+    const unsigned int m = btc_script_op_smallint(vector_idx(ops, 0));
+    const unsigned int n = btc_script_op_smallint(vector_idx(ops, ops->len - 2));
+    if (m == 0 || m > n || n != ops->len - 3)
         return false;
 
     unsigned int i;
@@ -315,7 +280,11 @@ enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out
 
     enum btc_tx_out_type tx_out_type = BTC_TX_NONSTANDARD;
     vector* ops = vector_new(10, btc_script_op_free_cb);
-    btc_script_get_ops(script, ops);
+    if (!btc_script_get_ops(script, ops)) {
+        /* a script that can't be parsed can't be spent */
+        vector_free(ops, true);
+        return BTC_TX_NONSTANDARD;
+    }
 
     if (btc_script_is_pubkeyhash(ops, data_out))
         tx_out_type = BTC_TX_PUBKEYHASH;
@@ -353,7 +322,8 @@ enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out
 
 enum opcodetype btc_encode_op_n(const int n)
 {
-    assert(n >= 0 && n <= 16);
+    if (n < 0 || n > 16)
+        return OP_INVALIDOPCODE;
     if (n == 0)
         return OP_0;
     return (enum opcodetype)(OP_1 + n - 1);
@@ -362,17 +332,18 @@ enum opcodetype btc_encode_op_n(const int n)
 
 void btc_script_append_op(cstring* script_in, enum opcodetype op)
 {
-    cstr_append_buf(script_in, &op, 1);
+    /* don't append &op, its first byte is only the opcode on little endian hosts */
+    cstr_append_c(script_in, (char)op);
 }
 
 
 void btc_script_append_pushdata(cstring* script_in, const unsigned char* data, const size_t datalen)
 {
     if (datalen < OP_PUSHDATA1) {
-        cstr_append_buf(script_in, (unsigned char*)&datalen, 1);
+        cstr_append_c(script_in, (char)datalen);
     } else if (datalen <= 0xff) {
         btc_script_append_op(script_in, OP_PUSHDATA1);
-        cstr_append_buf(script_in, (unsigned char*)&datalen, 1);
+        cstr_append_c(script_in, (char)datalen);
     } else if (datalen <= 0xffff) {
         btc_script_append_op(script_in, OP_PUSHDATA2);
         uint16_t v = htole16(datalen);
@@ -389,10 +360,10 @@ btc_bool btc_script_build_multisig(cstring* script_in, const unsigned int requir
 {
     cstr_resize(script_in, 0); //clear script
 
-    if (required_signatures > 16 || pubkeys_chars->len > 16)
+    /* everything else than 1 <= m <= n can never (or by everyone) be spent */
+    if (required_signatures < 1 || required_signatures > pubkeys_chars->len || pubkeys_chars->len > 16)
         return false;
-    enum opcodetype op_req_sig = btc_encode_op_n(required_signatures);
-    cstr_append_buf(script_in, &op_req_sig, 1);
+    btc_script_append_op(script_in, btc_encode_op_n(required_signatures));
 
     int i;
     for (i = 0; i < (int)pubkeys_chars->len; i++) {
@@ -400,11 +371,8 @@ btc_bool btc_script_build_multisig(cstring* script_in, const unsigned int requir
         btc_script_append_pushdata(script_in, pkey->pubkey, (pkey->compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH));
     }
 
-    enum opcodetype op_pub_len = btc_encode_op_n(pubkeys_chars->len);
-    cstr_append_buf(script_in, &op_pub_len, 1);
-
-    enum opcodetype op_checkmultisig = OP_CHECKMULTISIG;
-    cstr_append_buf(script_in, &op_checkmultisig, 1);
+    btc_script_append_op(script_in, btc_encode_op_n((int)pubkeys_chars->len));
+    btc_script_append_op(script_in, OP_CHECKMULTISIG);
 
     return true;
 }
@@ -430,6 +398,22 @@ btc_bool btc_script_build_p2wpkh(cstring* script_in, const uint160 hash160)
 
     btc_script_append_op(script_in, OP_0);
     btc_script_append_pushdata(script_in, (unsigned char*)hash160, sizeof(uint160));
+
+    return true;
+}
+
+btc_bool btc_script_build_witnessprogram(cstring* script_in, const int version, const uint8_t* program, const size_t programlen)
+{
+    cstr_resize(script_in, 0); //clear script
+
+    if (version < 0 || version > 16 || programlen < 2 || programlen > 40)
+        return false;
+    /* only P2WPKH and P2WSH are defined for version 0 */
+    if (version == 0 && programlen != 20 && programlen != 32)
+        return false;
+
+    btc_script_append_op(script_in, btc_encode_op_n(version));
+    btc_script_append_pushdata(script_in, program, programlen);
 
     return true;
 }
@@ -469,41 +453,36 @@ const char * btc_tx_out_type_to_str(const enum btc_tx_out_type type) {
     else if (type == BTC_TX_MULTISIG) {
         return "TX_MULTISIG";
     }
+    else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH) {
+        return "TX_WITNESS_V0_PUBKEYHASH";
+    }
+    else if (type == BTC_TX_WITNESS_V0_SCRIPTHASH) {
+        return "TX_WITNESS_V0_SCRIPTHASH";
+    }
     else {
         return "TX_NONSTANDARD";
     }
-}
-
-static uint8_t btc_decode_op_n(enum opcodetype op)
-{
-    if (op == OP_0) {
-        return 0;
-    }
-    assert(op >= OP_1 && op <= OP_16);
-    return (uint8_t)op - (uint8_t)(OP_1 - 1);
 }
 
 // A witness program is any valid script that consists of a 1-byte push opcode
 // followed by a data push between 2 and 40 bytes.
 btc_bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t *program_out, int *programm_len_out)
 {
-    if (!version_out || !program_out) {
+    if (!script || !version_out || !program_out || !programm_len_out) {
         return false;
     }
     if (script->len < 4 || script->len > 42) {
         return false;
     }
-    if (script->str[0] != OP_0 && (script->str[0] < OP_1 || script->str[0] > OP_16)) {
+    const uint8_t* data = (const uint8_t*)script->str;
+    if (data[0] != OP_0 && (data[0] < OP_1 || data[0] > OP_16)) {
         return false;
     }
-    if ((size_t)(script->str[1] + 2) == script->len) {
-        *version_out = btc_decode_op_n((enum opcodetype)script->str[0]);
-        if (program_out) {
-            assert(script->len - 2 <= 40);
-            memcpy(program_out, script->str + 2, script->len - 2);
-            *programm_len_out = script->len - 2;
-        }
-        return true;
+    if ((size_t)data[1] + 2 != script->len) {
+        return false;
     }
-    return false;
+    *version_out = (data[0] == OP_0) ? 0 : data[0] - OP_1 + 1;
+    memcpy(program_out, data + 2, script->len - 2);
+    *programm_len_out = (int)(script->len - 2);
+    return true;
 }

@@ -37,7 +37,7 @@ LIBBTC_BEGIN_DECL
 
 LIBBTC_API static inline btc_bool btc_hash_is_empty(uint256 hash)
 {
-    return hash[0] == 0 && !memcmp(hash, hash + 1, 19);
+    return hash[0] == 0 && !memcmp(hash, hash + 1, BTC_HASH_LENGTH - 1);
 }
 
 LIBBTC_API static inline void btc_hash_clear(uint256 hash)

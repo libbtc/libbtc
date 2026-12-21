@@ -8,18 +8,20 @@
 
 static int cstr_alloc_min_sz(cstring* s, size_t sz)
 {
-    unsigned int shift;
-    unsigned int al_sz;
+    size_t al_sz;
     char* new_s;
 
+    /* room for the NUL, and al_sz must be able to reach sz by doubling */
+    if (sz >= SIZE_MAX / 2)
+        return 0;
     sz++; /* NULL overhead */
 
     if (s->alloc && (s->alloc >= sz))
         return 1;
 
-    shift = 3;
-    while ((al_sz = (1 << shift)) < sz)
-        shift++;
+    al_sz = 8;
+    while (al_sz < sz)
+        al_sz *= 2;
 
     new_s = btc_realloc(s->str, al_sz);
     if (!new_s)
@@ -74,7 +76,8 @@ cstring* cstr_new_buf(const void* buf, size_t sz)
     if (!s)
         return NULL;
 
-    memcpy(s->str, buf, sz);
+    if (sz)
+        memcpy(s->str, buf, sz);
     s->len = sz;
     s->str[s->len] = 0;
 
@@ -136,10 +139,23 @@ int cstr_resize(cstring* s, size_t new_sz)
 
 int cstr_append_buf(cstring* s, const void* buf, size_t sz)
 {
+    size_t self_offset = 0;
+    int is_self;
+
+    if (sz == 0)
+        return 1;
+    if (sz > SIZE_MAX - s->len)
+        return 0;
+
+    /* buf may point into our own string, which the reallocation can move */
+    is_self = s->str && (uintptr_t)buf >= (uintptr_t)s->str && (uintptr_t)buf < (uintptr_t)s->str + s->alloc;
+    if (is_self)
+        self_offset = (const char*)buf - s->str;
+
     if (!cstr_alloc_min_sz(s, s->len + sz))
         return 0;
 
-    memcpy(s->str + s->len, buf, sz);
+    memmove(s->str + s->len, is_self ? s->str + self_offset : (const char*)buf, sz);
     s->len += sz;
     s->str[s->len] = 0;
 
@@ -171,7 +187,7 @@ int cstr_equal(const cstring* a, const cstring* b)
 
 int cstr_compare(const cstring* a, const cstring* b)
 {
-    unsigned int i;
+    size_t i;
     if (a->len > b->len)
         return (1);
     if (a->len < b->len)
@@ -196,11 +212,11 @@ int cstr_erase(cstring* s, size_t pos, ssize_t len)
 
     if (pos == s->len && len == 0)
         return 1;
-    if (pos >= s->len)
+    if (pos >= s->len || len < 0)
         return 0;
 
     old_tail = s->len - pos;
-    if ((len >= 0) && (len > old_tail))
+    if (len > old_tail)
         return 0;
 
     memmove(&s->str[pos], &s->str[pos + len], old_tail - len);

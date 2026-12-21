@@ -932,7 +932,7 @@ void test_tx_sighash()
         btc_tx* tx = btc_tx_new();
         btc_tx_deserialize(tx_data, outlen, tx, NULL, true);
 
-        uint8_t script_data[strlen(test->script) / 2];
+        uint8_t script_data[strlen(test->script) / 2 + 1];
         utils_hex_to_bin(test->script, script_data, strlen(test->script), &outlen);
         cstring* script = cstr_new_buf(script_data, outlen);
         uint256 sighash;
@@ -949,9 +949,9 @@ void test_tx_sighash()
 
         cstr_free(script, true);
 
-        char hexbuf[sizeof(sighash)*2];
+        char hexbuf[sizeof(sighash)*2+1];
         utils_bin_to_hex(sighash, sizeof(sighash), hexbuf);
-        utils_reverse_hex(hexbuf, sizeof(hexbuf));
+        utils_reverse_hex(hexbuf, strlen(hexbuf));
 
         assert(strcmp(hexbuf, test->hashhex) == 0);
 
@@ -983,9 +983,9 @@ struct script_test {
 
 const struct script_test script_tests[] =
     {
-        {"0x4c01"},
-        {"0x4d0200ff"},
-        {"0x4e03000000ffff"}};
+        {"4c01"},
+        {"4d0200ff"},
+        {"4e03000000ffff"}};
 
 void test_script_parse()
 {
@@ -1016,11 +1016,13 @@ void test_script_parse()
 
         cstring* script = cstr_new_buf(script_data, outlen);
         vector* vec = vector_new(10, btc_script_op_free_cb);
-        btc_script_get_ops(script, vec);
-        enum btc_tx_out_type type = btc_script_classify_ops(vec);
+        /* all of them have a truncated push */
+        assert(script->len > 0);
+        assert(btc_script_get_ops(script, vec) == false);
+        assert(btc_script_classify(script, NULL) == BTC_TX_NONSTANDARD);
 
         cstring* new_script = cstr_new_sz(script->len);
-        btc_script_copy_without_op_codeseperator(script, new_script);
+        assert(btc_script_copy_without_op_codeseperator(script, new_script) == false);
         cstr_free(new_script, true);
         cstr_free(script, true);
         vector_free(vec, true);
@@ -1078,9 +1080,9 @@ void test_script_parse()
 
     uint256 txhash;
     btc_tx_hash(tx, txhash);
-    char txhashhex[sizeof(txhash)*2];
+    char txhashhex[sizeof(txhash)*2+1];
     utils_bin_to_hex((unsigned char*)txhash, sizeof(txhash), txhashhex);
-    utils_reverse_hex(txhashhex, sizeof(txhashhex));
+    utils_reverse_hex(txhashhex, strlen(txhashhex));
 
     u_assert_str_eq(txhashhex, "41a86af25423391b1d9d78df1143e3a237f20db27511d8b72e25f2dec7a81d80");
 
@@ -1135,7 +1137,7 @@ void test_script_parse()
     uint256 sig_hash;
     btc_hash(node.private_key, BTC_ECKEY_PKEY_LENGTH, rev_code);
 
-    uint8_t sigdata[38] = {0x42, 0x49, 0x50, 0x00, 0x00, 0x00, 0x00 };
+    uint8_t sigdata[7 + BTC_HASH_LENGTH] = {0x42, 0x49, 0x50, 0x00, 0x00, 0x00, 0x00 };
     btc_hash(rev_code, BTC_HASH_LENGTH, &sigdata[7]);
 
     btc_hash(sigdata, sizeof(sigdata), sig_hash);

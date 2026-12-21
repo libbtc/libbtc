@@ -32,7 +32,12 @@
 #include <string.h>
 #include <time.h>
 
+#ifndef _MSC_VER
+#include <search.h>
+#endif
+
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/utils.h>
 
 #ifdef WIN32
@@ -74,39 +79,37 @@ static char buffer_uint8_to_hex[TO_UINT8_HEX_BUF_LEN];
 
 void utils_clear_buffers(void)
 {
-    memset(buffer_hex_to_uint8, 0, TO_UINT8_HEX_BUF_LEN);
-    memset(buffer_uint8_to_hex, 0, TO_UINT8_HEX_BUF_LEN);
+    btc_mem_zero(buffer_hex_to_uint8, TO_UINT8_HEX_BUF_LEN);
+    btc_mem_zero(buffer_uint8_to_hex, TO_UINT8_HEX_BUF_LEN);
 }
+
+signed char utils_hex_digit(char c);
 
 void utils_hex_to_bin(const char* str, unsigned char* out, int inLen, int* outLen)
 {
-    int bLen = inLen / 2;
-    uint8_t c;
+    int bLen;
     int i;
+
+    *outLen = 0;
+    if (inLen <= 0)
+        return;
+
+    bLen = inLen / 2;
     memset(out, 0, bLen);
+    if (inLen % 2 != 0)
+        return;
+
     for (i = 0; i < bLen; i++) {
-        c = 0;
-        if (str[i * 2] >= '0' && str[i * 2] <= '9') {
-            *out = (str[i * 2] - '0') << 4;
+        signed char hi = utils_hex_digit(str[i * 2]);
+        signed char lo = utils_hex_digit(str[i * 2 + 1]);
+        if (hi < 0 || lo < 0) {
+            /* do not let a typo turn into different data */
+            btc_mem_zero(out, bLen);
+            return;
         }
-        if (str[i * 2] >= 'a' && str[i * 2] <= 'f') {
-            *out = (10 + str[i * 2] - 'a') << 4;
-        }
-        if (str[i * 2] >= 'A' && str[i * 2] <= 'F') {
-            *out = (10 + str[i * 2] - 'A') << 4;
-        }
-        if (str[i * 2 + 1] >= '0' && str[i * 2 + 1] <= '9') {
-            *out |= (str[i * 2 + 1] - '0');
-        }
-        if (str[i * 2 + 1] >= 'a' && str[i * 2 + 1] <= 'f') {
-            *out |= (10 + str[i * 2 + 1] - 'a');
-        }
-        if (str[i * 2 + 1] >= 'A' && str[i * 2 + 1] <= 'F') {
-            *out |= (10 + str[i * 2 + 1] - 'A');
-        }
-        out++;
+        out[i] = (unsigned char)((hi << 4) | lo);
     }
-    *outLen = i;
+    *outLen = bLen;
 }
 
 uint8_t* utils_hex_to_uint8(const char* str)
@@ -143,7 +146,7 @@ uint8_t* utils_hex_to_uint8(const char* str)
 }
 
 
-void utils_bin_to_hex(unsigned char* bin_in, size_t inlen, char* hex_out)
+void utils_bin_to_hex(const unsigned char* bin_in, size_t inlen, char* hex_out)
 {
     static char digits[] = "0123456789abcdef";
     size_t i;
@@ -173,13 +176,22 @@ char* utils_uint8_to_hex(const uint8_t* bin, size_t l)
 
 void utils_reverse_hex(char* h, int len)
 {
-    char* copy = btc_malloc(len);
+    char* copy;
     int i;
-    strncpy(copy, h, len);
+
+    /* hex strings consist of digit pairs */
+    if (!h || len <= 0 || len % 2 != 0)
+        return;
+
+    copy = btc_malloc(len);
+    if (!copy)
+        return;
+    memcpy(copy, h, len);
     for (i = 0; i < len; i += 2) {
         h[i] = copy[len - i - 2];
         h[i + 1] = copy[len - i - 1];
     }
+    btc_mem_zero(copy, len);
     btc_free(copy);
 }
 
@@ -213,26 +225,23 @@ void utils_uint256_sethex(char* psz, uint8_t* out)
     memset(out, 0, sizeof(uint256));
 
     // skip leading spaces
-    while (isspace(*psz))
+    while (isspace((unsigned char)*psz))
         psz++;
 
     // skip 0x
-    if (psz[0] == '0' && tolower(psz[1]) == 'x')
+    if (psz[0] == '0' && tolower((unsigned char)psz[1]) == 'x')
         psz += 2;
 
     // hex string to uint
-    const char* pbegin = psz;
-    while (utils_hex_digit(*psz) != -1)
-        psz++;
-    psz--;
-    unsigned char* p1 = (unsigned char*)out;
-    unsigned char* pend = p1 + sizeof(uint256);
-    while (psz >= pbegin && p1 < pend) {
-        *p1 = utils_hex_digit(*psz--);
-        if (psz >= pbegin) {
-            *p1 |= ((unsigned char)utils_hex_digit(*psz--) << 4);
-            p1++;
-        }
+    size_t digits = 0;
+    while (utils_hex_digit(psz[digits]) != -1)
+        digits++;
+
+    // the last digit is the least significant one
+    size_t i;
+    for (i = 0; i < digits && i < sizeof(uint256) * 2; i++) {
+        uint8_t digit = (uint8_t)utils_hex_digit(psz[digits - 1 - i]);
+        out[i / 2] |= (i % 2) ? digit << 4 : digit;
     }
 }
 
@@ -240,11 +249,10 @@ void* safe_malloc(size_t size)
 {
     void* result;
 
-    if ((result = malloc(size))) { /* assignment intentional */
+    if ((result = malloc(size ? size : 1))) { /* assignment intentional */
         return (result);
     } else {
-        printf("memory overflow: malloc failed in safe_malloc.");
-        printf("  Exiting Program.\n");
+        fprintf(stderr, "memory overflow: malloc failed in safe_malloc. Exiting Program.\n");
         exit(-1);
         return (0);
     }
@@ -252,10 +260,9 @@ void* safe_malloc(size_t size)
 
 void btc_cheap_random_bytes(uint8_t* buf, uint32_t len)
 {
-    srand(time(NULL));
-    for (uint32_t i = 0; i < len; i++) {
-        buf[i] = rand();
-    }
+    /* nonces must not be predictable, but they are not worth failing for */
+    if (!btc_random_bytes(buf, len, 0))
+        memset(buf, 0, len);
 }
 
 void btc_get_default_datadir(cstring *path_out)
@@ -267,9 +274,11 @@ void btc_get_default_datadir(cstring *path_out)
 #ifdef WIN32
     // Windows
     char* homedrive = getenv("HOMEDRIVE");
-    char* homepath = getenv("HOMEDRIVE");
-    cstr_append_buf(path_out, homedrive, strlen(homedrive));
-    cstr_append_buf(path_out, homepath, strlen(homepath));
+    char* homepath = getenv("HOMEPATH");
+    if (homedrive)
+        cstr_append_buf(path_out, homedrive, strlen(homedrive));
+    if (homepath)
+        cstr_append_buf(path_out, homepath, strlen(homepath));
 #else
     char* home = getenv("HOME");
     if (home == NULL || strlen(home) == 0)
@@ -290,6 +299,8 @@ void btc_get_default_datadir(cstring *path_out)
 
 void btc_file_commit(FILE *file)
 {
+    if (!file)
+        return;
     fflush(file); // harmless if redundantly called
 #ifdef WIN32
     HANDLE hFile = (HANDLE)_get_osfhandle(_fileno(file));
@@ -304,3 +315,26 @@ void btc_file_commit(FILE *file)
     #endif
 #endif
 }
+
+#ifndef _MSC_VER
+/* always matches the root node, the first one tdelete looks at */
+static int btree_match_any(const void* a, const void* b)
+{
+    (void)a;
+    (void)b;
+    return 0;
+}
+
+void btc_btree_tdestroy(void *root, void (*freekey)(void *))
+{
+    /* POSIX only guarantees that a node starts with the key pointer, the rest
+       of the node (and its allocator) is private to the C library. So let the
+       library remove the nodes, always the root, until the tree is empty. */
+    while (root) {
+        void* key = *(void**)root;
+        tdelete(key, &root, btree_match_any);
+        if (freekey)
+            freekey(key);
+    }
+}
+#endif

@@ -41,6 +41,34 @@ MESSAGE(STATUS "  RANDOM_DEVICE    = ${RANDOM_DEVICE}")
 MESSAGE(STATUS "")
 
 INCLUDE(CheckCSourceCompiles)
+INCLUDE(CheckCCompilerFlag)
+
+# hardening
+SET(CMAKE_REQUIRED_FLAGS "-Wformat") # required by format-security (GCC)
+FOREACH(HARDENING_FLAG
+    -fstack-protector-strong
+    -Werror=implicit-function-declaration
+    -Wformat
+    -Werror=format-security)
+    STRING(MAKE_C_IDENTIFIER "HAVE_CFLAG${HARDENING_FLAG}" HARDENING_FLAG_VAR)
+    CHECK_C_COMPILER_FLAG(${HARDENING_FLAG} ${HARDENING_FLAG_VAR})
+    IF(${HARDENING_FLAG_VAR})
+        ADD_COMPILE_OPTIONS(${HARDENING_FLAG})
+    ENDIF()
+ENDFOREACH()
+UNSET(CMAKE_REQUIRED_FLAGS)
+OPTION(WITH_FORTIFY "use _FORTIFY_SOURCE in optimized builds" ON)
+IF(WITH_FORTIFY AND NOT WIN32 AND NOT CMAKE_C_FLAGS MATCHES "fsanitize|_FORTIFY_SOURCE")
+    # needs an optimized build, undefine the default of the compiler/distribution first
+    ADD_COMPILE_OPTIONS(
+        "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>:-U_FORTIFY_SOURCE>"
+        "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>:-D_FORTIFY_SOURCE=2>")
+ENDIF()
+SET(CMAKE_POSITION_INDEPENDENT_CODE ON)
+IF(UNIX AND NOT APPLE)
+    ADD_LINK_OPTIONS(-Wl,-z,relro -Wl,-z,now)
+ENDIF()
+
 CHECK_C_SOURCE_COMPILES("int main(void) { return __builtin_expect(0, 0); }" HAVE_BUILTIN_EXPECT)
 
 ADD_DEFINITIONS(
@@ -203,6 +231,7 @@ IF(USE_TESTS)
         test/hash_tests.c
         test/memory_tests.c
         test/random_tests.c
+        test/security_tests.c
         test/serialize_tests.c
         test/sha2_tests.c
         test/unittester.c

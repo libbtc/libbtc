@@ -29,14 +29,18 @@
 #  include "libbtc-config.h"
 #endif
 
-#include <assert.h>
-#include <stdio.h>
-#include <string.h>
-#include <time.h>
+#include <btc/memory.h>
 
 #ifdef WIN32
 #include <windows.h>
 #include <wincrypt.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
+#endif
 #endif
 
 void btc_random_init_internal(void);
@@ -65,45 +69,45 @@ btc_bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
     return current_rnd_mapper.btc_random_bytes(buf, len, update_seed);
 }
 
-#ifdef TESTING
-void btc_random_init_internal(void)
-{
-    srand(time(NULL));
-}
-
-
-btc_bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, uint8_t update_seed)
-{
-    (void)update_seed;
-    for (uint32_t i = 0; i < len; i++) {
-        buf[i] = rand();
-    }
-
-    return true;
-}
-#else
 void btc_random_init_internal(void) {}
+
+/* never returns true unless all len bytes have been filled by the system RNG */
 btc_bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
+    (void)update_seed; //unused
 #ifdef WIN32
     HCRYPTPROV hProvider;
-    int ret = CryptAcquireContextW(&hProvider, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT);
-    assert(ret);
-    ret = CryptGenRandom(hProvider, len, buf);
-    assert(ret);
+    if (!CryptAcquireContextW(&hProvider, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
+        return false;
+    btc_bool ret = CryptGenRandom(hProvider, len, buf) ? true : false;
     CryptReleaseContext(hProvider, 0);
+    if (!ret)
+        btc_mem_zero(buf, len);
     return ret;
 #else
-    (void)update_seed; //unused
-    FILE* frand = fopen(RANDOM_DEVICE, "r");
-    if (!frand) {
+    /* read unbuffered, stdio would keep a copy of the random data on the heap */
+    int fd;
+    do {
+        fd = open(RANDOM_DEVICE, O_RDONLY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0)
+        return false;
+
+    size_t done = 0;
+    while (done < len) {
+        ssize_t r = read(fd, buf + done, len - done);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            break;
+        done += (size_t)r;
+    }
+    close(fd);
+
+    if (done != len) {
+        btc_mem_zero(buf, len);
         return false;
     }
-
-    size_t len_read = fread(buf, 1, len, frand);
-    assert(len_read == len);
-    fclose(frand);
     return true;
 #endif
 }
-#endif

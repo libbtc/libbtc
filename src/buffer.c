@@ -13,7 +13,7 @@ int buffer_equal(const void* a_, const void* b_)
 
     if (a->len != b->len)
         return 0;
-    return memcmp(a->p, b->p, a->len) == 0;
+    return a->len == 0 || memcmp(a->p, b->p, a->len) == 0;
 }
 
 void buffer_free(void* struct_buffer)
@@ -37,7 +37,8 @@ struct buffer* buffer_copy(const void* data, size_t data_len)
     if (!buf->p)
         goto err_out_free;
 
-    memcpy(buf->p, data, data_len);
+    if (data_len)
+        memcpy(buf->p, data, data_len);
     buf->len = data_len;
 
     return buf;

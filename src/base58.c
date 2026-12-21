@@ -49,12 +49,18 @@ int btc_base58_encode(char* b58, size_t* b58sz, const void* data, size_t binsz)
 
 int btc_base58_encode_check(const uint8_t* data, int datalen, char* str, int strsize)
 {
+    if (datalen < 0 || strsize <= 0)
+        return 0;
     return base58_encode_check(data, datalen, BTC_HASHER, str, strsize);
 }
 
 int btc_base58_decode_check(const char* str, uint8_t* data, size_t datalen)
 {
-    int res = base58_decode_check(str, BTC_HASHER, data, datalen);
+    /* base58_decode_check fails for buffers larger than 128 bytes */
+    if (datalen > 128)
+        datalen = 128;
+
+    int res = base58_decode_check(str, BTC_HASHER, data, (int)datalen);
     if (res > 0) {
         res += 4;
     }

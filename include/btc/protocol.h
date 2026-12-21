@@ -185,7 +185,7 @@ LIBBTC_API btc_bool btc_p2p_deser_addr(unsigned int protocol_version, btc_p2p_ad
 /* serialize a p2p addr */
 LIBBTC_API void btc_p2p_ser_addr(unsigned int protover, const btc_p2p_address* addr, cstring* str_out);
 
-/* copy over a p2p addr to a sockaddr object */
+/* copy over a p2p addr to a sockaddr object, addr_out must have room for a sockaddr_in6 (use sockaddr_storage) */
 LIBBTC_API void btc_p2paddr_to_addr(btc_p2p_address* p2p_addr, struct sockaddr* addr_out);
 
 
@@ -193,10 +193,12 @@ LIBBTC_API void btc_p2paddr_to_addr(btc_p2p_address* p2p_addr, struct sockaddr* 
 /* P2P MSG-HDR */
 /* =================================== */
 
-/* deserialize the p2p message header from a buffer */
+/* deserialize the p2p message header from a buffer (needs BTC_P2P_HDRSZ bytes, otherwise hdr gets zeroed)
+   hdr->command is not NUL terminated if it uses all 12 characters */
 LIBBTC_API void btc_p2p_deser_msghdr(btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
 
-/* btc_p2p_message_new does malloc a cstring, needs cleanup afterwards! */
+/* btc_p2p_message_new does malloc a cstring, needs cleanup afterwards!
+   returns NULL if the command has more than 12 characters */
 LIBBTC_API cstring* btc_p2p_message_new(const unsigned char netmagic[4], const char* command, const void* data, uint32_t data_len);
 
 
@@ -207,7 +209,7 @@ LIBBTC_API cstring* btc_p2p_message_new(const unsigned char netmagic[4], const c
 /* creates a getheader message */
 LIBBTC_API void btc_p2p_msg_getheaders(vector* blocklocators, uint256 hashstop, cstring* str_out);
 
-/* directly deserialize a getheaders message to blocklocators, hashstop */
+/* directly deserialize a getheaders message to blocklocators (max. 101), hashstop */
 LIBBTC_API btc_bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struct const_buffer* buf);
 
 LIBBTC_END_DECL

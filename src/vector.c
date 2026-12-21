@@ -27,8 +27,14 @@
 #include <btc/vector.h>
 #include <btc/memory.h>
 
+/* the largest element count whose allocation size cannot overflow */
+#define VECTOR_MAX_ALLOC (SIZE_MAX / sizeof(void*) / 2)
+
 vector* vector_new(size_t res, void (*free_f)(void*))
 {
+    if (res > VECTOR_MAX_ALLOC)
+        return NULL;
+
     vector* vec = btc_calloc(1, sizeof(vector));
     if (!vec)
         return NULL;
@@ -53,7 +59,7 @@ static void vector_free_data(vector* vec)
         return;
 
     if (vec->elem_free_f) {
-        unsigned int i;
+        size_t i;
         for (i = 0; i < vec->len; i++)
             if (vec->data[i]) {
                 vec->elem_free_f(vec->data[i]);
@@ -81,7 +87,9 @@ void vector_free(vector* vec, btc_bool free_array)
 
 static btc_bool vector_grow(vector* vec, size_t min_sz)
 {
-    size_t new_alloc = vec->alloc;
+    size_t new_alloc = vec->alloc ? vec->alloc : 8;
+    if (min_sz > VECTOR_MAX_ALLOC)
+        return false;
     while (new_alloc < min_sz)
         new_alloc *= 2;
 
@@ -122,13 +130,14 @@ btc_bool vector_add(vector* vec, void* data)
 
 void vector_remove_range(vector* vec, size_t pos, size_t len)
 {
-    if (!vec || ((pos + len) > vec->len))
+    if (!vec || pos > vec->len || len > vec->len - pos)
         return;
 
     if (vec->elem_free_f) {
-        unsigned int i, count;
-        for (i = pos, count = 0; count < len; i++, count++)
-            vec->elem_free_f(vec->data[i]);
+        size_t i;
+        for (i = pos; i < pos + len; i++)
+            if (vec->data[i])
+                vec->elem_free_f(vec->data[i]);
     }
 
     memmove(&vec->data[pos], &vec->data[pos + len], (vec->len - pos - len) * sizeof(void*));
@@ -152,7 +161,7 @@ btc_bool vector_remove(vector* vec, void* data)
 
 btc_bool vector_resize(vector* vec, size_t newsz)
 {
-    unsigned int i;
+    size_t i;
 
     /* same size */
     if (newsz == vec->len)
@@ -163,7 +172,7 @@ btc_bool vector_resize(vector* vec, size_t newsz)
         size_t del_count = vec->len - newsz;
 
         for (i = (vec->len - del_count); i < vec->len; i++) {
-            if (vec->elem_free_f)
+            if (vec->elem_free_f && vec->data[i])
                 vec->elem_free_f(vec->data[i]);
             vec->data[i] = NULL;
         }

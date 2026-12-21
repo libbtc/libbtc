@@ -13,6 +13,8 @@
 #include <string.h>
 #include <assert.h>
 
+#include <btc/ecc.h>
+
 #include "utest.h"
 
 #ifdef HAVE_BUILTIN_EXPECT
@@ -60,6 +62,15 @@ extern void test_invalid_tx_deser();
 extern void test_tx_sign();
 extern void test_scripts();
 extern void test_eckey();
+extern void test_sec_bip143();
+extern void test_sec_addresses();
+extern void test_sec_bip32();
+extern void test_sec_keys();
+extern void test_sec_random_failure();
+extern void test_sec_serialize();
+extern void test_sec_tx();
+extern void test_sec_script();
+extern void test_sec_btree();
 
 #ifdef WITH_WALLET
 extern void test_wallet();
@@ -72,18 +83,27 @@ extern void test_tool();
 #ifdef WITH_NET
 extern void test_net_basics_plus_download_block();
 extern void test_protocol();
+extern void test_sec_protocol();
 extern void test_netspv();
 #endif
 
-extern void btc_ecc_start();
-extern void btc_ecc_stop();
+#ifdef WITH_LOGDB
+extern void test_red_black_tree();
+extern void test_logdb_memdb();
+extern void test_logdb_rbtree();
+extern void test_examples();
+extern void test_sec_logdb();
+#endif
 
 int U_TESTS_RUN = 0;
 int U_TESTS_FAIL = 0;
 
 int main()
 {
-    btc_ecc_start();
+    if (!btc_ecc_start()) {
+        fprintf(stderr, "starting the ECC context failed\n");
+        return EXIT_FAILURE;
+    }
 
     u_run_test(test_sha_256);
     u_run_test(test_sha_512);
@@ -115,6 +135,24 @@ int main()
 
     u_run_test(test_eckey);
 
+    u_run_test(test_sec_bip143);
+    u_run_test(test_sec_addresses);
+    u_run_test(test_sec_bip32);
+    u_run_test(test_sec_keys);
+    u_run_test(test_sec_random_failure);
+    u_run_test(test_sec_serialize);
+    u_run_test(test_sec_tx);
+    u_run_test(test_sec_script);
+    u_run_test(test_sec_btree);
+
+#ifdef WITH_LOGDB
+    u_run_test(test_red_black_tree);
+    u_run_test(test_logdb_memdb);
+    u_run_test(test_logdb_rbtree);
+    u_run_test(test_examples);
+    u_run_test(test_sec_logdb);
+#endif
+
 #ifdef WITH_WALLET
     //u_run_test(test_wallet);
 #endif
@@ -124,6 +162,7 @@ int main()
 #endif
 
 #ifdef WITH_NET
+    u_run_test(test_sec_protocol);
     u_run_test(test_netspv);
 
     u_run_test(test_protocol);

@@ -77,8 +77,8 @@ void test_eckey()
     u_assert_mem_eq(pubkey.pubkey, pubkey_rec.pubkey, sizeof(pubkey.pubkey));
 
 
-    size_t size = 66;
-    char str[66];
+    size_t size = 67;
+    char str[67];
     int r = btc_pubkey_get_hex(&pubkey, str, &size);
     u_assert_int_eq(r, true);
     u_assert_int_eq(size, 66);

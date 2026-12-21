@@ -92,12 +92,15 @@ LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
 
 LIBBTC_API btc_bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
 
+//!add an output for a P2PKH, P2SH or segwit (all witness versions) address
+//!returns true if, and only if, the output has been added
 LIBBTC_API btc_bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);
 LIBBTC_API btc_bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
 LIBBTC_API btc_bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
 LIBBTC_API btc_bool btc_tx_add_p2pkh_out(btc_tx* tx, int64_t amount, const btc_pubkey* pubkey);
 
 LIBBTC_API btc_bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen);
+//!puzzle must be a (32 bytes) double SHA256 hash
 LIBBTC_API btc_bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t *puzzle, const size_t puzzlelen);
 
 LIBBTC_API btc_bool btc_tx_outpoint_is_null(btc_tx_outpoint* tx);
@@ -113,9 +116,14 @@ enum btc_tx_sign_result {
     BTC_SIGN_UNKNOWN_SCRIPT_TYPE = -5,
     BTC_SIGN_INVALID_TX_OR_SCRIPT = -6,
     BTC_SIGN_INPUTINDEX_OUT_OF_RANGE = -7,
+    BTC_SIGN_FAILED = -8,
     BTC_SIGN_OK = 1,
 };
 const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result);
+
+//!sign an input of a transaction and apply the signature (replaces an existing one)
+//!script is the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH (others only result in a signature)
+//!sigcompact_out (64 bytes), sigder_out (DER signature + hashtype, at least 73 bytes) and sigder_len may be NULL
 enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len);
 
 LIBBTC_END_DECL

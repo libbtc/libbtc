@@ -29,14 +29,17 @@
 #include <btc/bip32.h>
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
-#include <btc/protocol.h>
+#include <btc/ecc_key.h>
+#include <btc/memory.h>
+#include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/tool.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 
-#include <assert.h>
+#include <errno.h>
 #include <getopt.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,11 +56,11 @@ static struct option long_options[] =
         {"testnet", no_argument, NULL, 't'},
         {"regtest", no_argument, NULL, 'r'},
         {"version", no_argument, NULL, 'v'},
-        {"txhex", no_argument, NULL, 'x'},
-        {"scripthex", no_argument, NULL, 's'},
-        {"inputindex", no_argument, NULL, 'i'},
-        {"sighashtype", no_argument, NULL, 'h'},
-        {"amount", no_argument, NULL, 'a'},
+        {"txhex", required_argument, NULL, 'x'},
+        {"scripthex", required_argument, NULL, 's'},
+        {"inputindex", required_argument, NULL, 'i'},
+        {"sighashtype", required_argument, NULL, 'h'},
+        {"amount", required_argument, NULL, 'a'},
         {NULL, 0, NULL, 0}};
 
 static void print_version()
@@ -69,7 +72,7 @@ static void print_usage()
 {
     print_version();
     printf("Usage: bitcointool (-m|-keypath <bip_keypath>) (-k|-pubkey <publickey>) (-p|-privkey <privatekey>) (-t[--testnet]) (-r[--regtest]) -c <command>\n");
-    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p) \n");
+    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p), sign (requires -x TXHEX and -s SCRIPTHEX, optional -p WIF, -i inputindex, -h sighashtype, -a amount in satoshis), comp2der (requires -s 64 byte signature HEX), bip32maintotest (requires -p) \n");
     printf("\nExamples: \n");
     printf("Generate a testnet privatekey in WIF/HEX format:\n");
     printf("> bitcointool -c genkey --testnet\n\n");
@@ -81,6 +84,18 @@ static bool showError(const char* er)
     printf("Error: %s\n", er);
     btc_ecc_stop();
     return 1;
+}
+
+/* strict decimal parser, refuses everything strtoll would silently accept (no digits, trailing characters, overflows) */
+static bool parse_number(const char* str, int64_t min, int64_t max, int64_t* out)
+{
+    char* end = NULL;
+    errno = 0;
+    long long val = strtoll(str, &end, 10);
+    if (end == str || *end != 0 || errno != 0 || val < min || val > max)
+        return false;
+    *out = val;
+    return true;
 }
 
 int main(int argc, char* argv[])
@@ -95,6 +110,7 @@ int main(int argc, char* argv[])
     char* scripthex = 0;
     int inputindex  = 0;
     int sighashtype = 1;
+    int64_t number  = 0;
     uint64_t amount = 0;
     const btc_chainparams* chain = &btc_chainparams_main;
 
@@ -132,13 +148,19 @@ int main(int argc, char* argv[])
             scripthex = optarg;
             break;
         case 'i':
-            inputindex = (int)strtol(optarg, (char**)NULL, 10);
+            if (!parse_number(optarg, 0, INT_MAX, &number))
+                return showError("Invalid inputindex");
+            inputindex = (int)number;
             break;
         case 'h':
-            sighashtype = (int)strtol(optarg, (char**)NULL, 10);
+            if (!parse_number(optarg, 0, 0xff, &number))
+                return showError("Invalid sighashtype");
+            sighashtype = (int)number;
             break;
         case 'a':
-            amount = (int)strtoll(optarg, (char**)NULL, 10);
+            if (!parse_number(optarg, 0, 2100000000000000LL, &number)) /* max 21 million bitcoins */
+                return showError("Invalid amount (use satoshis)");
+            amount = (uint64_t)number;
             break;
         default:
             print_usage();
@@ -153,7 +175,8 @@ int main(int argc, char* argv[])
     }
 
     /* start ECC context */
-    btc_ecc_start();
+    if (!btc_ecc_start())
+        return showError("Initializing the ECC context failed");
 
     const char *pkey_error = "Missing extended key (use -p)";
 
@@ -168,7 +191,7 @@ int main(int argc, char* argv[])
             return showError("Operation failed");
 
         /* clean memory of private key */
-        memset(pkey, 0, strlen(pkey));
+        btc_mem_zero(pkey, strlen(pkey));
 
         /* give out hex pubkey */
         printf("pubkey: %s\n", pubkey_hex);
@@ -177,7 +200,8 @@ int main(int argc, char* argv[])
         char address_p2pkh[sizeout];
         char address_p2sh_p2wpkh[sizeout];
         char address_p2wpkh[sizeout];
-        addresses_from_pubkey(chain, pubkey_hex, address_p2pkh, address_p2sh_p2wpkh, address_p2wpkh);
+        if (!addresses_from_pubkey(chain, pubkey_hex, address_p2pkh, address_p2sh_p2wpkh, address_p2wpkh))
+            return showError("Operation failed");
         printf("p2pkh address: %s\n", address_p2pkh);
         printf("p2sh-p2wpkh address: %s\n", address_p2sh_p2wpkh);
 
@@ -209,19 +233,21 @@ int main(int argc, char* argv[])
         char newprivkey_hex[sizeout];
 
         /* generate a new private key */
-        gen_privatekey(chain, newprivkey_wif, sizeout, newprivkey_hex);
+        if (!gen_privatekey(chain, newprivkey_wif, sizeout, newprivkey_hex))
+            return showError("Generating a private key failed");
         printf("privatekey WIF: %s\n", newprivkey_wif);
         printf("privatekey HEX: %s\n", newprivkey_hex);
-        memset(newprivkey_wif, 0, strlen(newprivkey_wif));
-        memset(newprivkey_hex, 0, strlen(newprivkey_hex));
+        btc_mem_zero(newprivkey_wif, sizeout);
+        btc_mem_zero(newprivkey_hex, sizeout);
     } else if (strcmp(cmd, "hdgenmaster") == 0) {
         size_t sizeout = 128;
         char masterkey[sizeout];
 
         /* generate a new hd master key */
-        hd_gen_master(chain, masterkey, sizeout);
+        if (!hd_gen_master(chain, masterkey, sizeout))
+            return showError("Generating a master key failed");
         printf("masterkey: %s\n", masterkey);
-        memset(masterkey, 0, strlen(masterkey));
+        btc_mem_zero(masterkey, sizeout);
     } else if (strcmp(cmd, "hdprintkey") == 0) {
         if (!pkey)
             return showError(pkey_error);
@@ -287,26 +313,24 @@ int main(int argc, char* argv[])
 
         if (end > -1 && from <= to) {
             for (uint64_t i = from; i <= to; i++) {
-                char keypathnew[strlen(keypath)+16];
-                memcpy(keypathnew, keypath, posanum-1);
-                char index[9] = {0};
-                sprintf(index, "%lld", (long long)i);
-                memcpy(keypathnew+posanum-1, index, strlen(index));
-                memcpy(keypathnew+posanum-1+strlen(index), &keypath[end], strlen(keypath)-end);
+                /* prefix, index and suffix */
+                size_t keypathnew_size = strlen(keypath) + 32;
+                char* keypathnew = btc_malloc(keypathnew_size);
+                snprintf(keypathnew, keypathnew_size, "%.*s%llu%s", posanum - 1, keypath, (unsigned long long)i, &keypath[end]);
 
-
-                if (!hd_derive(chain, pkey, keypathnew, newextkey, sizeout))
+                btc_bool derived = hd_derive(chain, pkey, keypathnew, newextkey, sizeout) &&
+                                   hd_print_node(chain, newextkey);
+                btc_free(keypathnew);
+                if (!derived)
                     return showError("Deriving child key failed\n");
-                else
-                    hd_print_node(chain, newextkey);
             }
         }
         else {
-            if (!hd_derive(chain, pkey, keypath, newextkey, sizeout))
+            if (!hd_derive(chain, pkey, keypath, newextkey, sizeout) ||
+                !hd_print_node(chain, newextkey))
                 return showError("Deriving child key failed\n");
-            else
-                hd_print_node(chain, newextkey);
         }
+        btc_mem_zero(newextkey, sizeout);
     } else if (strcmp(cmd, "sign") == 0) {
         if(!txhex || !scripthex) {
             return showError("Missing tx-hex or script-hex (use -x, -s)\n");
@@ -320,8 +344,9 @@ int main(int argc, char* argv[])
         btc_tx* tx = btc_tx_new();
         uint8_t* data_bin = btc_malloc(strlen(txhex) / 2 + 1);
         int outlen = 0;
+        size_t consumed = 0;
         utils_hex_to_bin(txhex, data_bin, strlen(txhex), &outlen);
-        if (!btc_tx_deserialize(data_bin, outlen, tx, NULL, true)) {
+        if (!btc_tx_deserialize(data_bin, outlen, tx, &consumed, true) || consumed != (size_t)outlen) {
             btc_free(data_bin);
             btc_tx_free(tx);
             return showError("Invalid tx hex");
@@ -333,15 +358,23 @@ int main(int argc, char* argv[])
             return showError("Inputindex out of range");
         }
 
-        btc_tx_in *tx_in = vector_idx(tx->vin, inputindex);
-
-        uint8_t script_data[strlen(scripthex) / 2 + 1];
+        uint8_t* script_data = btc_malloc(strlen(scripthex) / 2 + 1);
         utils_hex_to_bin(scripthex, script_data, strlen(scripthex), &outlen);
         cstring* script = cstr_new_buf(script_data, outlen);
+        btc_free(script_data);
+        if (outlen == 0 && strlen(scripthex) > 0) {
+            btc_tx_free(tx);
+            cstr_free(script, true);
+            return showError("Invalid script hex");
+        }
 
         uint256 sighash;
         memset(sighash, 0, sizeof(sighash));
-        btc_tx_sighash(tx, script, inputindex, sighashtype, 0, SIGVERSION_BASE, sighash);
+        if (!btc_tx_sighash(tx, script, inputindex, sighashtype, 0, SIGVERSION_BASE, sighash)) {
+            btc_tx_free(tx);
+            cstr_free(script, true);
+            return showError("Creating the signature hash failed (invalid script or sighashtype)");
+        }
 
         char *hex = utils_uint8_to_hex(sighash, 32);
         utils_reverse_hex(hex, 64);
@@ -357,34 +390,39 @@ int main(int argc, char* argv[])
         btc_bool sign = false;
         btc_key key;
         btc_privkey_init(&key);
-        if (btc_privkey_decode_wif(pkey, chain, &key)) {
+        if (!pkey) {
+            printf("No private key provided, signing will not happen\n");
+        }
+        else if (btc_privkey_decode_wif(pkey, chain, &key)) {
             sign = true;
         }
         else {
-            if (strlen(pkey) > 50) {
-                btc_tx_free(tx);
-                cstr_free(script, true);
-                return showError("Invalid wif privkey\n");
-            }
-            printf("No private key provided, signing will not happen\n");
+            btc_tx_free(tx);
+            cstr_free(script, true);
+            return showError("Invalid wif privkey\n");
         }
         if (sign) {
             uint8_t sigcompact[64] = {0};
-            int sigderlen = 74+1; //&hashtype
+            int sigderlen = 0;
             uint8_t sigder_plus_hashtype[75] = {0};
             enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, amount, &key, inputindex, sighashtype, sigcompact, sigder_plus_hashtype, &sigderlen);
-            cstr_free(script, true);
+            btc_privkey_cleanse(&key);
 
             if (res != BTC_SIGN_OK) {
                 printf("!!!Sign error:%s\n", btc_tx_sign_result_to_str(res));
             }
+            if (sigderlen == 0) {
+                /* there are results where a signature gets created regardless of the error */
+                btc_tx_free(tx);
+                cstr_free(script, true);
+                return showError("No signature created");
+            }
 
             char sigcompacthex[64*2+1] = {0};
-            utils_bin_to_hex((unsigned char *)sigcompact, 64, sigcompacthex);
+            utils_bin_to_hex(sigcompact, 64, sigcompacthex);
 
-            char sigderhex[74*2+2+1]; //74 der, 2 hashtype, 1 nullbyte
-            memset(sigderhex, 0, sizeof(sigderhex));
-            utils_bin_to_hex((unsigned char *)sigder_plus_hashtype, sigderlen, sigderhex);
+            char sigderhex[sizeof(sigder_plus_hashtype)*2+1] = {0};
+            utils_bin_to_hex(sigder_plus_hashtype, sigderlen, sigderhex);
 
             printf("\nSignature created:\n");
             printf("signature compact: %s\n", sigcompacthex);
@@ -393,11 +431,13 @@ int main(int argc, char* argv[])
             cstring* signed_tx = cstr_new_sz(1024);
             btc_tx_serialize(signed_tx, tx, true);
 
-            char signed_tx_hex[signed_tx->len*2+1];
+            char* signed_tx_hex = btc_malloc(signed_tx->len*2+1);
             utils_bin_to_hex((unsigned char *)signed_tx->str, signed_tx->len, signed_tx_hex);
             printf("signed TX: %s\n", signed_tx_hex);
+            btc_free(signed_tx_hex);
             cstr_free(signed_tx, true);
         }
+        cstr_free(script, true);
         btc_tx_free(tx);
     }
     else if (strcmp(cmd, "comp2der") == 0) {
@@ -406,29 +446,40 @@ int main(int argc, char* argv[])
         }
 
         int outlen = 0;
-        uint8_t sig_comp[strlen(scripthex) / 2 + 1];
+        uint8_t sig_comp[64 + 1];
         printf("%s\n", scripthex);
         utils_hex_to_bin(scripthex, sig_comp, strlen(scripthex), &outlen);
 
         unsigned char sigder[74];
         size_t sigderlen = 74;
 
-        btc_ecc_compact_to_der_normalized(sig_comp, sigder, &sigderlen);
-        char hexbuf[sigderlen*2 + 1];
+        if (outlen != 64 || !btc_ecc_compact_to_der_normalized(sig_comp, sigder, &sigderlen))
+            return showError("Invalid signature");
+        char hexbuf[sizeof(sigder)*2 + 1];
         utils_bin_to_hex(sigder, sigderlen, hexbuf);
         printf("DER: %s\n", hexbuf);
     }
     else if (strcmp(cmd, "bip32maintotest") == 0) {
+        if (!pkey)
+            return showError(pkey_error);
         btc_hdnode node;
         if (!btc_hdnode_deserialize(pkey, chain, &node))
-            return false;
+            return showError("Invalid extended key");
 
-        char masterkeyhex[200];
-        int strsize = 200;
-        btc_hdnode_serialize_private(&node, &btc_chainparams_test, masterkeyhex, strsize);
-        printf("xpriv: %s\n", masterkeyhex);
-        btc_hdnode_serialize_public(&node, &btc_chainparams_test, masterkeyhex, strsize);
-        printf("xpub: %s\n", masterkeyhex);
+        char extkey[200];
+        if (btc_hdnode_has_privkey(&node)) {
+            if (!btc_hdnode_serialize_private(&node, &btc_chainparams_test, extkey, sizeof(extkey)))
+                return showError("Serializing the extended key failed");
+            printf("xpriv: %s\n", extkey);
+        }
+        if (!btc_hdnode_serialize_public(&node, &btc_chainparams_test, extkey, sizeof(extkey)))
+            return showError("Serializing the extended key failed");
+        printf("xpub: %s\n", extkey);
+        btc_mem_zero(extkey, sizeof(extkey));
+        btc_mem_zero(&node, sizeof(node));
+    }
+    else {
+        return showError("Unknown command");
     }
 
 

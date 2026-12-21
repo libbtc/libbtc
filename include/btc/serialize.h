@@ -35,6 +35,12 @@
 
 LIBBTC_BEGIN_DECL
 
+/* largest length or count accepted by deser_varlen (MAX_SIZE in Bitcoin Core) */
+#define BTC_MAX_SERIALIZED_SIZE 0x02000000
+
+/* largest encoding of a varlen (prefix byte + 64bit value) */
+#define BTC_VARLEN_MAX_SIZE 9
+
 LIBBTC_API void ser_bytes(cstring* s, const void* p, size_t len);
 LIBBTC_API void ser_u16(cstring* s, uint16_t v_);
 LIBBTC_API void ser_u32(cstring* s, uint32_t v_);
@@ -56,9 +62,15 @@ LIBBTC_API int deser_s32(int32_t* vo, struct const_buffer* buf);
 LIBBTC_API int deser_u64(uint64_t* vo, struct const_buffer* buf);
 LIBBTC_API int deser_u256(uint256 vo, struct const_buffer* buf);
 
+/* deserialize a CompactSize, rejects non-canonical encodings and values above BTC_MAX_SERIALIZED_SIZE
+   lo is 0 if the deserialization fails (also for the file variants) */
 LIBBTC_API int deser_varlen(uint32_t* lo, struct const_buffer* buf);
+/* the file variants accept canonical values up to UINT32_MAX */
 LIBBTC_API int deser_varlen_from_file(uint32_t* lo, FILE* file);
+/* additionally stores the raw encoding in rawdata, use a buffer of BTC_VARLEN_MAX_SIZE bytes
+   buflen_inout is the size of rawdata (in) and the amount of bytes stored (out) */
 LIBBTC_API int deser_varlen_file(uint32_t* lo, FILE* file, uint8_t* rawdata, size_t* buflen_inout);
+/* maxlen is the size of the buffer so, longer strings get truncated to maxlen-1 characters + NUL */
 LIBBTC_API int deser_str(char* so, struct const_buffer* buf, size_t maxlen);
 LIBBTC_API int deser_varstr(cstring** so, struct const_buffer* buf);
 

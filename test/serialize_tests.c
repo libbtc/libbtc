@@ -41,7 +41,7 @@ void test_serialize()
     ser_s64(s2, 0x99FF99FFDDBBAAFF);
     ser_varlen(s2, 10);
     ser_varlen(s2, 1000);
-    ser_varlen(s2, 100000000);
+    ser_varlen(s2, 10000000);
     ser_str(s2, "test", 4);
     ser_varstr(s2, s3);
     ser_u256(s2, hash);
@@ -65,11 +65,11 @@ void test_serialize()
     deser_varlen(&num3, &buf2);
     assert(num3 == 1000);
     deser_varlen(&num3, &buf2);
-    assert(num3 == 100000000);
+    assert(num3 == 10000000);
 
     deser_str(strbuf, &buf2, 255);
     assert(strncmp(strbuf, "test", 4) == 0);
-    deser_test = cstr_new_sz(0);
+    deser_test = NULL;
     deser_varstr(&deser_test, &buf2);
     assert(strncmp(deser_test->str, "foo", 3) == 0);
 

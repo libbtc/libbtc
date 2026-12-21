@@ -25,9 +25,9 @@
  */
 
 #include <logdb/logdb_rec.h>
+#include <btc/memory.h>
 #include <btc/serialize.h>
 
-#include <assert.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -36,7 +36,7 @@
 logdb_record* logdb_record_new()
 {
     logdb_record* record;
-    record = calloc(1, sizeof(*record));
+    record = btc_calloc(1, sizeof(*record));
     record->key = cstr_new_sz(32);
     record->value = cstr_new_sz(128);
     record->written = false;
@@ -54,7 +54,7 @@ void logdb_record_free(logdb_record* rec)
     rec->next = NULL;
     rec->prev = NULL;
 
-    free(rec);
+    btc_free(rec);
 }
 
 void logdb_record_set(logdb_record* rec, cstring *key, cstring *val)
@@ -85,7 +85,13 @@ logdb_record* logdb_record_copy(logdb_record* b_rec)
 {
     logdb_record* a_rec = logdb_record_new();
     cstr_append_cstr(a_rec->key, b_rec->key);
-    cstr_append_cstr(a_rec->value, b_rec->value);
+    if (b_rec->value) {
+        cstr_append_cstr(a_rec->value, b_rec->value);
+    } else {
+        /* delete records have no value */
+        cstr_free(a_rec->value, true);
+        a_rec->value = NULL;
+    }
     a_rec->written = b_rec->written;
     a_rec->mode = b_rec->mode;
     return a_rec;
@@ -123,7 +129,6 @@ size_t logdb_record_height(logdb_record* head)
 cstring * logdb_record_find_desc(logdb_record* head, cstring *key)
 {
     cstring *found_value = NULL;
-    cstring *keycstr;
     logdb_record *rec;
 
     if (key == NULL)

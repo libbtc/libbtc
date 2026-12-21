@@ -27,8 +27,8 @@
 #include <logdb/logdb.h>
 #include <logdb/logdb_memdb_rbtree.h>
 #include <logdb/logdb_rec.h>
+#include <btc/memory.h>
 
-#include <assert.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -58,7 +58,7 @@ void logdb_rbtree_InfoPrint(void* a) {
 
 logdb_rbtree_db* logdb_rbtree_db_new()
 {
-    logdb_rbtree_db* handle = calloc(1, sizeof(logdb_rbtree_db));
+    logdb_rbtree_db* handle = btc_calloc(1, sizeof(logdb_rbtree_db));
     handle->tree = RBTreeCreate(logdb_rbtree_IntComp,logdb_rbtree_free_key,logdb_rbtree_free_value,logdb_rbtree_IntPrint,logdb_rbtree_InfoPrint);
 
     return handle;
@@ -73,7 +73,7 @@ void logdb_rbtree_free(void *ctx)
     RBTreeDestroy(handle->tree);
 
     memset(handle, 0, sizeof(*handle));
-    free(handle);
+    btc_free(handle);
 }
 
 void logdb_rbtree_init(logdb_log_db* db)
@@ -85,6 +85,7 @@ void logdb_rbtree_init(logdb_log_db* db)
 void logdb_rbtree_append(void* ctx, logdb_bool load_phase, logdb_record *rec)
 {
     logdb_record *rec_new;
+    rb_red_blk_node* node;
     /* get the rbtree struct from the context */
     logdb_rbtree_db *handle = (logdb_rbtree_db *)ctx;
     UNUSED(load_phase);
@@ -92,10 +93,11 @@ void logdb_rbtree_append(void* ctx, logdb_bool load_phase, logdb_record *rec)
     if (!handle)
         return;
 
+    node = RBExactQuery(handle->tree, rec->key);
+
     /* remove record if recode mode is ERASE */
     if (rec->mode == RECORD_TYPE_ERASE)
     {
-        rb_red_blk_node* node = RBExactQuery(handle->tree, rec->key);
         if (node)
             RBDelete(handle->tree, node);
         return;
@@ -103,6 +105,17 @@ void logdb_rbtree_append(void* ctx, logdb_bool load_phase, logdb_record *rec)
 
     /* copy the record, rbtree does its own mem handling */
     rec_new = logdb_record_copy(rec);
+
+    if (node)
+    {
+        /* the tree allows duplicates, overwriting a key must replace the record
+           (the record contains the key) */
+        logdb_record *rec_old = (logdb_record *)node->info;
+        node->key = rec_new->key;
+        node->info = rec_new;
+        logdb_record_free(rec_old);
+        return;
+    }
 
     /* insert the node */
     RBTreeInsert(handle->tree,rec_new->key,rec_new);

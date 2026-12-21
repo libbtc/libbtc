@@ -27,16 +27,20 @@
 #include <logdb/logdb.h>
 #include <logdb/logdb_memdb_llist.h>
 #include <logdb/logdb_memdb_rbtree.h>
+#include <btc/memory.h>
 #include <btc/serialize.h>
 
-#include <assert.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
-/* reduce sha256 hash to 8 bytes for checksum */
+/* reduce sha256 hash to 16 bytes for checksum */
 #define kLOGDB_DEFAULT_HASH_LEN 16
 #define kLOGDB_DEFAULT_VERSION 1
+#define kLOGDB_READ_CHUNK 65536
 
 static const unsigned char file_hdr_magic[4] = {0xF9, 0xAA, 0x03, 0xBA}; /* header magic */
 static const unsigned char record_magic[8] = {0x88, 0x61, 0xAD, 0xFC, 0x5A, 0x11, 0x22, 0xF8}; /* record magic */
@@ -45,7 +49,7 @@ static const unsigned char record_magic[8] = {0x88, 0x61, 0xAD, 0xFC, 0x5A, 0x11
 logdb_log_db* logdb_new_internal()
 {
     logdb_log_db* db;
-    db = calloc(1, sizeof(*db));
+    db = btc_calloc(1, sizeof(*db));
     db->mem_mapper = NULL;
     db->cache_head = NULL;
     db->hashlen = kLOGDB_DEFAULT_HASH_LEN;
@@ -79,7 +83,7 @@ logdb_log_db* logdb_rbtree_new()
 logdb_txn* logdb_txn_new()
 {
     logdb_txn* txn;
-    txn = calloc(1, sizeof(*txn));
+    txn = btc_calloc(1, sizeof(*txn));
     txn->txn_head = NULL;
     return txn;
 }
@@ -103,7 +107,7 @@ void logdb_txn_free(logdb_txn* txn)
         return;
 
     logdb_free_txn_records(txn);
-    free(txn);
+    btc_free(txn);
 }
 
 void logdb_set_memmapper(logdb_log_db* db, logdb_memmapper *mapper, void *ctx)
@@ -111,6 +115,7 @@ void logdb_set_memmapper(logdb_log_db* db, logdb_memmapper *mapper, void *ctx)
     /* allow the previos memory mapper to do a cleanup */
     if (db->mem_mapper && db->mem_mapper->cleanup_cb)
         db->mem_mapper->cleanup_cb(db->cb_ctx);
+    db->cb_ctx = NULL;
 
     db->mem_mapper = mapper;
     if (db->mem_mapper && db->mem_mapper->init_cb)
@@ -150,69 +155,90 @@ void logdb_free(logdb_log_db* db)
     if (db->mem_mapper && db->mem_mapper->cleanup_cb)
         db->mem_mapper->cleanup_cb(db->cb_ctx);
 
-    free(db);
+    btc_free(db);
+}
+
+static logdb_bool logdb_load_failed(logdb_log_db* handle, enum logdb_error *error, enum logdb_error code)
+{
+    /* close the file, new records must not get appended to a database we could not read */
+    if (handle->file)
+    {
+        fclose(handle->file);
+        handle->file = NULL;
+    }
+    if (error != NULL)
+        *error = code;
+    return false;
+}
+
+static logdb_bool logdb_write_header(logdb_log_db* handle)
+{
+    /* write header magic, version & support flags */
+    uint32_t v;
+    if (fwrite(file_hdr_magic, 4, 1, handle->file) != 1)
+        return false;
+    v = htole32(handle->version);
+    if (fwrite(&v, sizeof(v), 1, handle->file) != 1) /* uint32_t, LE */
+        return false;
+    v = htole32(handle->support_flags);
+    if (fwrite(&v, sizeof(v), 1, handle->file) != 1) /* uint32_t, LE */
+        return false;
+    return fflush(handle->file) == 0;
+}
+
+static logdb_bool logdb_read_header(logdb_log_db* handle)
+{
+    /* read file magic, version, etc. */
+    unsigned char buf[4];
+    uint32_t v;
+    if (fread(buf, 4, 1, handle->file) != 1 || memcmp(buf, file_hdr_magic, 4) != 0)
+        return false;
+
+    /* read and set version */
+    if (fread(&v, sizeof(v), 1, handle->file) != 1)
+        return false;
+    handle->version = le32toh(v);
+
+    /* read and set support flags */
+    if (fread(&v, sizeof(v), 1, handle->file) != 1)
+        return false;
+    handle->support_flags = le32toh(v);
+    return true;
 }
 
 logdb_bool logdb_load(logdb_log_db* handle, const char *file_path, logdb_bool create, enum logdb_error *error)
 {
-    uint32_t v;
     logdb_record *rec;
-    enum logdb_error record_error;
+    enum logdb_error record_error = LOGDB_SUCCESS;
 
-    handle->file = fopen(file_path, create ? "a+b" : "r+b");
-    if (handle->file == NULL)
+    if (handle->file != NULL)
     {
+        /* keep the open file */
         if (error != NULL)
-            *error = LOGDB_ERROR_FOPEN_FAILED;
+            *error = LOGDB_ERROR_FILE_ALREADY_OPEN;
         return false;
     }
 
-    /* write header magic */
+    /* the checksums are chained, always start from the beginning */
+    sha256_Init(&handle->hashctx);
+
+    handle->file = fopen(file_path, create ? "w+b" : "r+b");
+    if (handle->file == NULL)
+        return logdb_load_failed(handle, error, LOGDB_ERROR_FOPEN_FAILED);
+
     if (create)
     {
-        /* write header magic, version & support flags */
-        fwrite(file_hdr_magic, 4, 1, handle->file);
-        v = htole32(handle->version);
-        fwrite(&v, sizeof(v), 1, handle->file); /* uint32_t, LE */
-        v = htole32(handle->support_flags);
-        fwrite(&v, sizeof(v), 1, handle->file); /* uint32_t, LE */
+        if (!logdb_write_header(handle))
+            return logdb_load_failed(handle, error, LOGDB_ERROR_DATASTREAM_ERROR);
     }
     else
     {
-        /* read file magic, version, etc. */
-        unsigned char buf[4];
-        if (fread(buf, 4, 1, handle->file) != 1 || memcmp(buf, file_hdr_magic, 4) != 0)
-        {
-            if (error != NULL)
-                *error = LOGDB_ERROR_WRONG_FILE_FORMAT;
-            return false;
-        }
-
-        /* read and set version */
-        v = 0;
-        if (fread(&v, sizeof(v), 1, handle->file) != 1)
-        {
-            if (error != NULL)
-                *error = LOGDB_ERROR_WRONG_FILE_FORMAT;
-            return false;
-        }
-        handle->version = le32toh(v);
-
-        /* read and set support flags */
-        if (fread(&v, sizeof(v), 1, handle->file) != 1)
-        {
-            if (error != NULL)
-                *error = LOGDB_ERROR_WRONG_FILE_FORMAT;
-            return false;
-        }
-        handle->support_flags = le32toh(v);
+        if (!logdb_read_header(handle))
+            return logdb_load_failed(handle, error, LOGDB_ERROR_WRONG_FILE_FORMAT);
 
         rec = logdb_record_new();
         while (logdb_record_deser_from_file(rec, handle, &record_error))
         {
-            if (record_error != LOGDB_SUCCESS)
-                break;
-
             /* if a memory mapping function was provided,
              pass the record together with the context to
              this function.
@@ -223,21 +249,33 @@ logdb_bool logdb_load(logdb_log_db* handle, const char *file_path, logdb_bool cr
         logdb_record_free(rec);
 
         if (record_error != LOGDB_SUCCESS)
-        {
-            if (error)
-                *error = record_error;
-            return false;
-        }
+            return logdb_load_failed(handle, error, record_error);
+
+        /* a file positioning call is required when switching from reading to writing */
+        if (fseek(handle->file, 0, SEEK_END) != 0)
+            return logdb_load_failed(handle, error, LOGDB_ERROR_DATASTREAM_ERROR);
     }
 
+    if (error != NULL)
+        *error = LOGDB_SUCCESS;
     return true;
 }
 
 logdb_bool logdb_flush(logdb_log_db* db)
 {
     logdb_record *flush_rec;
+    logdb_record *rec;
+    SHA256_CTX hashctx_start;
+    long file_start;
+    logdb_bool success = true;
 
     if (!db->file)
+        return false;
+
+    /* state for a rollback */
+    hashctx_start = db->hashctx;
+    file_start = ftell(db->file);
+    if (file_start < 0)
         return false;
 
     flush_rec = db->cache_head;
@@ -258,12 +296,34 @@ logdb_bool logdb_flush(logdb_log_db* db)
     }
 
     /* write records */
-    while (flush_rec != NULL)
+    for (rec = flush_rec; rec != NULL && success; rec = rec->next)
+        success = logdb_write_record(db, rec);
+
+    /* write errors (disk full, etc.) may only show up when the buffer gets written */
+    if (fflush(db->file) != 0)
+        success = false;
+
+    if (!success)
     {
-        logdb_write_record(db, flush_rec);
-        flush_rec->written = true;
-        flush_rec = flush_rec->next;
+        /* keep the records in the cache and remove what we have written so far, this allows to try it again */
+        db->hashctx = hashctx_start;
+        clearerr(db->file);
+        logdb_bool restored = fseek(db->file, file_start, SEEK_SET) == 0;
+#ifndef _WIN32
+        if (ftruncate(fileno(db->file), file_start) != 0)
+            restored = false;
+#endif
+        if (!restored)
+        {
+            /* unknown file state, don't touch it anymore */
+            fclose(db->file);
+            db->file = NULL;
+        }
+        return false;
     }
+
+    for (rec = flush_rec; rec != NULL; rec = rec->next)
+        rec->written = true;
 
     /*reset cache list
       no need to longer cache the written records
@@ -388,7 +448,10 @@ logdb_bool logdb_write_record(logdb_log_db* db, logdb_record *rec)
     sha256_Update(&ctx, hash, db->hashlen);
 
     /* write the body */
-    fwrite(serbuf->str, serbuf->len, 1, db->file);
+    if (fwrite(serbuf->str, serbuf->len, 1, db->file) != 1) {
+        cstr_free(serbuf, true);
+        return false;
+    }
     sha256_Update(&ctx, (uint8_t *)serbuf->str, serbuf->len);
 
     /* write partial hash as body checksum&indicator (body end) */
@@ -409,6 +472,24 @@ logdb_bool logdb_write_record(logdb_log_db* db, logdb_record *rec)
     return true;
 }
 
+/* read a string with a length that can't be trusted: the buffer only grows with the available data */
+static logdb_bool logdb_read_str(FILE *file, cstring *str, size_t len)
+{
+    cstr_resize(str, 0);
+    while (str->len < len)
+    {
+        size_t pos = str->len;
+        size_t chunk = len - pos;
+        if (chunk > kLOGDB_READ_CHUNK)
+            chunk = kLOGDB_READ_CHUNK;
+        if (!cstr_resize(str, pos + chunk))
+            return false;
+        if (fread(str->str + pos, 1, chunk, file) != chunk)
+            return false;
+    }
+    return true;
+}
+
 logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enum logdb_error *error)
 {
     uint32_t len = 0;
@@ -418,16 +499,23 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
     uint8_t hashcheck[SHA256_DIGEST_LENGTH];
     unsigned char check[SHA256_DIGEST_LENGTH];
 
-    /* prepate a buffer for the varint data (max 4 bytes) */
-    size_t buflen = sizeof(uint32_t);
-    uint8_t readbuf[sizeof(uint32_t)];
+    /* prepate a buffer for the raw varint data */
+    uint8_t readbuf[BTC_VARLEN_MAX_SIZE];
+    size_t buflen = sizeof(readbuf);
+    size_t magic_len;
 
     *error = LOGDB_SUCCESS;
 
     /* read record magic */
-    if (fread(magic_buf, 8, 1, db->file) != 1)
+    magic_len = fread(magic_buf, 1, sizeof(magic_buf), db->file);
+    if (magic_len == 0 && !ferror(db->file))
     {
-        /* very likely end of file reached */
+        /* end of file reached */
+        return false;
+    }
+    if (magic_len != sizeof(magic_buf) || memcmp(magic_buf, record_magic, sizeof(magic_buf)) != 0)
+    {
+        *error = LOGDB_ERROR_DATASTREAM_ERROR;
         return false;
     }
     sha256_Update(&ctx, magic_buf, 8);
@@ -441,7 +529,8 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
     sha256_Update(&ctx, hashcheck, db->hashlen);
 
     /* read record mode (write / delete) */
-    if (fread(&rec->mode, 1, 1, db->file) != 1)
+    if (fread(&rec->mode, 1, 1, db->file) != 1 ||
+        (rec->mode != RECORD_TYPE_WRITE && rec->mode != RECORD_TYPE_ERASE))
     {
         *error = LOGDB_ERROR_DATASTREAM_ERROR;
         return false;
@@ -458,8 +547,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
 
     sha256_Update(&ctx, readbuf, buflen);
 
-    cstr_resize(rec->key, len);
-    if (fread(rec->key->str, 1, len, db->file) != len)
+    if (!logdb_read_str(db->file, rec->key, len))
     {
         *error = LOGDB_ERROR_DATASTREAM_ERROR;
         return false;
@@ -467,10 +555,13 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
 
     sha256_Update(&ctx, (const uint8_t *)rec->key->str, len);
 
+    /* the record gets reused, don't keep the value of the previous one */
+    cstr_resize(rec->value, 0);
+
     if (rec->mode == RECORD_TYPE_WRITE)
     {
         /* read value (not for delete mode) */
-        buflen = sizeof(uint32_t);
+        buflen = sizeof(readbuf);
         if (!deser_varlen_file(&len, db->file, readbuf, &buflen))
         {
             *error = LOGDB_ERROR_DATASTREAM_ERROR;
@@ -479,8 +570,7 @@ logdb_bool logdb_record_deser_from_file(logdb_record* rec, logdb_log_db *db, enu
 
         sha256_Update(&ctx, readbuf, buflen);
 
-        cstr_resize(rec->value, len);
-        if (fread(rec->value->str, 1, len, db->file) != len)
+        if (!logdb_read_str(db->file, rec->value, len))
         {
             *error = LOGDB_ERROR_DATASTREAM_ERROR;
             return false;
