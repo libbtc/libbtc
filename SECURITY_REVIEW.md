@@ -28,7 +28,7 @@ While fixing, 22 more issues were found (7 medium, 15 low), all fixed. See [sect
 * `utils_uint8_to_hex` and `utils_hex_to_uint8` use static buffers: not thread-safe, and they keep the last value until `utils_clear_buffers` is called.
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
 * AES-CBC has no authentication. Callers need their own MAC.
-* The vendored libsecp256k1 (2021) and trezor-crypto are old. `segwit_addr.c` now has a local bech32m patch that an update must not lose.
+* The vendored libsecp256k1 (2021) is old. trezor-crypto was removed (see [section 0.4](#04-removal-of-trezor-crypto)).
 * `bitcointool -c sign` always prints the legacy signature hash as `hash`, also for segwit inputs. The signature itself uses the right one.
 * `btc_tx_in_copy` leaks an existing script or witness of the destination.
 * On macOS `btc_file_commit` never uses `F_FULLFSYNC` (missing include). Fixing it would slow down the header sync a lot, so it stays until the SPV client is reworked.
@@ -58,6 +58,27 @@ All on macOS arm64 with Apple clang 21. **Linux/glibc, Windows, GCC and big-endi
 * A mutation fuzzer ran for 60 to 90 seconds per target and seed under ASan/UBSan (transactions, scripts, keys and addresses, P2P messages, logdb) without a finding. Parsed transactions had to serialize to the identical bytes, and both logdb backends were compared with a simple model. This is a smoke test, not a replacement for coverage-guided fuzzing in CI.
 * `leaks` reports no leaks for the unit tests and the fuzz targets.
 * Builds without wallet, tools and/or networking compile (5 combinations). The unit tests also pass in the three without networking.
+
+### 0.4 Removal of trezor-crypto
+
+`src/trezor-crypto` was replaced by a small C port of the hash functions of Bitcoin Core v32.1 (`sha256*.c`, `sha512.c`, `hmac.c`, `ripemd160.c`) and our own `base58.c`. `segwit_addr.c` was moved to `src/`, including the bech32m patch. This fixed N-16, N-17 and N-18.
+
+| Old API | New API |
+|---|---|
+| `sha256_Init/Update/Final/Raw`, `SHA256_CTX` | `btc_sha256_init/update/final/raw`, `btc_sha256_ctx` |
+| `sha512_Init/Update/Final/Raw`, `SHA512_CTX` | `btc_sha512_init/update/final/raw`, `btc_sha512_ctx` |
+| `SHA256_DIGEST_LENGTH`, `SHA256_BLOCK_LENGTH`, same for SHA512 | with the prefix `BTC_` |
+| `hmac_sha256`, `hmac_sha512` | `btc_hmac_sha256`, `btc_hmac_sha512` |
+| `segwit_addr_encode`, `segwit_addr_decode` | `btc_segwit_addr_encode`, `btc_segwit_addr_decode` |
+| SHA1, `*_End`, `*_Data`, `*_Transform`, `*_prepare`, streaming HMAC, `bech32_encode/decode`, `trezor-crypto/*.h` | removed |
+
+The order of the arguments did not change.
+
+How it was checked:
+
+* 1.3 million comparisons with random data between the new code, trezor-crypto and (hashes only) Bitcoin Core v32.1, without a difference. This includes invalid base58 and bech32 strings, and was repeated with the portable SHA256 and under AddressSanitizer.
+* ThreadSanitizer reports data races in the old HMAC code and none in the new code.
+* **Not tested:** the SHA256 instructions of x86_64 on a real CPU. That code compiles and matches the portable version when the instructions are emulated in software. At runtime it is only used if it passes a self test.
 
 ---
 
@@ -506,13 +527,13 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-10 | ✅ Fixed |  |
 | L-11 | ✅ Fixed |  |
 | L-12 | ✅ Fixed |  |
-| L-13 | 🟡 Partly fixed | script code fixed; `sha2.h` still assumes little-endian if `BYTE_ORDER` is not defined |
+| L-13 | ✅ Fixed | script code fixed; the hash functions no longer depend on the byte order of the host |
 | L-14 | ✅ Fixed |  |
 | L-15 | ⏸ Deferred | SPV client |
 | L-16 | ⏸ Deferred | SPV client |
 | L-17 | ⏸ Deferred | network client |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
-| L-19 | 🟡 Partly fixed | bech32m added (local patch of the vendored file); vendored versions are still old |
+| L-19 | 🟡 Partly fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 is still old |
 | L-20 | ⏸ Deferred | `bitcoin-spv` |
 | L-21 | 🟡 Partly fixed | all but `dbfile` in `bitcoin-spv` |
 | L-22 | 🟡 Partly fixed | everything but the keys on the command line, which stay visible in `ps` |
@@ -543,6 +564,9 @@ Found while fixing the core library, all of them are fixed. ✔ means that the p
 | N-13 | Low | `btc_script_classify` | Hashes and keys pushed with `OP_PUSHDATA1/2/4` were classified as P2PKH or P2SH. Consensus rules do not treat such a script as P2SH. | ✔ |
 | N-14 | Low | `btc_tx_add_puzzle_out` | Accepted hashes shorter than 32 bytes, which can never be spent. | ✔ |
 | N-15 | Low | `btc_base58_decode_check` | Always failed when the output buffer was larger than 128 bytes. | ✔ |
+| N-16 | **High** | trezor-crypto `hmac.c` | HMAC-SHA512 kept the key pad in a `static` buffer. Threads deriving BIP32 keys at the same time got **wrong keys without an error**: 112 of 6000 derivations with 4 threads. Funds sent to such a key could be lost. | ✔ |
+| N-17 | Medium | trezor-crypto `base58.c` | Decoded private keys (WIF, xprv) were left on the stack. |  |
+| N-18 | Low | trezor-crypto `base58.c` | `btc_base58_encode` and `btc_base58_decode` used stack arrays with a size chosen by the caller, so large inputs could overflow the stack. |  |
 | N-16 | Low | `btc_tx_deserialize` | A transaction with no inputs and no outputs failed to parse with `allow_witness`. Handled as in Bitcoin Core now. | ✔ |
 | N-17 | Low | `btc_ecc_sign_compact_recoverable` | Reported 65 bytes but wrote 64. | ✔ |
 | N-18 | Low | `btc_ecc_start` | A second call leaked the first context. |  |
