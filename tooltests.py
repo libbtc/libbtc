@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # Copyright (c) 2016 Jonas Schnelli
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
@@ -39,24 +39,19 @@ commands2.append(["-t -s 10 -d 0200000001554fb2f9", 1])
 commands2.append(["-t -s 5 -i 127.0.0.1:18444 0200000001554fb2f97f8fe299bf01004c70ec1930bc3c51fe162d1f81b18089e4f7cae470000000006a47304402207f5af3a9724be2946741e15b89bd2c989c9c20a0dfb519cb14b4efdaad945dc502206507ec7a3ba91be7794312961294c7a09a7bc693d918ab5a93712ff8576995fc012103caef57fae78ec425f5ff99d805fddd2417f3bfa7c7b0ec3b6b860cf6cc0e1d99ffffffff0100c63e05000000001976a91415e7469e21938db38e943abd7a2c1073c00e0edd88ac00000000", 0])
 
 
-baseCommand = "./bitcointool"
-baseCommand2 = "./bitcoin-send-tx"
-if valgrind == True:
-    baseCommand = "valgrind --track-origins=yes --error-exitcode=1 --leak-check=full "+baseCommand
-    baseCommand2 = "valgrind --track-origins=yes --error-exitcode=1 --leak-check=full "+baseCommand2
+def run_commands(tool, commands):
+    # absolute path instead of a shell, this also works on Windows
+    base = [os.path.abspath(tool)]
+    if valgrind:
+        # 99, because some commands are expected to return 1
+        base = ["valgrind", "--track-origins=yes", "--error-exitcode=99", "--leak-check=full"] + base
+    for args, expected in commands:
+        retcode = call(base + args.split())
+        if retcode != expected:
+            print("ERROR during %s %s: exit code %d, expected %d" % (tool, args, retcode, expected))
+            sys.exit(1)
 
-errored = False
-for cmd in commands:
-    retcode = call(baseCommand+" "+cmd[0], shell=True)
-    if retcode != cmd[1]:
-        print("ERROR during "+cmd[0])
-        sys.exit(os.EX_DATAERR)
-
-errored = False
-for cmd in commands2:
-    retcode = call(baseCommand2+" "+cmd[0], shell=True)
-    if retcode != cmd[1]:
-        print("ERROR during "+cmd[0])
-        sys.exit(os.EX_DATAERR)
-        
-sys.exit(os.EX_OK)
+run_commands("bitcointool", commands)
+# bitcoin-send-tx only exists in builds with networking
+if "--no-net" not in sys.argv[1:]:
+    run_commands("bitcoin-send-tx", commands2)

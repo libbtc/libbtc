@@ -15,7 +15,7 @@
 
 #include "logdb_tests_sample.h"
 
-static const char *dbtmpfile = "/tmp/dummy";
+static const char *dbtmpfile = "libbtc_logdb_test.logdb";
 
 static const char *key1str = "ALorem ipsum dolor sit amet, consectetur adipisicing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.";
 
@@ -466,7 +466,7 @@ void test_examples()
     db = logdb_new();
 
     /* create a database file (will overwrite existing) */
-    logdb_load(db, "/tmp/test.logdb", create_database, &error);
+    logdb_load(db, "libbtc_logdb_example.logdb", create_database, &error);
 
     /* append a record */
     value = cstr_new("testkey");

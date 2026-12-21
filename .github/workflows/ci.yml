@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, gcc
+            os: ubuntu-latest
+            cc: gcc
+
+          - name: Linux, clang
+            os: ubuntu-latest
+            cc: clang
+
+          - name: Linux, gcc, no networking
+            os: ubuntu-latest
+            cc: gcc
+            cmake_args: -DWITH_NET=OFF
+
+          # on Linux, ASan also reports memory leaks (LeakSanitizer)
+          - name: Linux, ASan + UBSan
+            os: ubuntu-latest
+            cc: gcc
+            cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug
+
+          - name: Linux, valgrind
+            os: ubuntu-latest
+            cc: gcc
+            valgrind: true
+
+          - name: macOS, clang
+            os: macos-latest
+            cc: clang
+
+          - name: macOS, ASan + UBSan
+            os: macos-latest
+            cc: clang
+            cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug
+
+          # no networking: libbtc doesn't initialize Winsock (WSAStartup)
+          - name: Windows, MinGW-w64 gcc
+            os: windows-latest
+            cc: gcc
+            cmake_args: -DWITH_NET=OFF
+            shell: msys2 {0}
+
+    defaults:
+      run:
+        shell: ${{ matrix.shell || 'bash' }}
+
+    env:
+      CC: ${{ matrix.cc }}
+      CFLAGS: ${{ matrix.cflags }}
+      # 99, because tooltests.py expects 1 from some commands
+      ASAN_OPTIONS: exitcode=99:detect_stack_use_after_return=1:strict_string_checks=1
+      LSAN_OPTIONS: exitcode=99
+      UBSAN_OPTIONS: exitcode=99:print_stacktrace=1
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libevent-dev ${{ matrix.valgrind && 'valgrind' || '' }}
+
+      - name: Install packages (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libevent
+
+      - name: Install packages (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Configure
+        run: cmake -S . -B build ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build -j 4
+
+      # CMake leaves out the CLI tests if it doesn't find Python
+      - name: Check that all tests are enabled
+        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 2
+
+      - name: Tests
+        if: ${{ !matrix.valgrind }}
+        run: ctest --test-dir build -V -j 2 --timeout 900
+
+      - name: Unit tests (valgrind)
+        if: ${{ matrix.valgrind }}
+        working-directory: build
+        run: valgrind --leak-check=full --track-origins=yes --error-exitcode=99 ./tests
+
+      - name: CLI tests (valgrind)
+        if: ${{ matrix.valgrind && !cancelled() }}
+        working-directory: build
+        env:
+          VALGRIND_TOOLTESTS: 1
+        run: python3 ../tooltests.py

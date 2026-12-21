@@ -364,9 +364,12 @@ IF(WITH_TOOLS)
     ENDIF()
 
     FIND_PACKAGE(Python3 COMPONENTS Interpreter)
-    IF(USE_TESTS AND WITH_NET AND Python3_Interpreter_FOUND)
+    IF(USE_TESTS AND Python3_Interpreter_FOUND)
+        IF(NOT WITH_NET)
+            SET(TOOLTESTS_ARGS --no-net)
+        ENDIF()
         ADD_TEST(NAME tooltests
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tooltests.py
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tooltests.py ${TOOLTESTS_ARGS}
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     ENDIF()
 ENDIF()
