@@ -90,5 +90,5 @@ script:
 after_success:
   - if [ "$SUBMIT_COVERALLS" == "yes" ]; then
       sudo pip install -U "cpp-coveralls";
-      coveralls --verbose -i src -x c -e src/logdb -e src/secp256k1 -e src/trezor-crypto -r $TRAVIS_BUILD_DIR -b $TRAVIS_BUILD_DIR/build --gcov-options '\-lp';
+      coveralls --verbose -i src -x c -e src/logdb -e src/secp256k1 -r $TRAVIS_BUILD_DIR -b $TRAVIS_BUILD_DIR/build --gcov-options '\-lp';
     fi
