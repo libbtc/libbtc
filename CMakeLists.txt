@@ -220,13 +220,20 @@ IF(WITH_SHA256_HW)
     ENDIF()
 ENDIF()
 
-# secp256k1 is a single compilation unit; the other .c files in its src/
-# directory are tests, benchmarks and generators with their own main().
-SET(SECP256K1 src/secp256k1/src/secp256k1.c)
+# secp256k1 is one compilation unit plus the precomputed tables; the other .c
+# files in its src/ directory are tests, benchmarks and generators with their
+# own main(). The table sizes are the upstream defaults (COMB_*: 86 KiB for
+# signing). SECP256K1_STATIC avoids dllimport on Windows.
+SET(SECP256K1
+    src/secp256k1/src/secp256k1.c
+    src/secp256k1/src/precomputed_ecmult.c
+    src/secp256k1/src/precomputed_ecmult_gen.c)
 ADD_DEFINITIONS(
-    -DENABLE_MODULE_RECOVERY
+    -DENABLE_MODULE_RECOVERY=1
     -DECMULT_WINDOW_SIZE=15
-    -DECMULT_GEN_PREC_BITS=4)
+    -DCOMB_BLOCKS=43
+    -DCOMB_TEETH=6
+    -DSECP256K1_STATIC)
 TARGET_SOURCES(${LIBBTC_NAME} PRIVATE ${SECP256K1})
 
 INCLUDE_DIRECTORIES(

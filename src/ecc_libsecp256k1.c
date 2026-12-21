@@ -11,11 +11,11 @@
 
 static secp256k1_context* secp256k1_ctx = NULL;
 
-/* Parsing, serializing and range checks need no precomputed tables. They work
-   with the static context, also if btc_ecc_start has not been called. */
+/* Parsing, serializing, range checks and tweaking a private key work with the
+   static context, also if btc_ecc_start has not been called. */
 static const secp256k1_context* ctx_or_static(void)
 {
-    return secp256k1_ctx ? secp256k1_ctx : secp256k1_context_no_precomp;
+    return secp256k1_ctx ? secp256k1_ctx : secp256k1_context_static;
 }
 
 btc_bool btc_ecc_start(void)
@@ -25,7 +25,7 @@ btc_bool btc_ecc_start(void)
 
     btc_random_init();
 
-    secp256k1_context* ctx = secp256k1_context_create(SECP256K1_CONTEXT_SIGN | SECP256K1_CONTEXT_VERIFY);
+    secp256k1_context* ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
     if (ctx == NULL)
         return false;
 
@@ -73,7 +73,7 @@ btc_bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, siz
 
 btc_bool btc_ecc_private_key_tweak_add(uint8_t* private_key, const uint8_t* tweak)
 {
-    return secp256k1_ec_privkey_tweak_add(ctx_or_static(), (unsigned char*)private_key, (const unsigned char*)tweak);
+    return secp256k1_ec_seckey_tweak_add(ctx_or_static(), (unsigned char*)private_key, (const unsigned char*)tweak);
 }
 
 btc_bool btc_ecc_public_key_tweak_add(uint8_t* public_key_inout, const uint8_t* tweak)

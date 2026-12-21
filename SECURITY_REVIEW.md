@@ -18,7 +18,7 @@ The core library has been fixed in the working tree on top of `92c44b2` (not com
 | Critical | 2 | 0 | 0 | 2 | 0 |
 | High | 12 | 5 | 0 | 6 | 1 |
 | Medium | 22 | 15 | 2 | 5 | 0 |
-| Low / Info | 25 | 13 | 8 | 4 | 0 |
+| Low / Info | 25 | 14 | 7 | 4 | 0 |
 
 While fixing, 22 more issues were found (7 medium, 15 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -28,7 +28,6 @@ While fixing, 22 more issues were found (7 medium, 15 low), all fixed. See [sect
 * `utils_uint8_to_hex` and `utils_hex_to_uint8` use static buffers: not thread-safe, and they keep the last value until `utils_clear_buffers` is called.
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
 * AES-CBC has no authentication. Callers need their own MAC.
-* The vendored libsecp256k1 (2021) is old. trezor-crypto was removed (see [section 0.4](#04-removal-of-trezor-crypto)).
 * `bitcointool -c sign` always prints the legacy signature hash as `hash`, also for segwit inputs. The signature itself uses the right one.
 * `btc_tx_in_copy` leaks an existing script or witness of the destination.
 * On macOS `btc_file_commit` never uses `F_FULLFSYNC` (missing include). Fixing it would slow down the header sync a lot, so it stays until the SPV client is reworked.
@@ -533,7 +532,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-16 | ⏸ Deferred | SPV client |
 | L-17 | ⏸ Deferred | network client |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
-| L-19 | 🟡 Partly fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 is still old |
+| L-19 | ✅ Fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 updated to v0.8.0 |
 | L-20 | ⏸ Deferred | `bitcoin-spv` |
 | L-21 | 🟡 Partly fixed | all but `dbfile` in `bitcoin-spv` |
 | L-22 | 🟡 Partly fixed | everything but the keys on the command line, which stay visible in `ps` |
