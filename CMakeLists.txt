@@ -225,6 +225,7 @@ IF(USE_TESTS)
         test/bip32_tests.c
         test/block_tests.c
         test/buffer_tests.c
+        test/crypto_tests.c
         test/cstr_tests.c
         test/ecc_tests.c
         test/eckey_tests.c
