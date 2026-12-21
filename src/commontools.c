@@ -121,7 +121,10 @@ btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
     pkeybase58c[33] = 1; /* always use compressed keys */
     char privkey_wif[128];
     memcpy(&pkeybase58c[1], node.private_key, BTC_ECKEY_PKEY_LENGTH);
-    assert(btc_base58_encode_check(pkeybase58c, sizeof(pkeybase58c), privkey_wif, sizeof(privkey_wif)) != 0);
+    /* keep the call outside of assert(): it is compiled out when NDEBUG is defined */
+    int ret = btc_base58_encode_check(pkeybase58c, sizeof(pkeybase58c), privkey_wif, sizeof(privkey_wif));
+    assert(ret != 0);
+    (void)ret;
     if (btc_hdnode_has_privkey(&node)) {
         printf("privatekey WIF: %s\n", privkey_wif);
     }

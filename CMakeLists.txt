@@ -189,6 +189,8 @@ INCLUDE_DIRECTORIES(
 
 IF(USE_TESTS)
     ADD_EXECUTABLE(tests)
+    # the tests check results with assert(), so never let NDEBUG compile them out
+    TARGET_COMPILE_OPTIONS(tests PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
     TARGET_SOURCES(tests PRIVATE
         test/aes_tests.c
         test/base58check_tests.c

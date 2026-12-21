@@ -100,7 +100,10 @@ void btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* chain
     pkeybase58c[33] = 1; /* always use compressed keys */
 
     memcpy(&pkeybase58c[1], privkey->privkey, BTC_ECKEY_PKEY_LENGTH);
-    assert(btc_base58_encode_check(pkeybase58c, 34, privkey_wif, *strsize_inout) != 0);
+    /* keep the call outside of assert(): it is compiled out when NDEBUG is defined */
+    int ret = btc_base58_encode_check(pkeybase58c, 34, privkey_wif, *strsize_inout);
+    assert(ret != 0);
+    (void)ret;
     btc_mem_zero(&pkeybase58c, 34);
 }
 
