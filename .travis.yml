@@ -5,11 +5,11 @@ cache:
   directories:
   - depends/built
   - depends/sdk-sources
-#  - $HOME/Library/Caches/Homebrew
 
 addons:
   apt:
     packages:
+        - cmake
         - valgrind
         - binutils-mingw-w64
         - g++-mingw-w64-x86-64
@@ -17,82 +17,78 @@ addons:
         - wine1.6
         - libevent-dev
 
-#before_install:
-#  - if [ "${TRAVIS_OS_NAME}" = "osx" ]; then brew install valgrind gnu-sed --default-names; fi
-
 matrix:
     fast_finish:
         - true
     include:
       - os: osx
         compiler: clang
-        env: RUN_MAKE_CHECK="yes" $BUILD_CONFIG='--enable-debug'
+        env: RUN_CTEST="yes" BUILD_CONFIG="-DCMAKE_BUILD_TYPE=Debug"
       - os: osx
         compiler: gcc
-        env: RUN_TOOLTESTS="yes" CMAKE="yes" $BUILD_CONFIG=""
+        env: RUN_TOOLTESTS="yes" BUILD_CONFIG=""
       - os: linux
         compiler: gcc
-        env: VALGRIND_UNIT_TESTS="yes" RUN_TOOLTESTS="yes" VALGRIND_TOOLTESTS="yes" SUBMIT_COVERALLS="yes" $BUILD_CONFIG=''
+        env: VALGRIND_UNIT_TESTS="yes" RUN_TOOLTESTS="yes" VALGRIND_TOOLTESTS="yes" SUBMIT_COVERALLS="yes" BUILD_CONFIG=""
       - os: linux
         compiler: gcc
-        env: $BUILD_CONFIG='--disable-wallet'
+        env: BUILD_CONFIG="-DWITH_WALLET=OFF"
       - os: linux
         compiler: x86_64-w64-mingw32
-        env: HOST="x86_64-w64-mingw32" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" $BUILD_CONFIG="--disable-shared --enable-static --disable-net"
+        env: HOST="x86_64-w64-mingw32" CMAKE_SYSTEM="Windows" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" BUILD_CONFIG="-DWITH_NET=OFF"
       - os: linux
         compiler: i686-w64-mingw32
-        env: HOST="i686-w64-mingw32" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" $BUILD_CONFIG="--disable-shared --enable-static --disable-net"
+        env: HOST="i686-w64-mingw32" CMAKE_SYSTEM="Windows" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" BUILD_CONFIG="-DWITH_NET=OFF"
       - os: linux
         compiler: arm-linux-gnueabihf
-        env: HOST="arm-linux-gnueabihf" CROSS_COMPILE="yes"
+        env: HOST="arm-linux-gnueabihf" CMAKE_SYSTEM="Linux" CROSS_COMPILE="yes"
         addons:
           apt:
             packages:
+              - cmake
               - g++-arm-linux-gnueabihf
             sources:
               - ubuntu-toolchain-r-test
-#      - os: linux
-#        compiler: i686-pc-linux-gnu
-#        env: HOST="i686-pc-linux-gnu" CROSS_COMPILE="yes"
-#        addons:
-#          apt:
-#            packages:
-#            - g++-arm-linux-gnueabihf
-#            - g++-multilib
 
 before_script:
-    - ./autogen.sh
     - if [ "$CROSS_COMPILE" == "yes" ]; then
           make -C depends HOST=$HOST;
-          LIBTOOL_APP_LDFLAGS='-all-static' LDFLAGS='-static' ./configure --prefix=$TRAVIS_BUILD_DIR/depends/$HOST $BUILD_CONFIG; cat config.log;
+          cmake -S . -B build $BUILD_CONFIG
+              -DCMAKE_SYSTEM_NAME=$CMAKE_SYSTEM
+              -DCMAKE_C_COMPILER=$HOST-gcc
+              -DCMAKE_FIND_ROOT_PATH=$TRAVIS_BUILD_DIR/depends/$HOST
+              -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER
+              -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY
+              -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+              -DCMAKE_EXE_LINKER_FLAGS=-static;
       elif [ "$SUBMIT_COVERALLS" == "yes" ]; then
-          ./configure $BUILD_CONFIG CFLAGS='-fprofile-arcs -ftest-coverage'; cat config.log;
-      elif [ "$CMAKE" == "yes" ]; then
-          cmake . $BUILD_CONFIG;
+          cmake -S . -B build $BUILD_CONFIG -DCMAKE_C_FLAGS='-fprofile-arcs -ftest-coverage';
       else
-          ./configure $BUILD_CONFIG; cat config.log;
+          cmake -S . -B build $BUILD_CONFIG;
       fi
 
-script: 
-    - make -j2 V=1
-    - ls -la
-    - sudo make install
+script:
+    - cmake --build build -j2 --verbose
+    - ls -la build
+    - sudo cmake --install build
+    - cd build
     - if ( [ "$VALGRIND_UNIT_TESTS" == "yes" ] ); then
           valgrind --track-origins=yes --leak-check=full --error-exitcode=1 ./tests &&
           ./tests;
       fi
-    - if ( [ "$RUN_MAKE_CHECK" == "yes" ] ); then
-          make check;
+    - if ( [ "$RUN_CTEST" == "yes" ] ); then
+          ctest --output-on-failure;
       fi
     - if ( [ "$RUN_WINE_UNIT_TESTS" == "yes" ] ); then
           wine $(pwd)/tests.exe;
       fi
     - if ( [ "$RUN_TOOLTESTS" == "yes" ] ); then
-          ./tooltests.py;
+          ../tooltests.py;
       fi
+    - cd ..
 
 after_success:
   - if [ "$SUBMIT_COVERALLS" == "yes" ]; then
       sudo pip install -U "cpp-coveralls";
-      coveralls --verbose -i src -x c -e src/logdb -e src/secp256k1 -e src/trezor-crypto -r $TRAVIS_BUILD_DIR -b $TRAVIS_BUILD_DIR --gcov-options '\-lp';
+      coveralls --verbose -i src -x c -e src/logdb -e src/secp256k1 -e src/trezor-crypto -r $TRAVIS_BUILD_DIR -b $TRAVIS_BUILD_DIR/build --gcov-options '\-lp';
     fi

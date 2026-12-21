@@ -20,23 +20,37 @@ ENDIF()
 
 IF(WITH_NET)
     FIND_LIBRARY(LIBEVENT event_core REQUIRED)
+    FIND_PATH(LIBEVENT_INCLUDE_DIR event2/event.h REQUIRED)
     IF(WIN32)
         FIND_LIBRARY(LIBEVENT_PTHREADS event_pthreads REQUIRED)
     ENDIF()
 ENDIF()
 
+IF(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    SET(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "build type" FORCE)
+ENDIF()
+
 MESSAGE(STATUS "")
 MESSAGE(STATUS "Options used to compile and link:")
-MESSAGE(STATUS "  WITH_WALLET   = ${WITH_WALLET}")
-MESSAGE(STATUS "  WITH_TOOLS    = ${WITH_TOOLS}")
-MESSAGE(STATUS "  WITH_NET      = ${WITH_NET}")
+MESSAGE(STATUS "  CMAKE_BUILD_TYPE = ${CMAKE_BUILD_TYPE}")
+MESSAGE(STATUS "  BUILD_TESTING    = ${BUILD_TESTING}")
+MESSAGE(STATUS "  WITH_WALLET      = ${WITH_WALLET}")
+MESSAGE(STATUS "  WITH_TOOLS       = ${WITH_TOOLS}")
+MESSAGE(STATUS "  WITH_NET         = ${WITH_NET}")
+MESSAGE(STATUS "  RANDOM_DEVICE    = ${RANDOM_DEVICE}")
 MESSAGE(STATUS "")
+
+INCLUDE(CheckCSourceCompiles)
+CHECK_C_SOURCE_COMPILES("int main(void) { return __builtin_expect(0, 0); }" HAVE_BUILTIN_EXPECT)
 
 ADD_DEFINITIONS(
     -DPACKAGE_NAME="${PROJECT_NAME}"
     -DPACKAGE_VERSION="${PROJECT_VERSION}"
     -DRANDOM_DEVICE="${RANDOM_DEVICE}"
 )
+IF(HAVE_BUILTIN_EXPECT)
+    ADD_DEFINITIONS(-DHAVE_BUILTIN_EXPECT=1)
+ENDIF()
 IF(USE_TESTS)
     ADD_DEFINITIONS(-DUSE_TESTS=1)
 ENDIF()
@@ -52,10 +66,27 @@ ENDIF()
 IF(WITH_LOGDB)
     ADD_DEFINITIONS(-DWITH_LOGDB=1)
 ENDIF()
-FILE(TOUCH src/libbtc-config.h)
+# Settings are passed as compiler definitions; the tools still include this header.
+FILE(TOUCH ${CMAKE_CURRENT_BINARY_DIR}/libbtc-config.h)
 
+INCLUDE(GNUInstallDirs)
 
 ADD_LIBRARY(${LIBBTC_NAME})
+TARGET_COMPILE_DEFINITIONS(${LIBBTC_NAME} PRIVATE LIBBTC_BUILD)
+INSTALL(TARGETS ${LIBBTC_NAME}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# pkg-config file
+SET(prefix ${CMAKE_INSTALL_PREFIX})
+SET(exec_prefix "\${prefix}")
+SET(libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
+SET(includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+SET(PACKAGE_VERSION ${PROJECT_VERSION})
+CONFIGURE_FILE(libbtc.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libbtc.pc @ONLY)
+INSTALL(FILES ${CMAKE_CURRENT_BINARY_DIR}/libbtc.pc
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 
 INSTALL(FILES
     include/btc/aes256_cbc.h
@@ -141,26 +172,10 @@ TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
     src/trezor-crypto/sha3.c
 )
 
-FILE(GLOB SECP256K1 RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
-    src/secp256k1/src/*.c)
-LIST(REMOVE_ITEM SECP256K1
-    src/secp256k1/src/tests.c
-    src/secp256k1/src/tests_exhaustive.c
-    src/secp256k1/src/bench_ecdh.c
-    src/secp256k1/src/bench_ecmult.c
-    src/secp256k1/src/bench_recover.c
-    src/secp256k1/src/bench_sign.c
-    src/secp256k1/src/bench_verify.c
-    src/secp256k1/src/bench_ecdh.c
-    src/secp256k1/src/bench_internal.c
-    src/secp256k1/src/bench_schnorr_verify.c
-    src/secp256k1/src/valgrind_ctime_test.c)
+# secp256k1 is a single compilation unit; the other .c files in its src/
+# directory are tests, benchmarks and generators with their own main().
+SET(SECP256K1 src/secp256k1/src/secp256k1.c)
 ADD_DEFINITIONS(
-    -DUSE_NUM_GMP
-    -DUSE_FIELD_10X26
-    -DUSE_FIELD_INV_BUILTIN
-    -DUSE_SCALAR_8X32
-    -DUSE_SCALAR_INV_BUILTIN
     -DENABLE_MODULE_RECOVERY
     -DECMULT_WINDOW_SIZE=15
     -DECMULT_GEN_PREC_BITS=4)
@@ -170,7 +185,7 @@ INCLUDE_DIRECTORIES(
     include
     src/logdb/include
     src/secp256k1
-    ${GMP_INSTALL_DIR}/include)
+    ${CMAKE_CURRENT_BINARY_DIR})
 
 IF(USE_TESTS)
     ADD_EXECUTABLE(tests)
@@ -254,6 +269,7 @@ IF(WITH_NET)
         src/protocol.c
     )
 
+    TARGET_INCLUDE_DIRECTORIES(${LIBBTC_NAME} PUBLIC ${LIBEVENT_INCLUDE_DIR})
     TARGET_LINK_LIBRARIES(${LIBBTC_NAME} ${LIBEVENT} ${LIBEVENT_PTHREADS})
 
     IF(USE_TESTS)
@@ -286,6 +302,13 @@ IF(WITH_TOOLS)
         INSTALL(TARGETS bitcoin-spv RUNTIME)
         TARGET_LINK_LIBRARIES(bitcoin-spv ${LIBBTC_NAME})
         TARGET_INCLUDE_DIRECTORIES(bitcoin-spv PRIVATE src)
+    ENDIF()
+
+    FIND_PACKAGE(Python3 COMPONENTS Interpreter)
+    IF(USE_TESTS AND WITH_NET AND Python3_Interpreter_FOUND)
+        ADD_TEST(NAME tooltests
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tooltests.py
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     ENDIF()
 ENDIF()
 

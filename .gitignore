@@ -1,43 +1,39 @@
+# CMake build directories
+build/
+build-*/
+cmake-build-*/
+
+# in-source CMake builds
+CMakeCache.txt
+CMakeFiles/
+CTestTestfile.cmake
+DartConfiguration.tcl
+Testing/
+cmake_install.cmake
+install_manifest.txt
+/Makefile
+libbtc.pc
+libbtc-config.h
+
+# binaries
 tests
 tests.*
-test-suite.log
 *.exe
 *.so
+*.dylib
 *.a
-!.gitignore
+*.o
 bitcointool
 bitcoin-send-tx
 bitcoin-spv
 bitcoin-txref
 
-Makefile
-configure
-.libs/
-Makefile.in
-aclocal.m4
-autom4te.cache/
-config.log
-config.status
+# misc
 *.db
 *.tar.gz
-*.la
-libtool
-.deps/
-.dirstamp
-build-aux/
-*.lo
-*.o
 *~
-src/libbtc-config.h
-src/libbtc-config.h.in
-m4/libtool.m4
-m4/ltoptions.m4
-m4/ltsugar.m4
-m4/ltversion.m4
-m4/lt~obsolete.m4
-src/stamp-h1
-libbtc.pc
 *.DS_Store
 *.gcda
 *.gcov
 *.gcno
+!.gitignore
