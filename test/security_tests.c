@@ -170,7 +170,7 @@ static const char* bip32_invalid[] = {
     "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHL", /* invalid checksum */
 };
 
-void test_sec_bip143()
+void test_sec_bip143(void)
 {
     for (size_t i = 0; i < sizeof(bip143_tests) / sizeof(bip143_tests[0]); i++) {
         btc_tx* tx = btc_tx_new();
@@ -186,7 +186,7 @@ void test_sec_bip143()
     }
 }
 
-void test_sec_addresses()
+void test_sec_addresses(void)
 {
     btc_tx* tx = btc_tx_new();
     for (size_t i = 0; i < sizeof(bip350_valid) / sizeof(bip350_valid[0]); i++) {
@@ -237,7 +237,7 @@ void test_sec_addresses()
     u_assert_int_eq(btc_base58_decode_check("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", big, sizeof(big)), 25);
 }
 
-void test_sec_bip32()
+void test_sec_bip32(void)
 {
     btc_hdnode node, node2;
     for (size_t i = 0; i < sizeof(bip32_invalid) / sizeof(bip32_invalid[0]); i++)
@@ -313,7 +313,7 @@ void test_sec_bip32()
     u_assert_int_eq(btc_hdnode_serialize_private(&master, &btc_chainparams_main, ext, 20), false);
 }
 
-void test_sec_keys()
+void test_sec_keys(void)
 {
     btc_key key;
     btc_pubkey pubkey;
@@ -388,7 +388,7 @@ static bool rnd_fail_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed
     return false;
 }
 
-void test_sec_random_failure()
+void test_sec_random_failure(void)
 {
     const btc_rnd_mapper failing = {rnd_fail_init, rnd_fail_bytes};
     btc_key key;
@@ -405,7 +405,7 @@ void test_sec_random_failure()
     u_assert_int_eq(btc_privkey_gen(&key), true);
 }
 
-void test_sec_serialize()
+void test_sec_serialize(void)
 {
     static const struct {
         const char* hex;
@@ -480,7 +480,7 @@ void test_sec_serialize()
     u_assert_int_eq(aes256_cbc_decrypt(aeskey, iv, in, -16, 1, out), 0);
 }
 
-void test_sec_tx()
+void test_sec_tx(void)
 {
     static const char* invalid[] = {
         "",
@@ -610,7 +610,7 @@ void test_sec_tx()
     u_assert_int_eq(btc_tx_outpoint_is_null(&outpoint), false);
 }
 
-void test_sec_script()
+void test_sec_script(void)
 {
     static const struct {
         const char* hex;
@@ -683,7 +683,7 @@ static void tree_free(void* key)
 }
 #endif
 
-void test_sec_btree()
+void test_sec_btree(void)
 {
 #ifndef _MSC_VER
     /* every key has to be freed exactly once, regardless of the C library */
@@ -703,7 +703,7 @@ void test_sec_btree()
 }
 
 #ifdef WITH_NET
-void test_sec_protocol()
+void test_sec_protocol(void)
 {
     /* user agent: always terminated, nothing but the user agent gets serialized */
     char ua[201];

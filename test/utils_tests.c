@@ -18,7 +18,7 @@ static const char hash_buffer_exc[] = "28969cdfa74a12c82f3bad960b0b000aca2ac329d
 
 static const char hex2[] = "AA969cdfFFffFF3bad960b0b000aca2ac329deea5c2328ebc6f2ba9802c1";
 
-void test_utils()
+void test_utils(void)
 {
 
     int outlen = 0;

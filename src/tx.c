@@ -83,7 +83,7 @@ void btc_tx_in_witness_stack_free_cb(void* data)
     cstr_free(stack_item, true);
 }
 
-btc_tx_in* btc_tx_in_new()
+btc_tx_in* btc_tx_in_new(void)
 {
     btc_tx_in* tx_in;
     tx_in = btc_calloc(1, sizeof(*tx_in));
@@ -121,7 +121,7 @@ void btc_tx_out_free_cb(void* data)
 }
 
 
-btc_tx_out* btc_tx_out_new()
+btc_tx_out* btc_tx_out_new(void)
 {
     btc_tx_out* tx_out;
     tx_out = btc_calloc(1, sizeof(*tx_out));
@@ -145,7 +145,7 @@ void btc_tx_free(btc_tx* tx)
 }
 
 
-btc_tx* btc_tx_new()
+btc_tx* btc_tx_new(void)
 {
     btc_tx* tx;
     tx = btc_calloc(1, sizeof(*tx));

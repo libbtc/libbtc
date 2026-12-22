@@ -145,7 +145,7 @@ static int control_block_fits(const uint8_t* output_key, const char* control_hex
 }
 
 /* the tables are complete, and libbtc can read the transactions in them */
-void test_taproot_vectors()
+void test_taproot_vectors(void)
 {
     size_t i;
 
@@ -184,7 +184,7 @@ static void check_address(const char* address, const char* script)
 }
 
 /* paying to a Taproot address */
-void test_taproot_pay_to_address()
+void test_taproot_pay_to_address(void)
 {
     size_t i;
     for (i = 0; i < COUNT(bip341_outputs); i++)
@@ -193,7 +193,7 @@ void test_taproot_pay_to_address()
         check_address(bip86_addresses[i].address, bip86_addresses[i].script);
 }
 
-void test_taproot_tagged_hash()
+void test_taproot_tagged_hash(void)
 {
     /* the state after the two tag hashes, constants from libsecp256k1 (schnorrsig/main_impl.h) */
     static const struct {
@@ -237,7 +237,7 @@ void test_taproot_tagged_hash()
     }
 }
 
-void test_schnorr_bip340()
+void test_schnorr_bip340(void)
 {
     uint8_t key[32], xonly[32], expected_xonly[32], aux[32], sig[64], expected_sig[64];
     uint256 msg;
@@ -277,7 +277,7 @@ void test_schnorr_bip340()
 
 /* The vectors with messages of other lengths. Bitcoin only signs hashes, so the functions
    of libbtc don't have a length. This tests the libsecp256k1 that is part of libbtc. */
-void test_schnorr_bip340_lengths()
+void test_schnorr_bip340_lengths(void)
 {
     static const size_t lengths[] = {0, 1, 17, 100};
     secp256k1_context* ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
@@ -310,7 +310,7 @@ void test_schnorr_bip340_lengths()
     secp256k1_context_destroy(ctx);
 }
 
-void test_schnorr_keys()
+void test_schnorr_keys(void)
 {
     static const char* invalid_keys[] = {
         "0000000000000000000000000000000000000000000000000000000000000000",
@@ -370,7 +370,7 @@ void test_schnorr_keys()
 }
 
 /* before btc_ecc_start, creating a key or a signature fails, it doesn't abort. Verifying works. */
-void test_schnorr_without_context()
+void test_schnorr_without_context(void)
 {
     uint8_t key[32], xonly[32], sig[64], expected_xonly[32], expected_sig[64];
     uint256 msg;
@@ -412,7 +412,7 @@ static bool random_key(uint8_t* key)
     return true;
 }
 
-void test_taproot_tweak_vectors()
+void test_taproot_tweak_vectors(void)
 {
     uint8_t internal_key[32], root[32], output_key[32], expected[32], key[32], tweaked[32], xonly[32];
     int parity, key_parity;
@@ -457,7 +457,7 @@ void test_taproot_tweak_vectors()
 }
 
 /* tweaking the private key and tweaking the public key have to fit together */
-void test_taproot_tweak_random()
+void test_taproot_tweak_random(void)
 {
     uint8_t key[32], root[32], internal_key[32], output_key[32], tweaked[32], xonly[32];
     int internal_parity, parity, key_parity, seen[2][2] = {{0, 0}, {0, 0}};
@@ -496,7 +496,7 @@ static int tweak_is_refused(const uint8_t* key, const uint8_t* tweak)
            !btc_ecc_private_key_xonly_tweak_add(key, tweak, key_out) && is_zero(key_out, 32);
 }
 
-void test_taproot_tweak_invalid()
+void test_taproot_tweak_invalid(void)
 {
     static const char order[] = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";
     uint8_t key[32] = {0}, tweak[32], xonly[32], out[32];
@@ -546,7 +546,7 @@ void test_taproot_tweak_invalid()
 }
 
 /* before btc_ecc_start, only the public key can be tweaked */
-void test_taproot_tweak_without_context()
+void test_taproot_tweak_without_context(void)
 {
     uint8_t key[32], xonly[32], expected[32], out[32], key_out[32];
     u_assert_int_eq(bytes_from_hex(key, 32, bip341_inputs[0].private_key), 1);
@@ -589,7 +589,7 @@ static int is_p2tr(const char* script_hex, const char* output_key)
     return ret;
 }
 
-void test_taproot_script_type()
+void test_taproot_script_type(void)
 {
 #define KEY31 "a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5"
     static const struct {
@@ -630,7 +630,7 @@ void test_taproot_script_type()
 }
 
 /* btc_tx_sign_input creates ECDSA signatures, which are never valid for Taproot */
-void test_taproot_no_ecdsa()
+void test_taproot_no_ecdsa(void)
 {
     btc_tx* tx = tx_from_hex(bip341_transaction.signed_tx);
     cstring* script = cstr_from_hex(bip341_outputs[0].script);
@@ -654,7 +654,7 @@ void test_taproot_no_ecdsa()
     u_assert_int_eq(derlen == 0 && is_zero(compact, sizeof(compact)) && is_zero(der, sizeof(der)), 1);
 }
 
-void test_taproot_address()
+void test_taproot_address(void)
 {
     static const struct {
         const btc_chainparams* chain;
@@ -713,7 +713,7 @@ void test_taproot_address()
     u_assert_str_eq(address, "");
 }
 
-void test_taproot_bip86()
+void test_taproot_bip86(void)
 {
     btc_hdnode root, account, account_pub, node;
     char str[128];
@@ -767,7 +767,7 @@ void test_taproot_bip86()
 }
 
 /* sign with the tweaked private key, verify with the output key */
-void test_taproot_tweaked_signature()
+void test_taproot_tweaked_signature(void)
 {
     uint8_t key[32], tweaked[32], internal_key[32], output_key[32], expected[32], root[32], sig[64], expected_sig[64];
     uint256 hash;
@@ -827,7 +827,7 @@ void test_taproot_tweaked_signature()
 }
 
 /* output keys that commit to scripts */
-void test_taproot_commitment()
+void test_taproot_commitment(void)
 {
     uint8_t output_key[32], internal_key[32], expected[32], hash[32];
     int fit_count = 0, bad_count = 0, other_version_count = 0, root_count = 0, control_count = 0;
@@ -892,7 +892,7 @@ void test_taproot_commitment()
 }
 
 /* keys and script trees in PSBTs */
-void test_taproot_psbt_keys()
+void test_taproot_psbt_keys(void)
 {
     uint8_t internal_key[32], root[32], key[32];
     int j, count[3] = {0, 0, 0};
@@ -923,7 +923,7 @@ void test_taproot_psbt_keys()
 }
 
 /* the constants in script_tests.cpp of Bitcoin Core, which writes hashes in reverse order */
-void test_taproot_core_tree_hashes()
+void test_taproot_core_tree_hashes(void)
 {
     static const struct {
         uint8_t version;
@@ -1068,7 +1068,7 @@ static int descriptor_is_correct(const struct descriptor* desc, int index)
     return ret;
 }
 
-void test_taproot_descriptors()
+void test_taproot_descriptors(void)
 {
     /* BIP386, invalid: an uncompressed private and public key */
     static const char uncompressed_wif[] = "5KYZdUEo39z3FPrtuX2QbbwGnNP5zTd7yyr2SC1j299sBCnWjss";
@@ -1099,7 +1099,7 @@ void test_taproot_descriptors()
 
 /* a tree with a hidden branch, script_standard_tests.cpp in Bitcoin Core, and
    the address of the script OP_1, test_framework/address.py */
-void test_taproot_core_trees()
+void test_taproot_core_trees(void)
 {
     static const char hidden[] = "686bd8afc06d4296d2356974739204780594eff7a260aa362aea6b656170fe31";
     static const struct descriptor_leaf leaf_1 = {.type = "pk", .keys = {"c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"}};
@@ -1153,7 +1153,7 @@ static int depths_are_valid(const uint8_t* depths, size_t count)
 }
 
 /* the depths in script_standard_tests.cpp of Bitcoin Core */
-void test_taproot_tree_depths()
+void test_taproot_tree_depths(void)
 {
     /* all lists with up to 3 depths from 0 to 2, only these are valid */
     static const uint8_t valid[][4] = {{1, 0}, {2, 1, 1}, {3, 1, 2, 2}, {3, 2, 2, 1}}; /* with the length in front */
@@ -1220,7 +1220,7 @@ void test_taproot_tree_depths()
 }
 
 /* leaves that are not valid, and the internal key without a private key */
-void test_taproot_tree_errors()
+void test_taproot_tree_errors(void)
 {
     uint8_t point[65], hash[32];
     uint256 root;
@@ -1253,7 +1253,7 @@ void test_taproot_tree_errors()
 }
 
 /* every leaf of trees with different forms, and everything that doesn't belong to it */
-void test_taproot_control_block()
+void test_taproot_control_block(void)
 {
     static const uint8_t trees[][8] = {{1, 0}, {2, 1, 1}, {3, 1, 2, 2}, {4, 2, 2, 2, 2}, {5, 3, 3, 2, 2, 2}, {6, 1, 3, 4, 5, 5, 2}}; /* with the length in front */
     uint8_t internal_key[32], output_key[32], invalid_key[32];
@@ -1393,7 +1393,7 @@ static int script_has_address(const char* script_hex, const btc_chainparams* cha
 }
 
 /* the addresses and private keys of key_io_tests.cpp in Bitcoin Core */
-void test_core_key_io()
+void test_core_key_io(void)
 {
     static const btc_chainparams* chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
     int taproot_count = 0, wif_count = 0;
@@ -1457,7 +1457,7 @@ void test_core_key_io()
 }
 
 /* Addresses in the functional tests of Bitcoin Core that aren't in BIP173, BIP350 or key_io_*.json */
-void test_core_addresses()
+void test_core_addresses(void)
 {
     static const struct {
         const char* chain;
@@ -1562,7 +1562,7 @@ static int cache_is_refused(const btc_tx* tx, const vector* spent_outputs)
     return !btc_tx_sighash_cache_init(&cache, tx, spent_outputs) && is_zero((const uint8_t*)&cache, sizeof(cache));
 }
 
-void test_taproot_sighash_cache()
+void test_taproot_sighash_cache(void)
 {
     /* the lengths where the encoding of the length changes */
     static const size_t script_sizes[] = {0, 1, 252, 253, 254, 65535, 65536, 70000};
@@ -1655,7 +1655,7 @@ static int sighash_is_refused(const btc_tx* tx, const vector* spent_outputs, con
            !btc_tx_sighash_taproot(tx, spent_outputs, cache, index, hashtype, hash_cached) && is_zero(hash_cached, sizeof(hash_cached));
 }
 
-void test_taproot_sighash()
+void test_taproot_sighash(void)
 {
     static const int valid_types[] = {0, 1, 2, 3, 0x81, 0x82, 0x83};
     btc_tx_sighash_cache cache;
@@ -1764,7 +1764,7 @@ static int signature_is_valid(const btc_tx* tx, const vector* spent, const btc_t
 }
 
 /* signatures of Bitcoin Core and in PSBTs, with the key and with scripts */
-void test_taproot_signatures()
+void test_taproot_signatures(void)
 {
     int hashtypes[2] = {0, 0}, invalid[2] = {0, 0}, codesep = 0, long_scripts = 0;
     size_t i;
@@ -1813,7 +1813,7 @@ void test_taproot_signatures()
 
 /* outputs that aren't P2TR: other witness versions and lengths, P2SH with a Taproot
    program inside, and old scripts */
-void test_taproot_other_spends()
+void test_taproot_other_spends(void)
 {
     static const uint256 leaf_hash = {1};
     btc_tx_sighash_cache cache;
@@ -1836,7 +1836,7 @@ void test_taproot_other_spends()
     }
 }
 
-void test_taproot_tapscript_sighash()
+void test_taproot_tapscript_sighash(void)
 {
     static const uint32_t positions[] = {0, 1, 255, 256, 65536, BTC_TAPSCRIPT_NO_CODESEPARATOR};
     uint256 leaf_hash, hash, other;
@@ -1934,7 +1934,7 @@ static int witness_is_hex(const btc_tx* tx, size_t index, const char* hex)
 
 /* The signed transaction of BIP341, byte for byte. The Schnorr signatures were created with
    zeros as random data. Inputs 2 (P2PKH) and 5 (P2WPKH) belong to the private keys 1 and 3. */
-void test_taproot_sign_bip341()
+void test_taproot_sign_bip341(void)
 {
     static const btc_rnd_mapper zeros = {no_random_init, zero_random_bytes};
     btc_tx_sighash_cache cache;
@@ -1995,7 +1995,7 @@ static int sign_error(btc_tx* tx, const vector* spent, size_t index, const btc_k
     return same ? res : 0;
 }
 
-void test_taproot_sign_errors()
+void test_taproot_sign_errors(void)
 {
     static const btc_rnd_mapper no_random = {no_random_init, failing_random_bytes};
     const struct bip341_input* vector_in = &bip341_inputs[1]; /* an input with scripts */
@@ -2074,7 +2074,7 @@ void test_taproot_sign_errors()
 }
 
 /* from an address to a signed input, without scripts as in BIP86, with an input from btc_tx_in_new */
-void test_taproot_sign_bip86()
+void test_taproot_sign_bip86(void)
 {
     char address[BTC_ADDRESS_MAX_SIZE];
     btc_key key;
@@ -2114,7 +2114,7 @@ static int prevouts_error(btc_tx* tx, const vector* spent, size_t index, const b
 }
 
 /* a transaction with one input of each type, the last one is a type that libbtc can't sign */
-void test_sign_input_prevouts()
+void test_sign_input_prevouts(void)
 {
     static const int hashtypes[] = {SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_ALL | SIGHASH_ANYONECANPAY,
                                     SIGHASH_NONE | SIGHASH_ANYONECANPAY, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY};
@@ -2297,7 +2297,7 @@ static int witness_item_is(const btc_tx* tx, size_t index, size_t item, const cs
     return item < in->witness_stack->len && cstr_equal(vector_idx(in->witness_stack, item), expected);
 }
 
-void test_taproot_sign_script()
+void test_taproot_sign_script(void)
 {
     static const int hashtypes[] = {SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, 0x81, 0x82, 0x83};
     const uint32_t none = BTC_TAPSCRIPT_NO_CODESEPARATOR;
@@ -2429,7 +2429,7 @@ static int tapscript_error(const btc_tx* tx, const vector* spent, size_t index, 
     return empty ? res : 0;
 }
 
-void test_taproot_sign_script_errors()
+void test_taproot_sign_script_errors(void)
 {
     static const btc_rnd_mapper no_random = {no_random_init, failing_random_bytes};
     static const uint256 leaf_hash = {1};

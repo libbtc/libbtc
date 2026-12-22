@@ -39,7 +39,7 @@ typedef struct btc_rnd_mapper_ {
 // set's a custom random callback mapper
 // this function is _not_ thread safe and should be called before anything else
 LIBBTC_API void btc_rnd_set_mapper(const btc_rnd_mapper mapper);
-LIBBTC_API void btc_rnd_set_mapper_default();
+LIBBTC_API void btc_rnd_set_mapper_default(void);
 
 LIBBTC_API void btc_random_init(void);
 //!fills buf with len bytes from the system RNG

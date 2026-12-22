@@ -109,7 +109,7 @@ int btc_wtx_compare(const void *l, const void *r)
  ==========================================================
 */
 
-btc_wtx* btc_wallet_wtx_new()
+btc_wtx* btc_wallet_wtx_new(void)
 {
     btc_wtx* wtx;
     wtx = btc_calloc(1, sizeof(*wtx));
@@ -154,7 +154,7 @@ bool btc_wallet_wtx_deserialize(btc_wtx* wtx, struct const_buffer* buf)
  ==========================================================
 */
 
-btc_wallet_hdnode* btc_wallet_hdnode_new()
+btc_wallet_hdnode* btc_wallet_hdnode_new(void)
 {
     btc_wallet_hdnode* whdnode;
     whdnode = btc_calloc(1, sizeof(*whdnode));
@@ -190,7 +190,7 @@ bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainpa
  ==========================================================
  */
 
-btc_output* btc_wallet_output_new()
+btc_output* btc_wallet_output_new(void)
 {
     btc_output* output;
     output = btc_calloc(1, sizeof(*output));

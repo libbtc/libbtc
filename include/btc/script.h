@@ -223,7 +223,7 @@ static const int MAX_SCRIPT_SIZE = 10000;
 //returns false if the script is empty or malformed (script_out is incomplete in that case)
 bool btc_script_copy_without_op_codeseperator(const cstring* scriptin, cstring* scriptout);
 
-LIBBTC_API btc_script_op* btc_script_op_new();
+LIBBTC_API btc_script_op* btc_script_op_new(void);
 LIBBTC_API void btc_script_op_free(btc_script_op* script_op);
 void btc_script_op_free_cb(void* data);
 //!returns false if the script is empty or malformed, ops_out contains the valid operations up to that point

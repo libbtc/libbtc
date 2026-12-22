@@ -61,7 +61,7 @@ static uint32_t read_be(const uint8_t* data)
 
 #define BTC_BIP32_SERIALIZED_SIZE 78
 
-btc_hdnode* btc_hdnode_new()
+btc_hdnode* btc_hdnode_new(void)
 {
     btc_hdnode* hdnode;
     hdnode = btc_calloc(1, sizeof(*hdnode));

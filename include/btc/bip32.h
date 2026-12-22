@@ -51,7 +51,7 @@ typedef struct
 #define btc_hdnode_private_ckd_prime(X, I) btc_hdnode_private_ckd((X), ((I) | 0x80000000))
 
 
-LIBBTC_API btc_hdnode* btc_hdnode_new();
+LIBBTC_API btc_hdnode* btc_hdnode_new(void);
 LIBBTC_API btc_hdnode* btc_hdnode_copy(const btc_hdnode* hdnode);
 LIBBTC_API void btc_hdnode_free(btc_hdnode* node);
 //!replace the node with its child i, the node does not change if the derivation fails

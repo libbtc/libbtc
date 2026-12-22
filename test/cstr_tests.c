@@ -12,7 +12,7 @@
 
 #include <btc/cstr.h>
 
-void test_cstr()
+void test_cstr(void)
 {
     cstring* s1 = cstr_new("foo");
     cstring* s2 = cstr_new("foo");

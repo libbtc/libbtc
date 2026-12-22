@@ -28,7 +28,7 @@ bool test_random_bytes_cb(uint8_t* buf, uint32_t len, const uint8_t update_seed)
     return false;
 }
 
-void test_random()
+void test_random(void)
 {
     unsigned char r_buf[32];
     memset(r_buf, 0, 32);

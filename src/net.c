@@ -206,7 +206,7 @@ void event_cb(struct bufferevent* ev, short type, void* ctx)
     node->nodegroup->log_write_cb("Connected nodes: %d\n", btc_node_group_amount_of_connected_nodes(node->nodegroup, NODE_CONNECTED));
 }
 
-btc_node* btc_node_new()
+btc_node* btc_node_new(void)
 {
     btc_node* node;
     node = btc_calloc(1, sizeof(*node));

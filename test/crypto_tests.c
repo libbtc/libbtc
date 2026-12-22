@@ -161,7 +161,7 @@ static void check_hex(const uint8_t* bin, size_t len, const char* hex)
     u_assert_str_eq(out, hex);
 }
 
-void test_ripemd160()
+void test_ripemd160(void)
 {
     uint8_t hash[20];
     size_t i;
@@ -173,7 +173,7 @@ void test_ripemd160()
 }
 
 /* one million times 'a' (FIPS 180-2 and the RIPEMD-160 paper) */
-void test_hash_million_a()
+void test_hash_million_a(void)
 {
     uint8_t hash[BTC_SHA512_DIGEST_LENGTH];
     uint8_t* msg = malloc(MILLION);
@@ -192,7 +192,7 @@ void test_hash_million_a()
 }
 
 /* every split position of messages around the block borders, and a digest written over its own input */
-void test_hash_streaming()
+void test_hash_streaming(void)
 {
     uint8_t msg[300], expected[BTC_SHA512_DIGEST_LENGTH], hash[BTC_SHA512_DIGEST_LENGTH], copy[300];
     size_t len, split;
@@ -235,7 +235,7 @@ void test_hash_streaming()
 }
 
 /* the implementation for this CPU has to match the portable one */
-void test_sha256_implementations()
+void test_sha256_implementations(void)
 {
     static const uint32_t init[8] = {1, 2, 3, 4, 5, 6, 7, 0xffffffff};
     btc_sha256_transform_fn detected = btc_sha256_detect();
@@ -260,7 +260,7 @@ void test_sha256_implementations()
     }
 }
 
-void test_hmac()
+void test_hmac(void)
 {
     uint8_t key[200], msg[200], mac[BTC_SHA512_DIGEST_LENGTH];
     int keylen, msglen;
@@ -288,7 +288,7 @@ void test_hmac()
               "0c6c515421b327ec1d69402e53dfb49ad7381eb067b338fd7b0cb22247225d47");
 }
 
-void test_base58_limits()
+void test_base58_limits(void)
 {
     uint8_t data[140], out[140];
     char str[256], small[8];

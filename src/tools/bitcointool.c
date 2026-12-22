@@ -65,12 +65,12 @@ static struct option long_options[] =
         {"prevouts", required_argument, NULL, 'o'},
         {NULL, 0, NULL, 0}};
 
-static void print_version()
+static void print_version(void)
 {
     printf("Version: %s %s\n", PACKAGE_NAME, PACKAGE_VERSION);
 }
 
-static void print_usage()
+static void print_usage(void)
 {
     print_version();
     printf("Usage: bitcointool (-m|-keypath <bip_keypath>) (-k|-pubkey <publickey>) (-p|-privkey <privatekey>) (-t[--testnet]) (-r[--regtest]) -c <command>\n");

@@ -841,7 +841,7 @@ const struct txoptest txoptests[] =
 };
 
 
-void test_tx_serialization()
+void test_tx_serialization(void)
 {
     unsigned int i;
     for (i = 0; i < (sizeof(txvalid) / sizeof(txvalid[0])); i++) {
@@ -888,7 +888,7 @@ void test_tx_serialization()
     int tstd = 1;
 }
 
-void test_tx_sighash_ext()
+void test_tx_sighash_ext(void)
 {
     //extended sighash tests
     int arrylen = (sizeof(txvalid_sighash) / sizeof(txvalid_sighash[0]));
@@ -916,7 +916,7 @@ void test_tx_sighash_ext()
     }
 }
 
-void test_tx_sighash()
+void test_tx_sighash(void)
 {
     unsigned int i;
 
@@ -960,7 +960,7 @@ void test_tx_sighash()
 }
 
 
-void test_tx_negative_version()
+void test_tx_negative_version(void)
 {
     char txhex[] =   "ffffffff0100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff0100e1f505000000000000000000";
     int32_t versionGoal = -1;
@@ -987,7 +987,7 @@ const struct script_test script_tests[] =
         {"4d0200ff"},
         {"4e03000000ffff"}};
 
-void test_script_parse()
+void test_script_parse(void)
 {
     unsigned int i;
     for (i = 0; i < (sizeof(txoptests) / sizeof(txoptests[0])); i++) {
@@ -1168,7 +1168,7 @@ void test_script_parse()
     btc_tx_free(tx);
 }
 
-void test_script_op_codeseperator()
+void test_script_op_codeseperator(void)
 {
     char scripthex[] =   "ab00270025512102e485fdaa062387c0bbb5ab711a093b6635299ec155b7b852fce6b992d5adbfec51ae";
     char scripthexGoal[] = "00270025512102e485fdaa062387c0bbb5ab711a093b6635299ec155b7b852fce6b992d5adbfec51ae";
@@ -1188,7 +1188,7 @@ void test_script_op_codeseperator()
     cstr_free(script, true);
 }
 
-void test_invalid_tx_deser()
+void test_invalid_tx_deser(void)
 {
     char txstr[] =   "asadasdadad";
     uint8_t tx_data_txstr[sizeof(txstr) / 2+1];
@@ -1209,7 +1209,7 @@ void test_invalid_tx_deser()
 
 }
 
-void test_tx_sign_p2sh_p2wpkh() {
+void test_tx_sign_p2sh_p2wpkh(void) {
     const char *tx_hex = "0200000001bb3ee7f13f00b58a65f3789ff9917ae2eb2f360957ca86d4ec8068deae16f94c0000000000ffffffff01c0878b3b0000000017a914b1c1b08a898e07095e72a50cdf889bcdb1530a358700000000";
     const char *script_hex = "a9148824655b15edc6291e08b814744b2dc521d6c41687";
     const char *pkey_wif = "cRMBVuEydsdQdYCe8gFgu6HV8rFywrY6thdpumxzrrHC56BgBpEp";
@@ -1358,7 +1358,7 @@ void test_tx_sign_p2pkh_i2(btc_tx *tx) {
     cstr_free(script_wrong, true);
 }
 
-void test_tx_sign() {
+void test_tx_sign(void) {
     test_tx_sign_p2sh_p2wpkh();
     btc_tx* tx = btc_tx_new();
     test_tx_sign_p2pkh(tx);
@@ -1366,7 +1366,7 @@ void test_tx_sign() {
     btc_tx_free(tx);
 }
 
-void test_scripts() {
+void test_scripts(void) {
     const char *script_p2pk = "41042f462d3245d2f3a015f7f9505f763ee1080cab36191d07ae9e6509f71bb68818719e6fb41c019bf48ae11c45b024d476e19b6963103ce8647fc15fee513b15c7ac";
     const char *script_p2pkh = "76a91481edb497b5ba6eb9e67b7ed50fb220395f76f95088ac";
     int outlen;

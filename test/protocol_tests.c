@@ -16,7 +16,7 @@
 
 #include <event2/util.h>
 
-void test_protocol()
+void test_protocol(void)
 {
     /* get new string buffer */
     cstring *version_msg_cstr = cstr_new_sz(256);

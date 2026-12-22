@@ -120,7 +120,7 @@ static struct {
 /* ======== helpers ======== */
 
 /* splitmix64, so that the decisions of a run can be repeated with -s */
-static uint64_t rng_next()
+static uint64_t rng_next(void)
 {
     uint64_t z = (live.rng += 0x9e3779b97f4a7c15ULL);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -214,7 +214,7 @@ static live_peer* peer_of(const btc_node* node)
     return &live.peer[node->nodeid - 1];
 }
 
-static struct event_base* current_base()
+static struct event_base* current_base(void)
 {
     return live.group->event_base;
 }
@@ -748,7 +748,7 @@ static bool run_round(vector* pool)
     return true;
 }
 
-static void print_stats()
+static void print_stats(void)
 {
     printf("\nPeers:    %d tried, %d connected, %d handshakes\n", stats.tried, stats.connected, stats.handshakes);
     printf("          %d not reachable, %d closed the connection, %d not a full node\n", stats.connect_errors, stats.closed_by_peer, stats.not_full_node);

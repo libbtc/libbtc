@@ -32,7 +32,7 @@ static const struct blockheadertest block_header_tests[] =
                 {"04000000db716ecedcc0eabee8f8a333aeaca8d020c10b7d6c851baf1f97442d68397d6e376353ed67b819ae38f8e821a8f3bc51f28e57973e11ceff0191353a07b68285fac6ca56ffff7f2002000000", "0eba32fd89d25ff24ae4eb9c9f7dccd5032cbbaa5fedfd06c9d5b75e5edb7f2f", 4, 1456129786, 545259519, 2}
         };
 
-void test_block_header()
+void test_block_header(void)
 {
     int outlen;
     char hexbuf[161];

@@ -17,7 +17,7 @@
 #include "utest.h"
 #include <btc/utils.h>
 
-void test_ecc()
+void test_ecc(void)
 {
     unsigned char r_buf[32];
     memset(r_buf, 0, 32);

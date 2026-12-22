@@ -26,7 +26,7 @@ void free_dummy(void* data)
     btc_free((struct teststruct*)data);
 }
 
-void test_vector()
+void test_vector(void)
 {
     bool res;
     char str0[] = "string";

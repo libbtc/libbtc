@@ -35,7 +35,7 @@
 #include "utest.h"
 #include <btc/utils.h>
 
-void test_eckey()
+void test_eckey(void)
 {
     btc_key key;
     btc_privkey_init(&key);

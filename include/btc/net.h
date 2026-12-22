@@ -109,7 +109,7 @@ LIBBTC_API int net_write_log_printf(const char* format, ...);
 /* =================================== */
 
 /* create new node object */
-LIBBTC_API btc_node* btc_node_new();
+LIBBTC_API btc_node* btc_node_new(void);
 LIBBTC_API void btc_node_free(btc_node* node);
 
 /* set the nodes ip address and port (ipv4 or ipv6)*/

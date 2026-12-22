@@ -542,7 +542,7 @@ static const struct nist_aes_test_vector nist_aes_test_vectors_decrypt[] =
     {"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "00000000000000000000000000000000", "4bf85f1b5d54adbc307b0a048389adcb", "00000000000000000000000000000000"},
 };
 
-void test_aes()
+void test_aes(void)
 {
     /* TODO: add more NIST test vectors (non CBC / 128) */
     uint8_t key_bin[128], iv_bin[128], plaintext_bin[65], ciphertext_bin[64], plaintext_bin_check[64];

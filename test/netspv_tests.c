@@ -21,7 +21,7 @@ static bool test_spv_header_message_processed(struct btc_spv_client_ *client, bt
     return false;
 }
 
-void test_netspv()
+void test_netspv(void)
 {
     /* the client starts at the latest checkpoint */
     const size_t checkpoints = sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]);
@@ -64,7 +64,7 @@ static bool can_load_headers(const char* path)
 }
 
 /* the version in the file is a little endian number with 4 bytes */
-void test_headersdb_file_version()
+void test_headersdb_file_version(void)
 {
     static const char* path = "headers_version_test.db";
     static const uint8_t expected[8] = {0xa8, 0xf0, 0x11, 0xc5, 0x01, 0x00, 0x00, 0x00};

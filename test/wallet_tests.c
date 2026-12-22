@@ -13,7 +13,7 @@
 
 static const char *wallettmpfile = "/tmp/dummy";
 
-void test_wallet()
+void test_wallet(void)
 {
     unlink(wallettmpfile);
     btc_wallet *wallet = btc_wallet_new(&btc_chainparams_main);
@@ -176,7 +176,7 @@ static bool can_load_wallet(const char* path)
 }
 
 /* the version in the file is a little endian number with 4 bytes */
-void test_wallet_file_version()
+void test_wallet_file_version(void)
 {
     static const char* path = "wallet_version_test.db";
     static const uint8_t expected[8] = {0xa8, 0xf0, 0x11, 0xc5, 0x01, 0x00, 0x00, 0x00};

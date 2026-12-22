@@ -9,7 +9,7 @@
 #include "utest.h"
 #include <btc/utils.h>
 
-void test_bip32()
+void test_bip32(void)
 {
     btc_hdnode node, node2, node3, node4;
     char str[112];

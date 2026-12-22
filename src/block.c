@@ -36,7 +36,7 @@
 #include <btc/serialize.h>
 #include <btc/utils.h>
 
-btc_block_header* btc_block_header_new()
+btc_block_header* btc_block_header_new(void)
 {
     btc_block_header* header;
     header = btc_calloc(1, sizeof(*header));

@@ -66,21 +66,21 @@ typedef struct btc_output_ {
 } btc_output;
 
 /** wallet transaction (wtx) functions */
-LIBBTC_API btc_wtx* btc_wallet_wtx_new();
+LIBBTC_API btc_wtx* btc_wallet_wtx_new(void);
 LIBBTC_API void btc_wallet_wtx_free(btc_wtx* wtx);
 LIBBTC_API void btc_wallet_wtx_serialize(cstring* s, const btc_wtx* wtx);
 LIBBTC_API bool btc_wallet_wtx_deserialize(btc_wtx* wtx, struct const_buffer* buf);
 /** ------------------------------------ */
 
 /** wallet hdnode (wallet_hdnode) functions */
-LIBBTC_API btc_wallet_hdnode* btc_wallet_hdnode_new();
+LIBBTC_API btc_wallet_hdnode* btc_wallet_hdnode_new(void);
 LIBBTC_API void btc_wallet_hdnode_free(btc_wallet_hdnode* whdnode);
 LIBBTC_API void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams *params, const btc_wallet_hdnode* whdnode);
 LIBBTC_API bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams *params, struct const_buffer* buf);
 /** ------------------------------------ */
 
 /** wallet outputs (prev wtx + n) functions */
-LIBBTC_API btc_output* btc_wallet_output_new();
+LIBBTC_API btc_output* btc_wallet_output_new(void);
 LIBBTC_API void btc_wallet_output_free(btc_output* output);
 /** ------------------------------------ */
 

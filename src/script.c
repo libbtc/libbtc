@@ -87,7 +87,7 @@ bool btc_script_copy_without_op_codeseperator(const cstring* script_in, cstring*
     return true;
 }
 
-btc_script_op* btc_script_op_new()
+btc_script_op* btc_script_op_new(void)
 {
     btc_script_op* script_op;
     script_op = btc_calloc(1, sizeof(btc_script_op));

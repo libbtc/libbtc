@@ -44,7 +44,7 @@ typedef struct btc_block_header_ {
     uint32_t nonce;
 } btc_block_header;
 
-LIBBTC_API btc_block_header* btc_block_header_new();
+LIBBTC_API btc_block_header* btc_block_header_new(void);
 LIBBTC_API void btc_block_header_free(btc_block_header* header);
 LIBBTC_API int btc_block_header_deserialize(btc_block_header* header, struct const_buffer* buf);
 LIBBTC_API void btc_block_header_serialize(cstring* s, const btc_block_header* header);

@@ -11,7 +11,7 @@
 
 #include <btc/buffer.h>
 
-void test_buffer()
+void test_buffer(void)
 {
     struct const_buffer buf0 = {"data", 4};
     struct const_buffer buf0a= {"data1", 5};

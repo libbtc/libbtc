@@ -12,7 +12,7 @@
 #include "../src/tools/commontools.h"
 #include "utest.h"
 
-void test_tool()
+void test_tool(void)
 {
     char addr[100];
     char addr_p2sh_p2wpkh[100];

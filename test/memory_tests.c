@@ -42,7 +42,7 @@ void test_memory_free(void *ptr)
 }
 
 
-void test_memory()
+void test_memory(void)
 {
     btc_mem_mapper mymapper = {test_memory_malloc, test_memory_calloc, test_memory_realloc, test_memory_free};
     btc_mem_set_mapper(mymapper);

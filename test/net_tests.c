@@ -81,7 +81,7 @@ static void add_node(btc_node_group *group, const char *ipport)
     btc_node_group_add_node(group, node);
 }
 
-void test_net_basics_plus_download_block()
+void test_net_basics_plus_download_block(void)
 {
     memset(&net_test, 0, sizeof(net_test));
 
@@ -135,7 +135,7 @@ static void write_to_closed_socket_cb(evutil_socket_t fd, short event, void *ctx
 #endif
 
 /* a peer that closes the connection must not terminate the process */
-void test_net_sigpipe()
+void test_net_sigpipe(void)
 {
 #ifndef _WIN32
     /* the default action, the process may have been started with SIGPIPE ignored */

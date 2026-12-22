@@ -17,7 +17,7 @@
 #include "../src/crypto_common.h"
 #include "utest.h"
 
-void test_serialize()
+void test_serialize(void)
 {
     cstring* s3 = cstr_new("foo");
     cstring* s2 = cstr_new_sz(200);
@@ -93,7 +93,7 @@ void test_serialize()
 
 /* Compares with fixed bytes. Writing and reading a value again would also succeed
    if both used the byte order of the CPU. */
-void test_byte_order()
+void test_byte_order(void)
 {
     static const unsigned char bytes[9] = {0xff, 0x81, 0x92, 0xa3, 0xb4, 0xc5, 0xd6, 0xe7, 0xf8};
     unsigned char out[10];
@@ -122,7 +122,7 @@ void test_byte_order()
 #undef CHECK_WRITE
 }
 
-void test_serialize_byte_order()
+void test_serialize_byte_order(void)
 {
     /* everything is little endian on the wire, see the P2P documentation of Bitcoin */
     static const uint8_t expected[] = {
@@ -175,7 +175,7 @@ void test_serialize_byte_order()
 }
 
 /* the length in front of the data in a script is little endian too */
-void test_pushdata_byte_order()
+void test_pushdata_byte_order(void)
 {
     static const struct {
         size_t len;
@@ -207,7 +207,7 @@ void test_pushdata_byte_order()
 }
 
 /* ser_str writes the string up to its end, but at most maxlen characters */
-void test_serialize_str()
+void test_serialize_str(void)
 {
     static const struct {
         const char* str;

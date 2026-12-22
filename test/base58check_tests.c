@@ -130,7 +130,7 @@ static const char* base58_invalid_vector[] = {
     0,
     0};
 
-void test_base58check()
+void test_base58check(void)
 {
     const char** raw = base58_vector;
     const char** str = base58_vector + 1;
