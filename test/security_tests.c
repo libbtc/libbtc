@@ -7,6 +7,8 @@
 /* Regression tests for the findings in SECURITY_REVIEW.md, most of them only
    show the full effect in a build with -fsanitize=address,undefined */
 
+#define _DEFAULT_SOURCE 1 /* for strnlen, which strict C99 hides on Linux */
+
 #include <btc/aes256_cbc.h>
 #include <btc/base58.h>
 #include <btc/bip32.h>

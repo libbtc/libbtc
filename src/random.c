@@ -24,6 +24,10 @@
 
 */
 
+/* O_CLOEXEC is part of POSIX. Without this, Linux hides it in strict C99, and a
+   child process would inherit the open file. Has to be the first line of code. */
+#define _DEFAULT_SOURCE 1
+
 #include <btc/random.h>
 #ifdef HAVE_CONFIG_H
 #  include "libbtc-config.h"

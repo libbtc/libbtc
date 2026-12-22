@@ -1,3 +1,5 @@
+#define _DEFAULT_SOURCE 1 /* for sigaction, which strict C99 hides on Linux */
+
 #include "utest.h"
 #include <btc/block.h>
 #include <btc/net.h>

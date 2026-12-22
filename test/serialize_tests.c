@@ -205,3 +205,37 @@ void test_pushdata_byte_order()
         u_assert_int_eq(parsed_ok, 1);
     }
 }
+
+/* ser_str writes the string up to its end, but at most maxlen characters */
+void test_serialize_str()
+{
+    static const struct {
+        const char* str;
+        size_t maxlen;
+        const char* expected;
+        size_t expected_len;
+    } strings[] = {
+        {"abc", 100, "\x03" "abc", 4},
+        {"abc", 3, "\x03" "abc", 4},
+        {"abc", 2, "\x02" "ab", 3},
+        {"abc", 0, "\x00", 1},
+        {"", 100, "\x00", 1},
+    };
+    for (size_t i = 0; i < sizeof(strings) / sizeof(strings[0]); i++) {
+        cstring* s = cstr_new_sz(8);
+        ser_str(s, strings[i].str, strings[i].maxlen);
+        const int ok = s->len == strings[i].expected_len && !memcmp(s->str, strings[i].expected, s->len);
+        cstr_free(s, true);
+        u_assert_int_eq(ok, 1);
+    }
+
+    /* never reads behind maxlen, not even if there is no end */
+    char* no_end = malloc(3);
+    memset(no_end, 'x', 3);
+    cstring* s = cstr_new_sz(8);
+    ser_str(s, no_end, 3);
+    free(no_end);
+    const int ok = s->len == 4 && !memcmp(s->str, "\x03" "xxx", 4);
+    cstr_free(s, true);
+    u_assert_int_eq(ok, 1);
+}

@@ -1,3 +1,7 @@
+/* sigaction and getaddrinfo are part of POSIX, Linux hides them in strict C99. Has
+   to be the first line of code. */
+#define _DEFAULT_SOURCE 1
+
 #include <btc/net.h>
 
 #include <event2/buffer.h>

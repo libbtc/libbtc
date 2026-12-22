@@ -77,7 +77,9 @@ void ser_varlen(cstring* s, uint32_t vlen)
 
 void ser_str(cstring* s, const char* s_in, size_t maxlen)
 {
-    size_t slen = strnlen(s_in, maxlen);
+    size_t slen = 0;
+    while (slen < maxlen && s_in[slen])
+        slen++;
 
     ser_varlen(s, slen);
     ser_bytes(s, s_in, slen);

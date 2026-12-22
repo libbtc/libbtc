@@ -4,6 +4,8 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#define _DEFAULT_SOURCE 1 /* for strdup, which strict C99 hides on Linux */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

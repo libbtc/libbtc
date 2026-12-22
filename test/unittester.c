@@ -52,6 +52,7 @@ extern void test_serialize();
 extern void test_byte_order();
 extern void test_serialize_byte_order();
 extern void test_pushdata_byte_order();
+extern void test_serialize_str();
 extern void test_memory();
 extern void test_random();
 extern void test_bitcoin_hash();
@@ -159,6 +160,7 @@ int main()
     u_run_test(test_byte_order);
     u_run_test(test_serialize_byte_order);
     u_run_test(test_pushdata_byte_order);
+    u_run_test(test_serialize_str);
 
     u_run_test(test_memory);
     u_run_test(test_random);

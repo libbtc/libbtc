@@ -25,6 +25,10 @@
 
 */
 
+/* fileno and fdatasync are part of POSIX, Linux hides them in strict C99. Has to
+   be the first line of code. */
+#define _DEFAULT_SOURCE 1
+
 #include <ctype.h>
 #include <inttypes.h>
 #include <stdio.h>

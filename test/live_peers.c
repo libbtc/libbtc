@@ -18,6 +18,8 @@
    files of a round are deleted if nothing suspicious happened, so they are
    available after a crash. */
 
+#define _DEFAULT_SOURCE 1 /* for strdup, which strict C99 hides on Linux */
+
 #include <btc/block.h>
 #include <btc/chainparams.h>
 #include <btc/cstr.h>
