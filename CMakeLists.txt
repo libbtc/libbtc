@@ -338,6 +338,11 @@ IF(WITH_NET)
             test/p2p_test_peer.c
             test/protocol_tests.c
         )
+        IF(UNIX)
+            # connects to random peers on the internet, not registered with ADD_TEST on purpose
+            ADD_EXECUTABLE(livetest test/live_peers.c)
+            TARGET_LINK_LIBRARIES(livetest ${LIBBTC_NAME})
+        ENDIF()
     ENDIF()
 ENDIF()
 

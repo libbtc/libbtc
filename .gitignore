@@ -27,6 +27,8 @@ bitcointool
 bitcoin-send-tx
 bitcoin-spv
 bitcoin-txref
+livetest
+livetest-data/
 
 # misc
 *.db

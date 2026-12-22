@@ -109,6 +109,18 @@ ctest --output-on-failure
 
 `ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). The tests don't need internet access, the network tests use a local peer.
 
+#### Live network test
+
+`livetest` tests the networking code against random peers of the Bitcoin network (Linux and macOS). It is built with the tests, but `ctest` doesn't run it, because the result depends on the peers. It is most useful in a build with sanitizers:
+
+```
+CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-asan
+build-asan/livetest -n 20
+```
+
+Every round connects to 8 new peers from the DNS seed. It either downloads headers and a block from each of them, or syncs headers with the SPV client. Unreachable or misbehaving peers are only counted, failures are faults of libbtc. The log and everything the peers have sent is kept in `livetest-data/` if a round fails, crashes or looks suspicious. The log is also printed to the terminal, use `-q` to only see the results. See `livetest -h` for all options.
+
 ### Install
 
 ```
