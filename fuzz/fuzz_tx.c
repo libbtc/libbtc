@@ -335,6 +335,45 @@ static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
     }
 }
 
+/* signs one input that spends a Taproot output, and verifies the signature */
+static void check_sign_taproot(btc_tx* tx, size_t index)
+{
+    static const int hashtypes[] = {0, 1, 2, 3, 0x81, 0x82, 0x83};
+    static const btc_key key = {{0x11, 0x22, 0x33}};
+    const int hashtype = hashtypes[tx->locktime % 7];
+    btc_tx_in* in = vector_idx(tx->vin, index);
+    /* the Merkle root can have any value */
+    const uint8_t* merkle_root = tx->locktime & 1 ? in->prevout.hash : NULL;
+    uint8_t internal_key[32], output_key[32];
+    uint256 hash;
+
+    FUZZ_CHECK(btc_ecc_get_xonly_pubkey(key.privkey, internal_key, NULL));
+    FUZZ_CHECK(btc_taproot_tweak_pubkey(internal_key, merkle_root, output_key, NULL));
+    vector* spent = make_spent_outputs(tx, index, output_key);
+    const int ok = reference_sighash_taproot(tx, spent, index, hashtype, NULL, 0, hash);
+
+    FUZZ_CHECK(btc_tx_sign_taproot_key(tx, spent, NULL, index, &key, merkle_root, hashtype) == (ok ? BTC_SIGN_OK : BTC_SIGN_SIGHASH_FAILED));
+    if (ok) {
+        const cstring* sig = vector_idx(in->witness_stack, 0);
+        FUZZ_CHECK(in->witness_stack->len == 1 && in->script_sig->len == 0);
+        FUZZ_CHECK(sig->len == (hashtype ? 65 : 64) && (!hashtype || (uint8_t)sig->str[64] == hashtype));
+        FUZZ_CHECK(btc_ecc_schnorr_verify(output_key, hash, (const uint8_t*)sig->str));
+    }
+
+    /* the output key is not the internal key */
+    cstring* before = cstr_new_sz(256);
+    cstring* now = cstr_new_sz(256);
+    btc_tx_serialize(before, tx, true);
+    btc_tx_out* spent_out = vector_idx(spent, index);
+    memcpy(spent_out->script_pubkey->str + 2, internal_key, 32);
+    FUZZ_CHECK(btc_tx_sign_taproot_key(tx, spent, NULL, index, &key, merkle_root, SIGHASH_ALL) == BTC_SIGN_NO_KEY_MATCH);
+    btc_tx_serialize(now, tx, true);
+    FUZZ_CHECK(cstr_equal(before, now));
+    cstr_free(before, true);
+    cstr_free(now, true);
+    vector_free(spent, true);
+}
+
 static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
 {
     btc_tx* tx = btc_tx_new();
@@ -377,6 +416,7 @@ static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
         /* an input that doesn't exist */
         FUZZ_CHECK(!btc_tx_sighash(tx, script, tx->vin->len, SIGHASH_ALL, 0, SIGVERSION_BASE, hash));
         check_sign(copy, script, index);
+        check_sign_taproot(copy, index);
     }
 
 out:

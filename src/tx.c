@@ -33,9 +33,11 @@
 #include <btc/ecc.h>
 #include <btc/hash.h>
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/segwit_addr.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
+#include <btc/taproot.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 
@@ -1144,4 +1146,54 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
     }
 
     return res;
+}
+
+/* signs hash with the tweaked key, if this is the key of the output */
+static enum btc_tx_sign_result sign_with_tweaked_key(const btc_key* key, const uint8_t* merkle_root, const uint8_t* output_key, const uint256 hash, uint8_t* sig64)
+{
+    enum btc_tx_sign_result res = BTC_SIGN_FAILED;
+    uint8_t tweaked[32], tweaked_pubkey[32], aux_rand[32];
+
+    if (btc_taproot_tweak_privkey(key->privkey, merkle_root, tweaked) && btc_ecc_get_xonly_pubkey(tweaked, tweaked_pubkey, NULL)) {
+        if (memcmp(tweaked_pubkey, output_key, sizeof(tweaked_pubkey)) != 0)
+            res = BTC_SIGN_NO_KEY_MATCH;
+        else if (btc_random_bytes(aux_rand, sizeof(aux_rand), 0) && btc_ecc_schnorr_sign(tweaked, hash, aux_rand, sig64))
+            res = BTC_SIGN_OK;
+    }
+    btc_mem_zero(tweaked, sizeof(tweaked));
+    btc_mem_zero(aux_rand, sizeof(aux_rand));
+    return res;
+}
+
+enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype)
+{
+    if (!spent_outputs_are_complete(tx, spent_outputs))
+        return BTC_SIGN_INVALID_TX_OR_SCRIPT;
+    if (index >= tx->vin->len)
+        return BTC_SIGN_INPUTINDEX_OUT_OF_RANGE;
+    const uint8_t* output_key = taproot_output_key(vector_idx(spent_outputs, index));
+    if (!output_key)
+        return BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
+    if (!btc_privkey_is_valid(key))
+        return BTC_SIGN_INVALID_KEY;
+
+    uint256 hash;
+    uint8_t sig[65];
+    if (!btc_tx_sighash_taproot(tx, spent_outputs, cache, index, sighashtype, hash))
+        return BTC_SIGN_SIGHASH_FAILED;
+    const enum btc_tx_sign_result res = sign_with_tweaked_key(key, merkle_root, output_key, hash, sig);
+    if (res != BTC_SIGN_OK)
+        return res;
+    sig[64] = (uint8_t)sighashtype;
+
+    /* the signature is the whole witness, and the script sig of a witness program is empty */
+    btc_tx_in* tx_in = vector_idx(tx->vin, index);
+    if (tx_in->script_sig)
+        cstr_resize(tx_in->script_sig, 0);
+    if (tx_in->witness_stack)
+        vector_resize(tx_in->witness_stack, 0);
+    else
+        tx_in->witness_stack = vector_new(1, btc_tx_in_witness_stack_free_cb);
+    vector_add(tx_in->witness_stack, cstr_new_buf(sig, sighashtype == SIGHASH_DEFAULT ? 64 : 65));
+    return BTC_SIGN_OK;
 }

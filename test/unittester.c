@@ -99,6 +99,9 @@ extern void test_taproot_sighash_cache();
 extern void test_taproot_sighash();
 extern void test_taproot_core_signatures();
 extern void test_taproot_tapscript_sighash();
+extern void test_taproot_sign_bip341();
+extern void test_taproot_sign_errors();
+extern void test_taproot_sign_bip86();
 extern void test_core_key_io();
 extern void test_core_addresses();
 extern void test_tool();
@@ -193,6 +196,9 @@ int main()
     u_run_test(test_taproot_sighash);
     u_run_test(test_taproot_core_signatures);
     u_run_test(test_taproot_tapscript_sighash);
+    u_run_test(test_taproot_sign_bip341);
+    u_run_test(test_taproot_sign_errors);
+    u_run_test(test_taproot_sign_bip86);
     u_run_test(test_core_key_io);
     u_run_test(test_core_addresses);
 

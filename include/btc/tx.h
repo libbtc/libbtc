@@ -146,7 +146,7 @@ LIBBTC_API btc_bool btc_tx_has_witness(const btc_tx *tx);
 enum btc_tx_sign_result {
     BTC_SIGN_UNKNOWN = 0,
     BTC_SIGN_INVALID_KEY = -2,
-    BTC_SIGN_NO_KEY_MATCH = -3, //if the key found in the script doesn't match the given key, will sign anyways
+    BTC_SIGN_NO_KEY_MATCH = -3, //the key doesn't match the script. btc_tx_sign_input signs anyways, btc_tx_sign_taproot_key doesn't
     BTC_SIGN_SIGHASH_FAILED = -4,
     BTC_SIGN_UNKNOWN_SCRIPT_TYPE = -5,
     BTC_SIGN_INVALID_TX_OR_SCRIPT = -6,
@@ -158,9 +158,19 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result);
 
 //!sign an input of a transaction and apply the signature (replaces an existing one)
 //!script is the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH (others only result in a signature)
-//!Taproot is refused with BTC_SIGN_UNKNOWN_SCRIPT_TYPE, without a signature
+//!Taproot is refused with BTC_SIGN_UNKNOWN_SCRIPT_TYPE, without a signature, see btc_tx_sign_taproot_key
 //!sigcompact_out (64 bytes), sigder_out (DER signature + hashtype, at least 73 bytes) and sigder_len may be NULL
 enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len);
+
+//!sign an input that spends a Taproot output with its key (BIP341), and set the witness (replaces an existing one)
+//!spent_outputs and cache (may be NULL): see btc_tx_sighash_cache_init
+//!key: the private key of the internal key, it gets tweaked here
+//!merkle_root: 32 bytes, or NULL if the output has no scripts (BIP86). The scripts can't be found out from the output
+//!sighashtype: SIGHASH_DEFAULT for all inputs and outputs (64 bytes), or another type (65 bytes)
+//!needs btc_ecc_start and the system RNG
+//!everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. BTC_SIGN_NO_KEY_MATCH means
+//!that the key and the merkle_root together don't belong to the output
+LIBBTC_API enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype);
 
 LIBBTC_END_DECL
 
