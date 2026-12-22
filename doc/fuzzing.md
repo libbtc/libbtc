@@ -152,6 +152,9 @@ The first version of the seeds missed four of them in a replay, so they got a se
 | The same, only `fuzz_tx`, while the Taproot signature hash and signing were added | 2 million | none |
 | The same, `fuzz_taproot`, after script trees and control blocks were added | 2.9 million | none |
 | The same, `fuzz_tx`, after spending with a script was added | 0.3 million | none |
+| macOS arm64, all six targets with the finished Taproot code, 3 processes per target for 500 seconds | 135 million | none |
+
+In the last run, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because it creates and verifies several signatures for each input.
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
@@ -164,7 +167,7 @@ Lines that are executed by the 333 inputs:
 | `segwit_addr.c` | 97% | `bip32.c` | 86% |
 | `base58.c` | 97% | `protocol.c` | 85% |
 | `script.c` | 89% | `serialize.c` | 79% |
-| `tx.c` | 88% | `ecc_libsecp256k1.c` | 81% |
+| `tx.c` | 87% | `ecc_libsecp256k1.c` | 81% |
 | `block.c` | 85% | `ecc_key.c` | 76% |
 | `taproot.c` | 99% | | |
 
