@@ -30,6 +30,7 @@
 #include "btc.h"
 #include "blockchain.h"
 #include "headersdb.h"
+#include "net.h"
 #include "tx.h"
 
 LIBBTC_BEGIN_DECL

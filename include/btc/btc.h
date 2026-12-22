@@ -56,9 +56,12 @@
 #endif
 #endif
 
+/* ssize_t is part of POSIX and not of C, so <stdlib.h> doesn't always define it */
 #if defined(_MSC_VER)
 #include <BaseTsd.h>
 typedef SSIZE_T ssize_t;
+#else
+#include <sys/types.h>
 #endif
 
 #define BTC_ECKEY_UNCOMPRESSED_LENGTH 65
