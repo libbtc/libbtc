@@ -14,6 +14,7 @@ OPTION(WITH_TOOLS "build the command line tools" ON)
 # experimental, see doc/architecture.md
 OPTION(WITH_NET "build libbtc_net, the P2P and SPV client (experimental, needs libevent)" OFF)
 OPTION(WITH_WALLET "build libbtc_wallet (experimental, not for real funds)" OFF)
+OPTION(WITH_BENCH "build bench_btc, which measures speed and memory" OFF)
 OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
 SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
 
@@ -25,19 +26,61 @@ IF(WITH_NET)
     ENDIF()
 ENDIF()
 
+# A profile selects the defaults of three settings. Each of them can still be set
+# on its own. doc/benchmarks.md has the measurements behind these values.
+SET(LIBBTC_PROFILE fast CACHE STRING "fast: large tables, optimized for speed; small: optimized for size")
+SET_PROPERTY(CACHE LIBBTC_PROFILE PROPERTY STRINGS fast small)
+IF(LIBBTC_PROFILE STREQUAL "fast")
+    SET(PROFILE_BUILD_TYPE RelWithDebInfo)
+    SET(PROFILE_ECMULT_WINDOW_SIZE 15)
+    SET(PROFILE_ECMULT_GEN_KB 86)
+ELSEIF(LIBBTC_PROFILE STREQUAL "small")
+    SET(PROFILE_BUILD_TYPE MinSizeRel)
+    SET(PROFILE_ECMULT_WINDOW_SIZE 4)
+    SET(PROFILE_ECMULT_GEN_KB 2)
+ELSE()
+    MESSAGE(FATAL_ERROR "LIBBTC_PROFILE must be fast or small, not \"${LIBBTC_PROFILE}\"")
+ENDIF()
+
 IF(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    SET(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "build type" FORCE)
+    # not stored in the cache, otherwise it would not follow a change of the profile
+    SET(CMAKE_BUILD_TYPE ${PROFILE_BUILD_TYPE})
+ENDIF()
+
+# The two precomputed tables of libsecp256k1. Empty: use the value of the profile.
+SET(ECMULT_WINDOW_SIZE "" CACHE STRING "table for verification: 2 (128 bytes) to 15 (1 MiB), doubles with each step")
+SET(ECMULT_GEN_KB "" CACHE STRING "table for signing in KiB: 2, 22 or 86")
+FOREACH(TABLE ECMULT_WINDOW_SIZE ECMULT_GEN_KB)
+    IF("${${TABLE}}" STREQUAL "")
+        SET(${TABLE} ${PROFILE_${TABLE}}) # hides the cache entry
+    ENDIF()
+ENDFOREACH()
+IF(NOT ECMULT_WINDOW_SIZE MATCHES "^([2-9]|1[0-5])$")
+    MESSAGE(FATAL_ERROR "ECMULT_WINDOW_SIZE must be between 2 and 15")
+ENDIF()
+IF(ECMULT_GEN_KB EQUAL 86)
+    SET(ECMULT_GEN_DEFINITIONS COMB_BLOCKS=43 COMB_TEETH=6)
+ELSEIF(ECMULT_GEN_KB EQUAL 22)
+    SET(ECMULT_GEN_DEFINITIONS COMB_BLOCKS=11 COMB_TEETH=6)
+ELSEIF(ECMULT_GEN_KB EQUAL 2)
+    SET(ECMULT_GEN_DEFINITIONS COMB_BLOCKS=2 COMB_TEETH=5)
+ELSE()
+    MESSAGE(FATAL_ERROR "ECMULT_GEN_KB must be 2, 22 or 86")
 ENDIF()
 
 MESSAGE(STATUS "")
 MESSAGE(STATUS "Options used to compile and link:")
-MESSAGE(STATUS "  CMAKE_BUILD_TYPE = ${CMAKE_BUILD_TYPE}")
-MESSAGE(STATUS "  BUILD_TESTING    = ${BUILD_TESTING}")
-MESSAGE(STATUS "  WITH_WALLET      = ${WITH_WALLET}")
-MESSAGE(STATUS "  WITH_TOOLS       = ${WITH_TOOLS}")
-MESSAGE(STATUS "  WITH_NET         = ${WITH_NET}")
-MESSAGE(STATUS "  RANDOM_DEVICE    = ${RANDOM_DEVICE}")
-MESSAGE(STATUS "  WITH_SHA256_HW   = ${WITH_SHA256_HW}")
+MESSAGE(STATUS "  LIBBTC_PROFILE     = ${LIBBTC_PROFILE}")
+MESSAGE(STATUS "  CMAKE_BUILD_TYPE   = ${CMAKE_BUILD_TYPE}")
+MESSAGE(STATUS "  ECMULT_WINDOW_SIZE = ${ECMULT_WINDOW_SIZE}")
+MESSAGE(STATUS "  ECMULT_GEN_KB      = ${ECMULT_GEN_KB}")
+MESSAGE(STATUS "  WITH_SHA256_HW     = ${WITH_SHA256_HW}")
+MESSAGE(STATUS "  RANDOM_DEVICE      = ${RANDOM_DEVICE}")
+MESSAGE(STATUS "  WITH_NET           = ${WITH_NET}")
+MESSAGE(STATUS "  WITH_WALLET        = ${WITH_WALLET}")
+MESSAGE(STATUS "  WITH_TOOLS         = ${WITH_TOOLS}")
+MESSAGE(STATUS "  WITH_BENCH         = ${WITH_BENCH}")
+MESSAGE(STATUS "  BUILD_TESTING      = ${BUILD_TESTING}")
 MESSAGE(STATUS "")
 
 INCLUDE(CheckCSourceCompiles)
@@ -67,6 +110,15 @@ ENDIF()
 SET(CMAKE_POSITION_INDEPENDENT_CODE ON)
 IF(UNIX AND NOT APPLE)
     ADD_LINK_OPTIONS(-Wl,-z,relro -Wl,-z,now)
+ENDIF()
+
+# One section for each function and constant, so that the linker can leave out
+# what a program doesn't use (Mach-O does this without a compiler flag)
+IF(APPLE)
+    ADD_LINK_OPTIONS(-Wl,-dead_strip)
+ELSEIF(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    ADD_COMPILE_OPTIONS(-ffunction-sections -fdata-sections)
+    ADD_LINK_OPTIONS(-Wl,--gc-sections)
 ENDIF()
 
 CHECK_C_SOURCE_COMPILES("int main(void) { return __builtin_expect(0, 0); }" HAVE_BUILTIN_EXPECT)
@@ -178,13 +230,11 @@ LIBBTC_ADD_LIBRARY(btc
         ${SECP256K1}
 )
 TARGET_INCLUDE_DIRECTORIES(btc PRIVATE src/secp256k1)
-# The table sizes are the upstream defaults (COMB_*: 86 KiB for signing).
 # SECP256K1_STATIC avoids dllimport on Windows.
 TARGET_COMPILE_DEFINITIONS(btc PRIVATE
     ENABLE_MODULE_RECOVERY=1
-    ECMULT_WINDOW_SIZE=15
-    COMB_BLOCKS=43
-    COMB_TEETH=6
+    ECMULT_WINDOW_SIZE=${ECMULT_WINDOW_SIZE}
+    ${ECMULT_GEN_DEFINITIONS}
     SECP256K1_STATIC
     RANDOM_DEVICE="${RANDOM_DEVICE}")
 
@@ -295,6 +345,23 @@ IF(WITH_TOOLS)
             PACKAGE_VERSION="${PROJECT_VERSION}")
         INSTALL(TARGETS ${TOOL} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     ENDFOREACH()
+ENDIF()
+
+# ---- benchmarks ----
+
+IF(WITH_BENCH)
+    SET(THREADS_PREFER_PTHREAD_FLAG ON)
+    FIND_PACKAGE(Threads REQUIRED) # to measure the used stack
+    ADD_EXECUTABLE(bench_btc bench/bench.c bench/bench_btc.c)
+    TARGET_LINK_LIBRARIES(bench_btc PRIVATE btc Threads::Threads)
+    # only made to be measured by contrib/size_report.py
+    ADD_EXECUTABLE(size_sign bench/size_sign.c)
+    TARGET_LINK_LIBRARIES(size_sign PRIVATE btc)
+    IF(USE_TESTS)
+        # only checks that the benchmarks work
+        ADD_TEST(NAME bench_quick COMMAND bench_btc --quick)
+        ADD_TEST(NAME size_sign COMMAND size_sign)
+    ENDIF()
 ENDIF()
 
 # ---- tests ----

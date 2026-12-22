@@ -28,6 +28,24 @@ jobs:
             cc: gcc
             no_libevent: true
 
+          # The two profiles with limits for the size, see doc/benchmarks.md. Raise
+          # a limit if a change is worth it, but explain it in the commit message.
+          - name: Linux, gcc, profile fast, size
+            os: ubuntu-latest
+            cc: gcc
+            no_libevent: true
+            cmake_args: -DWITH_BENCH=ON -DLIBBTC_PROFILE=fast
+            tests: 4
+            size_limits: --max-library 1400000 --max-ram 5120 --max-program 1360000
+
+          - name: Linux, gcc, profile small, size
+            os: ubuntu-latest
+            cc: gcc
+            no_libevent: true
+            cmake_args: -DWITH_BENCH=ON -DLIBBTC_PROFILE=small
+            tests: 4
+            size_limits: --max-library 150000 --max-ram 5120 --max-program 115000
+
           - name: Linux, gcc
             os: ubuntu-latest
             cc: gcc
@@ -119,7 +137,11 @@ jobs:
 
       # CMake leaves out the CLI tests if it doesn't find Python
       - name: Check that all tests are enabled
-        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 2
+        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w ${{ matrix.tests || 2 }}
+
+      - name: Size
+        if: ${{ matrix.size_limits }}
+        run: python3 contrib/size_report.py build ${{ matrix.size_limits }}
 
       - name: Tests
         if: ${{ !matrix.valgrind }}

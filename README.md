@@ -103,10 +103,22 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
 | `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |
-| `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel`                |
+| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (135 KB), sets the defaults of the next three options |
+| `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` / `MinSizeRel` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel` |
+| `ECMULT_WINDOW_SIZE` | `15` / `4`      | Size of the table for verifying signatures, 2 (128 bytes) to 15 (1 MiB) |
+| `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |
 | `RANDOM_DEVICE`     | `/dev/urandom`   | Device to read random data from                                     |
+| `WITH_BENCH`        | `OFF`            | Build `bench_btc`, which measures speed and memory, see [doc/benchmarks.md](doc/benchmarks.md) |
 | `WITH_SHA256_HW`    | `ON`             | Use the SHA256 instructions of arm64 and x86_64 CPUs, detected at runtime |
 | `WITH_FORTIFY`      | `ON`             | Use `_FORTIFY_SOURCE` in optimized builds (not on Windows)          |
+
+The `small` profile is made for devices with little memory. It gives the same results, but on a desktop CPU it needs about 40% more time to verify and 50% more to sign:
+
+```
+cmake -S . -B build-small -DLIBBTC_PROFILE=small
+```
+
+If the size of your program matters, link it with `-Wl,--gc-sections` (macOS: `-Wl,-dead_strip`), so that it only contains the functions it uses. [doc/benchmarks.md](doc/benchmarks.md) has all measurements, and explains the tables.
 
 ### Run the tests
 

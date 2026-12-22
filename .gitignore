@@ -29,6 +29,9 @@ bitcoin-spv
 bitcoin-txref
 livetest
 livetest-data/
+bench_btc
+bench_wally
+size_sign
 
 # misc
 *.db
