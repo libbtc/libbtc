@@ -157,9 +157,9 @@ void node_periodical_timer(int fd, short event, void* ctx)
 
     if (((node->state & NODE_CONNECTED) == NODE_CONNECTED) && node->lastping + BTC_PING_INTERVAL_S < now) {
         //time for a ping
-        uint64_t nonce;
-        btc_cheap_random_bytes((uint8_t*)&nonce, sizeof(nonce));
-        cstring* pingmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PING, &nonce, sizeof(nonce));
+        uint8_t nonce[8];
+        btc_cheap_random_bytes(nonce, sizeof(nonce));
+        cstring* pingmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PING, nonce, sizeof(nonce));
         btc_node_send(node, pingmsg);
         cstr_free(pingmsg, true);
         node->lastping = now;
@@ -522,12 +522,12 @@ int btc_node_parse_message(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_bu
             if (node->nodegroup->handshake_done_cb)
                 node->nodegroup->handshake_done_cb(node);
         } else if (strcmp(hdr->command, BTC_MSG_PING) == 0) {
-            /* response pings */
-            uint64_t nonce = 0;
-            if (!deser_u64(&nonce, buf)) {
+            /* response pings: send the same bytes back */
+            uint8_t nonce[8];
+            if (!deser_bytes(nonce, buf, sizeof(nonce))) {
                 return btc_node_missbehave(node);
             }
-            cstring* pongmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PONG, &nonce, 8);
+            cstring* pongmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PONG, nonce, sizeof(nonce));
             btc_node_send(node, pongmsg);
             cstr_free(pongmsg, true);
         }

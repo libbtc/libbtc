@@ -104,12 +104,14 @@ void test_net_basics_plus_download_block()
     event_base_loopexit(group->event_base, &timeout);
     btc_node_group_event_loop(group);
 
+    const int pongs = peer->pongs;
     test_peer_free(peer);
     btc_node_group_free(group); //will also free the nodes structures from the heap
 
     u_assert_int_eq(net_test.handshakes, 1);
     u_assert_int_eq(net_test.headers, TEST_PEER_HEADERS);
     u_assert_int_eq(net_test.blocks, 1);
+    u_assert_int_eq(pongs, 1);
 }
 
 #ifndef _WIN32

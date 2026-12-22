@@ -46,6 +46,15 @@ static void peer_send_version(test_peer* peer)
     cstr_free(payload, true);
 }
 
+static const char ping_nonce[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+static void peer_send_ping(test_peer* peer)
+{
+    cstring* payload = cstr_new_buf(ping_nonce, sizeof(ping_nonce));
+    peer_send(peer, BTC_MSG_PING, payload);
+    cstr_free(payload, true);
+}
+
 static void peer_send_headers(test_peer* peer, struct const_buffer* getheaders)
 {
     uint256 stop_hash;
@@ -109,6 +118,10 @@ static void peer_read_cb(struct bufferevent* bev, void* ctx)
         if (strncmp(hdr.command, BTC_MSG_VERSION, sizeof(hdr.command)) == 0) {
             peer_send_version(peer);
             peer_send(peer, BTC_MSG_VERACK, NULL);
+            peer_send_ping(peer);
+        } else if (strncmp(hdr.command, BTC_MSG_PONG, sizeof(hdr.command)) == 0) {
+            if (payload.len == sizeof(ping_nonce) && memcmp(payload.p, ping_nonce, sizeof(ping_nonce)) == 0)
+                peer->pongs++;
         } else if (strncmp(hdr.command, BTC_MSG_GETHEADERS, sizeof(hdr.command)) == 0) {
             peer_send_headers(peer, &payload);
         } else if (strncmp(hdr.command, BTC_MSG_GETBLOCKS, sizeof(hdr.command)) == 0) {

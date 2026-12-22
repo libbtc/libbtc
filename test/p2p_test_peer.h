@@ -20,7 +20,8 @@ struct bufferevent;
    don't depend on the internet. It accepts one connection and shares the event
    loop with the code under test:
 
-     version    -> version, verack
+     version    -> version, verack, ping
+     pong       -> nothing, only counted if it has the right nonce
      getheaders -> headers (connecting to the first block locator, no valid PoW)
      getblocks  -> inv (the genesis block)
      getdata    -> block (the genesis block) */
@@ -30,6 +31,7 @@ typedef struct test_peer_ {
     struct bufferevent* bev;
     char ipport[32]; /* where the peer listens */
     cstring* genesis_block;
+    int pongs; /* correct answers to our ping */
 } test_peer;
 
 /* returns NULL if listening is not possible */
