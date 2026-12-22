@@ -175,7 +175,7 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
                     if (!btc_block_header_deserialize(&chainheader->header, &cbuf_all)) {
                         btc_free(chainheader);
                         fprintf(stderr, "Error: Invalid data found.\n");
-                        return -1;
+                        return false;
                     }
                     btc_block_header_hash(&chainheader->header, (uint8_t *)&chainheader->hash);
                     chainheader->prev = NULL;

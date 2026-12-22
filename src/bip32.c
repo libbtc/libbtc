@@ -370,7 +370,7 @@ btc_bool btc_hd_generate_key(btc_hdnode* node, const char* keypath, const uint8_
         goto out;
 
     memcpy(work.chain_code, chaincode, BTC_BIP32_CHAINCODE_SIZE);
-    if (usepubckd == true) {
+    if (usepubckd) {
         memcpy(work.public_key, keymaster, BTC_ECKEY_COMPRESSED_LENGTH);
         if (!btc_ecc_verify_pubkey(work.public_key, true))
             goto out;
@@ -385,7 +385,7 @@ btc_bool btc_hd_generate_key(btc_hdnode* node, const char* keypath, const uint8_
         uint32_t idx;
         if (!keypath_next_index(&path, &idx))
             goto out;
-        if (!(usepubckd == true ? btc_hdnode_public_ckd(&work, idx) : btc_hdnode_private_ckd(&work, idx)))
+        if (!(usepubckd ? btc_hdnode_public_ckd(&work, idx) : btc_hdnode_private_ckd(&work, idx)))
             goto out;
     }
     ret = true;

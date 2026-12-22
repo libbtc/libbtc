@@ -268,6 +268,11 @@ void test_sec_bip32()
     u_assert_int_eq(btc_hdnode_public_ckd(&node, 0x80000000), false);
     u_assert_mem_eq(&node, &node2, sizeof(node));
 
+    /* every value except 0 means true: this used the public key as a private key */
+    u_assert_int_eq(btc_hd_generate_key(&node2, "m/", master.public_key, master.chain_code, 2), true);
+    u_assert_int_eq(btc_hdnode_has_privkey(&node2), false);
+    u_assert_mem_eq(node2.public_key, master.public_key, sizeof(master.public_key));
+
     /* both derivations must have the same result */
     u_assert_int_eq(btc_hdnode_public_ckd(&node, 7), true);
     node2 = master;
