@@ -25,12 +25,35 @@ Features
 * BIP32 hierarchical deterministic keys
 * Addresses: P2PKH, P2SH-P2WPKH and P2WPKH from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
 * Transactions: create, parse, serialize, and calculate the signature hash (original and SegWit version 0)
-* Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs. For other scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
+* Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs. For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
 * AES-256-CBC in constant time ([ctaes](https://github.com/bitcoin-core/ctaes))
 
-Not supported yet: creating and spending Taproot outputs, Schnorr signatures, PSBT and descriptors. Not planned: a full node, a mempool or a script interpreter.
+### What is missing
+
+A complete library for the same purpose would also have these parts. The list compares libbtc with the building blocks of Bitcoin Core and with what wallet libraries usually offer:
+
+| Area | Missing |
+|---|---|
+| Taproot | Schnorr signatures (BIP340), key tweaking, the Taproot signature hash (BIP341), Tapscript (BIP342), P2TR addresses from a key (BIP86). Only paying to Taproot addresses works |
+| Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
+| ECDSA signing | Verifying each new signature as a protection against hardware faults, smaller signatures (low R), a protocol against leaking keys through the nonce (anti-exfil) |
+| Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
+| Descriptors | Output descriptors (BIP380 to BIP387), Miniscript (BIP379) |
+| Multiple signers | MuSig2 (BIP327) |
+| Keys and backups | Seed words (BIP39), derived entropy (BIP85), encrypted keys (BIP38), WIF of uncompressed keys (refused on purpose) |
+| Signed messages | "Bitcoin Signed Message" |
+| Addresses and scripts | Address from a script, functions for P2WSH addresses, recognizing P2TR, `OP_RETURN` and P2A outputs |
+| Transactions | `wtxid`, weight and virtual size, reuse of the common hashes when a transaction has many inputs |
+| Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
+| Cryptography | Tagged hashes, ECDH, PBKDF2, scrypt, HKDF, ChaCha20-Poly1305, SipHash |
+| Network formats | Encrypted transport (BIP324), `addrv2` (BIP155) |
+| Networks | Signet, testnet4 |
+
+libsecp256k1 in `src/secp256k1` already contains Schnorr signatures, MuSig2, ECDH and the key exchange of BIP324, but libbtc doesn't enable these modules yet.
+
+Not planned: a full node, a mempool or a script interpreter.
 
 Facts
 -----
