@@ -479,6 +479,9 @@ IF(USE_TESTS)
         TARGET_LINK_LIBRARIES(tests PRIVATE btc_wallet)
     ENDIF()
     ADD_TEST(NAME btc_tests COMMAND tests)
+    # for regtest_taproot.py, which needs Bitcoin Core
+    ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)
+    TARGET_LINK_LIBRARIES(regtest_helper PRIVATE btc)
 
     FIND_PACKAGE(Python3 COMPONENTS Interpreter)
     IF(WITH_TOOLS AND Python3_Interpreter_FOUND)

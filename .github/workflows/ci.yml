@@ -166,6 +166,34 @@ jobs:
           VALGRIND_TOOLTESTS: 1
         run: python3 ../tooltests.py
 
+  # Bitcoin Core has to accept and mine the Taproot transactions that libbtc creates
+  regtest:
+    name: Taproot with Bitcoin Core
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      CORE: bitcoin-32.1
+      # from SHA256SUMS of the release, the same as in github.com/bitcoin-core/guix.sigs
+      CORE_SHA256: 61545c17c3120fb7412f896d248b11993af04ec8817aad3649c55b2afb044963
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Get Bitcoin Core
+        run: |
+          curl -fsSL --retry 3 -o core.tar.gz "https://bitcoincore.org/bin/bitcoin-core-${CORE#bitcoin-}/$CORE-x86_64-linux-gnu.tar.gz"
+          echo "$CORE_SHA256  core.tar.gz" | sha256sum --check
+          tar -xzf core.tar.gz
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DWITH_TOOLS=OFF
+          cmake --build build -j 4 --target regtest_helper
+
+      - name: Spend Taproot outputs
+        run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_taproot.py build
+
   # A short run to find new mistakes early. It starts with the inputs in
   # fuzz/corpus, see doc/fuzzing.md for how to run it longer.
   fuzz:

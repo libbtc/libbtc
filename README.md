@@ -203,10 +203,20 @@ cmake -S . -B build -DTAPROOT_VECTORS=all_vectors.h
 
 What these tests can't check:
 
-* **The result of a script.** libbtc has no script interpreter. The tests check that a script belongs to the output, and each signature in it. If a spend is only invalid because of another rule of the script, they don't notice it.
+* **The result of a script.** libbtc has no script interpreter, [Bitcoin Core](#taproot-with-bitcoin-core) has to help there. The tests check that a script belongs to the output, and each signature in it. If a spend is only invalid because of another rule of the script, they don't notice it.
 * **Signatures with an annex**, which libbtc doesn't support. The tests only check that the script belongs to the output.
 * **Spends with the rules of Taproot switched off.** `make_taproot_vectors.py` leaves them out, because they are always valid.
 * **MuSig2 and Miniscript**, which libbtc doesn't have.
+
+#### Taproot with Bitcoin Core
+
+libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with all types of inputs together. It has to refuse 10 wrong ones.
+
+```
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
+```
+
+This takes a few seconds and isn't part of `ctest`, CI has a job for it. The node uses a temporary directory and has no connection to other nodes. If you run a node on the same computer, it isn't touched.
 
 #### Live network test
 

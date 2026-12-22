@@ -32,6 +32,7 @@ livetest-data/
 bench_btc
 bench_wally
 size_sign
+regtest_helper
 /fuzz_*
 /crash-*
 /leak-*
