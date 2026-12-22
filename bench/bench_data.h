@@ -26,6 +26,7 @@ static const uint8_t bench_pubkey[33] = {
 static const uint8_t bench_msghash[32] = {
     0xde, 0xad, 0xbe, 0xef, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
     17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+static const uint8_t bench_aux_rand[32] = {0x42}; /* for Schnorr signatures, blinding doesn't change the speed */
 static const uint8_t bench_seed[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
 static const char* const bench_xpub =
     "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8";
@@ -35,6 +36,8 @@ static const uint8_t bench_hash160[20] = {
     0x75, 0x1e, 0x76, 0xe8, 0x19, 0x91, 0x96, 0xd4, 0x54, 0x94, 0x1c, 0x45, 0xd1, 0xb3, 0xa3, 0x23, 0xf1, 0x43, 0x3b, 0xd6};
 static const char* const bench_p2pkh = "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH";
 static const char* const bench_p2wpkh = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+/* the Taproot address of bench_pubkey (BIP86) */
+static const char* const bench_p2tr = "bc1p33wm0auhr9kkahzd6l0kqj85af4cswn276hsxg6zpz85xe2r0y8syx4e5t";
 static const char* const bench_wif = "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn";
 
 static uint8_t* bench_put(uint8_t* p, const void* data, size_t len)

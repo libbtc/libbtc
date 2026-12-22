@@ -14,12 +14,17 @@
    - bip32_*_child: libwally calculates the hash160 of the child, libbtc the
      one of the parent. That is one hash160 for each level in both cases.
    - sign_tx: btc_tx_sign_input only gets the private key, so the calculation
-     of the public key is included here as well. */
+     of the public key is included here as well.
+
+   One difference stays in sign_tx_taproot: libbtc compares the key with the
+   spent output and gets new random numbers from the system for each signature.
+   With libwally both are up to the application, and not included here. */
 
 #include <wally_address.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_crypto.h>
+#include <wally_map.h>
 #include <wally_script.h>
 #include <wally_transaction.h>
 
@@ -151,6 +156,28 @@ static void bench_ecdsa(void)
     bench_run("ecdsa_recover", do_recover, &d, 0);
 }
 
+/* ---- Schnorr signatures ---- */
+
+/* like in libbtc, this includes verifying the new signature */
+static int do_schnorr_sign(void* p)
+{
+    return wally_ec_sig_from_bytes_aux(bench_privkey, 32, bench_msghash, 32, bench_aux_rand, 32, EC_FLAG_SCHNORR,
+                                       p, EC_SIGNATURE_LEN) == WALLY_OK;
+}
+
+static int do_schnorr_verify(void* p)
+{
+    return wally_ec_sig_verify(bench_pubkey + 1, 32, bench_msghash, 32, EC_FLAG_SCHNORR, p, EC_SIGNATURE_LEN) == WALLY_OK;
+}
+
+static void bench_schnorr(void)
+{
+    uint8_t sig[EC_SIGNATURE_LEN];
+    bench_check(do_schnorr_sign(sig), "signing failed");
+    bench_run("schnorr_sign", do_schnorr_sign, sig, 0);
+    bench_run("schnorr_verify", do_schnorr_verify, sig, 0);
+}
+
 /* ---- BIP32 ---- */
 
 static int do_bip32_seed(void* p)
@@ -250,6 +277,19 @@ static int do_p2wpkh_decode(void* p)
            len == 22 && !memcmp(script + 2, bench_hash160, 20);
 }
 
+/* from the public key, so it includes the tweak */
+static int do_p2tr_address(void* p)
+{
+    uint8_t script[WALLY_SCRIPTPUBKEY_P2TR_LEN];
+    size_t len = 0;
+    char* addr = NULL;
+    (void)p;
+    int ret = wally_scriptpubkey_p2tr_from_bytes(bench_pubkey, sizeof(bench_pubkey), 0, script, sizeof(script), &len) == WALLY_OK &&
+              wally_addr_segwit_from_bytes(script, len, "bc", 0, &addr) == WALLY_OK && !strcmp(addr, bench_p2tr);
+    wally_free_string(addr);
+    return ret;
+}
+
 static int do_wif_decode(void* p)
 {
     uint8_t key[32];
@@ -264,6 +304,7 @@ static void bench_addresses(void)
     bench_run("p2pkh_decode", do_p2pkh_decode, NULL, 0);
     bench_run("p2wpkh_encode", do_p2wpkh_encode, NULL, 0);
     bench_run("p2wpkh_decode", do_p2wpkh_decode, NULL, 0);
+    bench_run("p2tr_address", do_p2tr_address, NULL, 0);
     bench_run("wif_decode", do_wif_decode, NULL, 0);
 }
 
@@ -332,6 +373,11 @@ typedef struct {
     unsigned int inputs;
     script_data* script; /* P2PKH script, also the script code of P2WPKH */
     int segwit;
+    int taproot;
+    /* for the functions with a cache */
+    struct wally_map* spent_scripts;
+    struct wally_map* spent_values;
+    struct wally_map* cache;
 } tx_data;
 
 static int do_tx_parse(void* p)
@@ -404,6 +450,90 @@ static int do_sign_tx(void* p)
     return ret;
 }
 
+static int sighash_cached(const struct wally_tx* tx, const tx_data* d, size_t input, struct wally_map* cache, uint8_t* hash)
+{
+    return wally_tx_get_input_signature_hash(tx, input, d->spent_scripts, NULL, d->spent_values,
+                                             d->taproot ? NULL : d->script->script, d->taproot ? 0 : d->script->len,
+                                             0, WALLY_NO_CODESEPARATOR, NULL, 0, NULL, 0,
+                                             d->taproot ? WALLY_SIGHASH_DEFAULT : WALLY_SIGHASH_ALL,
+                                             d->taproot ? WALLY_SIGTYPE_SW_V1 : WALLY_SIGTYPE_SW_V0, cache, hash, 32) == WALLY_OK;
+}
+
+/* the hash for one more input, after the cache was filled */
+static int do_sighash_taproot(void* p)
+{
+    tx_data* d = p;
+    uint8_t hash[32];
+    return sighash_cached(d->tx, d, d->inputs - 1, d->cache, hash);
+}
+
+/* the same as do_sign_tx, but with the spent outputs and one cache for all inputs */
+static int do_sign_tx_cached(void* p)
+{
+    tx_data* d = p;
+    struct wally_tx* tx = NULL;
+    struct wally_map* cache = NULL;
+    int ret = wally_tx_from_bytes(d->raw, d->rawlen, 0, &tx) == WALLY_OK && wally_map_init_alloc(16, NULL, &cache) == WALLY_OK;
+    for (unsigned int i = 0; ret && i < d->inputs; i++) {
+        uint8_t hash[32], sig[EC_SIGNATURE_LEN], pubkey[33], tweaked[32];
+        struct wally_tx_witness_stack* witness = NULL;
+        ret = sighash_cached(tx, d, i, cache, hash);
+        if (ret && d->taproot) {
+            ret = wally_ec_private_key_bip341_tweak(bench_privkey, 32, NULL, 0, 0, tweaked, sizeof(tweaked)) == WALLY_OK &&
+                  wally_ec_sig_from_bytes_aux(tweaked, 32, hash, 32, bench_aux_rand, 32, EC_FLAG_SCHNORR, sig, sizeof(sig)) == WALLY_OK &&
+                  wally_witness_p2tr_from_sig(sig, sizeof(sig), &witness) == WALLY_OK;
+        } else if (ret) {
+            ret = wally_ec_public_key_from_private_key(bench_privkey, 32, pubkey, sizeof(pubkey)) == WALLY_OK &&
+                  wally_ec_sig_from_bytes(bench_privkey, 32, hash, 32, EC_FLAG_ECDSA, sig, sizeof(sig)) == WALLY_OK &&
+                  wally_witness_p2wpkh_from_sig(pubkey, sizeof(pubkey), sig, sizeof(sig), WALLY_SIGHASH_ALL, &witness) == WALLY_OK;
+        }
+        ret = ret && wally_tx_set_input_witness(tx, i, witness) == WALLY_OK;
+        wally_tx_witness_stack_free(witness);
+    }
+    wally_map_free(cache);
+    wally_tx_free(tx);
+    return ret;
+}
+
+static void bench_transactions_cached(tx_data* d, const script_data* p2wpkh)
+{
+    static const unsigned int sizes[] = {1, 10, 100, 1000};
+    static const uint64_t value = 1000000;
+    char name[64];
+    uint8_t p2tr[WALLY_SCRIPTPUBKEY_P2TR_LEN];
+    uint8_t hash[32];
+    size_t len = 0;
+    bench_check(wally_scriptpubkey_p2tr_from_bytes(bench_pubkey, sizeof(bench_pubkey), 0, p2tr, sizeof(p2tr), &len) == WALLY_OK, "P2TR script failed");
+
+    for (d->taproot = 0; d->taproot <= 1; d->taproot++) {
+        for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+            d->inputs = sizes[i];
+            d->rawlen = bench_make_tx(d->raw, d->inputs, 2, 0);
+            int ok = wally_tx_from_bytes(d->raw, d->rawlen, 0, &d->tx) == WALLY_OK &&
+                     wally_map_init_alloc(d->inputs, NULL, &d->spent_scripts) == WALLY_OK &&
+                     wally_map_init_alloc(d->inputs, NULL, &d->spent_values) == WALLY_OK &&
+                     wally_map_init_alloc(16, NULL, &d->cache) == WALLY_OK;
+            for (unsigned int j = 0; ok && j < d->inputs; j++) {
+                ok = wally_map_add_integer(d->spent_scripts, j, d->taproot ? p2tr : p2wpkh->script, d->taproot ? len : p2wpkh->len) == WALLY_OK &&
+                     wally_map_add_integer(d->spent_values, j, (const uint8_t*)&value, sizeof(value)) == WALLY_OK;
+            }
+            bench_check(ok && sighash_cached(d->tx, d, 0, d->cache, hash), "preparing the transaction failed");
+            if (d->taproot) {
+                snprintf(name, sizeof(name), "sighash_taproot_%uin", d->inputs);
+                bench_run(name, do_sighash_taproot, d, 0);
+            }
+            if (d->inputs <= 100) {
+                snprintf(name, sizeof(name), "sign_tx_%s_%uin", d->taproot ? "taproot" : "segwit_cached", d->inputs);
+                bench_run(name, do_sign_tx_cached, d, 0);
+            }
+            wally_map_free(d->cache);
+            wally_map_free(d->spent_values);
+            wally_map_free(d->spent_scripts);
+            wally_tx_free(d->tx);
+        }
+    }
+}
+
 static void bench_transactions(void)
 {
     static const unsigned int sizes[] = {1, 10, 100, 1000};
@@ -440,6 +570,7 @@ static void bench_transactions(void)
             wally_tx_free(d.tx);
         }
     }
+    bench_transactions_cached(&d, &p2wpkh);
     bench_free(d.raw);
 }
 
@@ -460,6 +591,7 @@ int main(int argc, char* argv[])
 
     bench_hashes();
     bench_ecdsa();
+    bench_schnorr();
     bench_bip32();
     bench_addresses();
     bench_scripts();

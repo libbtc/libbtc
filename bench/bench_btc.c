@@ -20,6 +20,7 @@
 #include <btc/script.h>
 #include <btc/segwit_addr.h>
 #include <btc/sha2.h>
+#include <btc/taproot.h>
 #include <btc/tx.h>
 
 #include <stdio.h>
@@ -167,6 +168,27 @@ static void bench_ecdsa(void)
     bench_run("ecdsa_recover", do_recover, &d, 0);
 }
 
+/* ---- Schnorr signatures ---- */
+
+/* this includes verifying the new signature */
+static int do_schnorr_sign(void* p)
+{
+    return btc_ecc_schnorr_sign(bench_privkey, bench_msghash, bench_aux_rand, p);
+}
+
+static int do_schnorr_verify(void* p)
+{
+    return btc_ecc_schnorr_verify(bench_pubkey + 1, bench_msghash, p);
+}
+
+static void bench_schnorr(void)
+{
+    uint8_t sig[64];
+    bench_check(do_schnorr_sign(sig), "signing failed");
+    bench_run("schnorr_sign", do_schnorr_sign, sig, 0);
+    bench_run("schnorr_verify", do_schnorr_verify, sig, 0);
+}
+
 /* ---- BIP32 ---- */
 
 static int do_bip32_seed(void* p)
@@ -253,6 +275,13 @@ static int do_p2wpkh_decode(void* p)
            version == 0 && len == 20 && !memcmp(program, bench_hash160, 20);
 }
 
+/* from the public key, so it includes the tweak */
+static int do_p2tr_address(void* p)
+{
+    char addr[BTC_ADDRESS_MAX_SIZE];
+    return btc_pubkey_getaddr_p2tr(p, chain, addr) && !strcmp(addr, bench_p2tr);
+}
+
 static int do_wif_decode(void* p)
 {
     btc_key key;
@@ -260,12 +289,23 @@ static int do_wif_decode(void* p)
     return btc_privkey_decode_wif(bench_wif, chain, &key) && key.privkey[31] == 1;
 }
 
+static btc_pubkey make_pubkey(void)
+{
+    btc_pubkey pubkey;
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    memcpy(pubkey.pubkey, bench_pubkey, sizeof(bench_pubkey));
+    return pubkey;
+}
+
 static void bench_addresses(void)
 {
+    btc_pubkey pubkey = make_pubkey();
     bench_run("p2pkh_encode", do_p2pkh_encode, NULL, 0);
     bench_run("p2pkh_decode", do_p2pkh_decode, NULL, 0);
     bench_run("p2wpkh_encode", do_p2wpkh_encode, NULL, 0);
     bench_run("p2wpkh_decode", do_p2wpkh_decode, NULL, 0);
+    bench_run("p2tr_address", do_p2tr_address, &pubkey, 0);
     bench_run("wif_decode", do_wif_decode, NULL, 0);
 }
 
@@ -312,6 +352,8 @@ typedef struct {
     unsigned int inputs;
     cstring* script; /* scriptPubKey (legacy) or script code (SegWit) */
     enum btc_sig_version sigversion;
+    vector* spent_outputs;
+    btc_tx_sighash_cache cache;
     btc_key key;
 } tx_data;
 
@@ -364,20 +406,60 @@ static int do_sign_tx(void* p)
     return ret;
 }
 
+/* the hash for one more input, after the cache was filled */
+static int do_sighash_taproot(void* p)
+{
+    tx_data* d = p;
+    uint256 hash;
+    return btc_tx_sighash_taproot(d->tx, d->spent_outputs, &d->cache, d->inputs - 1, SIGHASH_DEFAULT, hash);
+}
+
+/* the same as do_sign_tx, but with the spent outputs and one cache for all inputs */
+static int do_sign_tx_cached(void* p)
+{
+    tx_data* d = p;
+    btc_tx_sighash_cache cache;
+    btc_tx* tx = btc_tx_new();
+    int ret = btc_tx_deserialize(d->raw, d->rawlen, tx, NULL, true) &&
+              btc_tx_sighash_cache_init(&cache, tx, d->spent_outputs);
+    for (unsigned int i = 0; ret && i < d->inputs; i++)
+        ret = btc_tx_sign_input_prevouts(tx, d->spent_outputs, &cache, i, &d->key, SIGHASH_DEFAULT) == BTC_SIGN_OK;
+    btc_tx_free(tx);
+    return ret;
+}
+
+static void free_output(void* output)
+{
+    btc_tx_out_free(output);
+}
+
+static vector* make_spent_outputs(const cstring* script, unsigned int count)
+{
+    vector* outputs = vector_new(count, free_output);
+    for (unsigned int i = 0; i < count; i++) {
+        btc_tx_out* out = btc_tx_out_new();
+        out->value = 1000000;
+        out->script_pubkey = cstr_new_cstr(script);
+        vector_add(outputs, out);
+    }
+    return outputs;
+}
+
 static void bench_transactions(void)
 {
     static const unsigned int sizes[] = {1, 10, 100, 1000};
     char name[64];
     uint160 hash160;
-    btc_pubkey pubkey;
-    btc_pubkey_init(&pubkey);
-    pubkey.compressed = true;
-    memcpy(pubkey.pubkey, bench_pubkey, sizeof(bench_pubkey));
+    uint8_t output_key[32];
+    btc_pubkey pubkey = make_pubkey();
     btc_pubkey_get_hash160(&pubkey, hash160);
+    bench_check(btc_taproot_tweak_pubkey(bench_pubkey + 1, NULL, output_key, NULL), "tweaking the key failed");
     cstring* p2pkh = cstr_new_sz(25);
     cstring* p2wpkh = cstr_new_sz(22);
     btc_script_build_p2pkh(p2pkh, hash160);
     btc_script_build_p2wpkh(p2wpkh, hash160);
+    cstring* p2tr = cstr_new_sz(34);
+    btc_script_build_witnessprogram(p2tr, 1, output_key, sizeof(output_key));
 
     tx_data d;
     memset(&d, 0, sizeof(d));
@@ -413,9 +495,32 @@ static void bench_transactions(void)
             btc_tx_free(d.tx);
         }
     }
+
+    /* the same with one cache for all inputs: here, the cost shouldn't grow */
+    for (int taproot = 0; taproot <= 1; taproot++) {
+        for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+            d.inputs = sizes[i];
+            d.rawlen = bench_make_tx(d.raw, d.inputs, 2, 0);
+            d.tx = btc_tx_new();
+            d.spent_outputs = make_spent_outputs(taproot ? p2tr : p2wpkh, d.inputs);
+            bench_check(btc_tx_deserialize(d.raw, d.rawlen, d.tx, NULL, true) &&
+                        btc_tx_sighash_cache_init(&d.cache, d.tx, d.spent_outputs), "preparing the transaction failed");
+            if (taproot) {
+                snprintf(name, sizeof(name), "sighash_taproot_%uin", d.inputs);
+                bench_run(name, do_sighash_taproot, &d, 0);
+            }
+            if (d.inputs <= 100) {
+                snprintf(name, sizeof(name), "sign_tx_%s_%uin", taproot ? "taproot" : "segwit_cached", d.inputs);
+                bench_run(name, do_sign_tx_cached, &d, 0);
+            }
+            vector_free(d.spent_outputs, true);
+            btc_tx_free(d.tx);
+        }
+    }
     btc_free(d.raw);
     cstr_free(p2pkh, true);
     cstr_free(p2wpkh, true);
+    cstr_free(p2tr, true);
 }
 
 int main(int argc, char* argv[])
@@ -426,6 +531,7 @@ int main(int argc, char* argv[])
 
     bench_hashes();
     bench_ecdsa();
+    bench_schnorr();
     bench_bip32();
     bench_addresses();
     bench_scripts();

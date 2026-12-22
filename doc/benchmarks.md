@@ -195,13 +195,17 @@ What the names mean:
 | `ecc_start` | `btc_ecc_stop` and `btc_ecc_start`, including the randomization of the context |
 | `pubkey_create` | Public key of a private key |
 | `ecdsa_sign`, `ecdsa_verify` | With a DER signature and a serialized public key, including the conversion |
+| `schnorr_sign`, `schnorr_verify` | BIP340. Signing includes verifying the new signature |
 | `bip32_*_child` | One derivation step |
 | `bip32_path_5_levels` | From the master key to `m/84'/0'/0'/0/0`, including parsing the path |
 | `p2pkh_encode`, ... | Address from a hash, and back |
+| `p2tr_address` | Taproot address from a public key, including the tweak |
 | `classify_*` | Find out the type of a script |
 | `tx_*`, `txid_*` | A transaction with 2 inputs, 2 outputs and witness data |
 | `sighash_*_Nin` | The hash that gets signed, for **one** input of a transaction with N inputs |
+| `sighash_taproot_Nin` | The same with a `btc_tx_sighash_cache` that is already filled |
 | `sign_tx_*_Nin` | Parse a transaction with N inputs and sign **all** of them |
+| `sign_tx_segwit_cached_Nin`, `sign_tx_taproot_Nin` | The same with one `btc_tx_sighash_cache` and `btc_tx_sign_input_prevouts` |
 
 Half the distance between the fastest and the slowest sample is typically 0.2% (at most 3.5%) on Ryzen and 2% (at most 10%) on M4. Don't read anything into smaller differences.
 
