@@ -454,6 +454,8 @@ IF(USE_TESTS)
     # the tests check results with assert(), so never let NDEBUG compile them out
     TARGET_COMPILE_OPTIONS(tests PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
     TARGET_LINK_LIBRARIES(tests PRIVATE btc)
+    # taproot_tests.c calls libsecp256k1 directly, see the comment at the library
+    TARGET_COMPILE_DEFINITIONS(tests PRIVATE SECP256K1_STATIC)
     # written by "test/make_taproot_vectors.py --all", has more cases than test/taproot_vectors.h
     SET(TAPROOT_VECTORS "" CACHE FILEPATH "Use another file instead of test/taproot_vectors.h for the unit tests")
     IF(TAPROOT_VECTORS)

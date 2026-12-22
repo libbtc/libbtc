@@ -123,7 +123,7 @@ LIBBTC_API btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent
 #define BTC_TAPSCRIPT_NO_CODESEPARATOR 0xffffffff
 
 //!the hash that is signed to spend a Taproot output with a script (BIP342), fails like btc_tx_sighash_taproot
-//!leaf_hash: the hash of the script, see btc_tapleaf_hash
+//!leaf_hash: the hash of the script, see btc_tapleaf_hash. hash can be the same buffer
 //!codesep_pos: position of the last OP_CODESEPARATOR that is executed before the signature is checked.
 //!Every opcode counts as one, also a push with its data, and the first one has the position 0
 LIBBTC_API btc_bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint256 leaf_hash, uint32_t codesep_pos, uint256 hash);

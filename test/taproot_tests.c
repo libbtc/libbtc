@@ -1884,6 +1884,10 @@ void test_taproot_tapscript_sighash()
         cstr_free(msg, true);
         u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 4, SIGHASH_DEFAULT, leaf_hash, positions[i], hash), true);
         u_assert_mem_eq(hash, other, 32);
+        /* the same buffer for both hashes */
+        memcpy(other, leaf_hash, sizeof(other));
+        u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 4, SIGHASH_DEFAULT, other, positions[i], other), true);
+        u_assert_mem_eq(other, hash, 32);
     }
 
     /* no leaf hash, and the same errors as for the key path */
@@ -2191,6 +2195,16 @@ void test_sign_input_prevouts()
         u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash_single, (unsigned char*)sig_der->str, (int)sig_der->len - 1), true);
     }
     uint256 hash;
+    /* one more P2PKH input, also without an output at its index */
+    vector_add(tx->vin, btc_tx_in_new());
+    u_assert_int_eq(btc_tx_add_p2pkh_out(funding, 1000, &pubkey), true);
+    u_assert_int_eq(prevouts_error(tx, spent, 5, &key, SIGHASH_SINGLE), BTC_SIGN_SIGHASH_FAILED);
+    /* a push without its data */
+    cstring* malformed = cstr_new_buf("\x4c", 1);
+    u_assert_int_eq(btc_tx_sighash(tx, malformed, 0, SIGHASH_ALL, 0, SIGVERSION_BASE, hash), false);
+    cstr_free(malformed, true);
+    vector_resize(tx->vin, 5);
+    vector_resize(spent, 5);
     u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, NULL, 3, &key, SIGHASH_DEFAULT), BTC_SIGN_OK);
     const cstring* sig = vector_idx(((btc_tx_in*)vector_idx(tx->vin, 3))->witness_stack, 0);
     u_assert_int_eq(sig->len, 64);

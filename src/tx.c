@@ -796,12 +796,15 @@ btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, c
 
 btc_bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint256 leaf_hash, uint32_t codesep_pos, uint256 hash)
 {
+    uint256 leaf;
     if (!leaf_hash) {
         /* not a key path hash by accident */
         btc_hash_clear(hash);
         return false;
     }
-    return sighash_taproot(tx, spent_outputs, cache, index, hashtype, leaf_hash, codesep_pos, hash);
+    /* hash can be the same buffer */
+    memcpy(leaf, leaf_hash, sizeof(leaf));
+    return sighash_taproot(tx, spent_outputs, cache, index, hashtype, leaf, codesep_pos, hash);
 }
 
 btc_bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen)

@@ -109,7 +109,8 @@ def test_sign_segwit():
     check_error("bitcointool", script + "001", "Invalid script hex")
     check_error("bitcointool", script + "4c", "Creating the signature hash failed") # malformed
     check_error("bitcointool", script + "51 -h 4" + key, "No signature created") # undefined hash type
-    check_error("bitcointool", "-c sign -s 51 -x " + "00" * (50 * 1024 + 1), "tx too large")
+    if sys.platform != "win32": # there, a command line can only have 32,767 characters
+        check_error("bitcointool", "-c sign -s 51 -x " + "00" * (50 * 1024 + 1), "tx too large")
 
 # the transaction of BIP341, with Taproot and other inputs
 def test_sign_taproot():
