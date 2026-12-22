@@ -47,7 +47,7 @@ What is the right result for an input nobody has seen before? There are three wa
 |---|---|
 | **Round trip:** convert there and back | A parsed transaction has to be serialized to exactly the same bytes. A decoded address has to be encoded to the same text |
 | **Two ways to the same result** | A child key derived from the private key and one derived from the public key have to fit together. A public key recovered from a signature has to verify it |
-| **A second implementation** | `fuzz_tx` contains the signature hash again, written directly from BIP143 and the original rules. `fuzz_script` contains the classification of scripts again, as a comparison of bytes |
+| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_script` contains the classification of scripts again, as a comparison of bytes |
 
 The second implementations are slower or simpler than the ones in the library, and share no code with them where it matters. They will be most useful when the library gets faster versions of these functions: the fuzzers compare the new code with them for millions of transactions.
 
@@ -148,6 +148,7 @@ The first version of the seeds missed four of them in a replay, so they got a se
 | macOS arm64, libFuzzer with ASan and UBSan, 3 processes per target for 500 seconds | 57 million | none |
 | Linux x86_64, GCC 12 with ASan and UBSan, standalone driver | 5 million | none |
 | macOS arm64, libFuzzer with ASan and UBSan, after Taproot addresses were added (without `fuzz_p2p`) | 5 million | none |
+| The same, only `fuzz_tx`, while the Taproot signature hash and signing were added | 2 million | none |
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
@@ -159,10 +160,10 @@ Lines that are executed by the 305 inputs:
 |---|---|---|---|
 | `segwit_addr.c` | 97% | `bip32.c` | 86% |
 | `base58.c` | 97% | `protocol.c` | 85% |
-| `script.c` | 89% | `serialize.c` | 77% |
+| `script.c` | 89% | `serialize.c` | 79% |
 | `tx.c` | 87% | `ecc_libsecp256k1.c` | 81% |
 | `block.c` | 85% | `ecc_key.c` | 76% |
-| `taproot.c` | 100% | | |
+| `taproot.c` | 91% | | |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 

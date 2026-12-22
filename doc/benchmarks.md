@@ -6,7 +6,7 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.38 MB** of code and constants, or **144 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **104 KB**.
+* The core library has **1.38 MB** of code and constants, or **147 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **104 KB**.
 * 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
 * The `small` profile is almost 10 times smaller. On a desktop CPU, verifying takes 42% and signing 53% longer.
 * Signing needs about 2.6 KB of stack, verifying about 5.2 KB. Signing a transaction with one input needs 2.2 KB of heap.
@@ -88,11 +88,11 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | libsecp256k1, code | 149,309 | 55,287 |
 | Hashes (SHA256, SHA512, RIPEMD160, HMAC) | 39,164 | 37,362 |
 | Keys and addresses | 24,651 | 21,989 |
-| Transactions, scripts, blocks | 17,532 | 15,014 |
+| Transactions, scripts, blocks | 21,142 | 17,786 |
 | Containers, memory, random numbers, utilities | 6,781 | 5,752 |
 | AES | 6,325 | 5,372 |
-| Taproot | 554 | 574 |
-| **`libbtc.a`, constant** | **1,380,956** | **143,910** |
+| Taproot | 792 | 801 |
+| **`libbtc.a`, constant** | **1,384,804** | **146,909** |
 | `libbtc.a`, static RAM | 4,912 | 4,944 |
 | **Program that signs, constant** | **1,327,807** | **103,795** |
 | Program that signs, static RAM | 1,056 | 1,088 |
@@ -107,18 +107,18 @@ A linker takes whole object files from a static library. One used function in `u
 
 | `bitcointool`, Linux | without | with |
 |---|---|---|
-| `fast` | 1,396,436 | 1,357,011 |
-| `small` | 156,598 | 129,786 |
+| `fast` | 1,400,428 | 1,357,011 |
+| `small` | 159,674 | 129,786 |
 
 ### Other influences
 
 | Variant | `libbtc.a`, constant |
 |---|---|
-| `small` | 143,910 |
-| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 141,466 |
-| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default | 145,990 |
-| `small` with clang 14 instead of GCC 12 | 245,439 |
-| tables of `small`, but `-O3` (`Release`) | 297,148 |
+| `small` | 146,909 |
+| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 144,465 |
+| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default | 149,017 |
+| `small` with clang 14 instead of GCC 12 | 249,865 |
+| tables of `small`, but `-O3` (`Release`) | 301,033 |
 
 The compiler matters as much as the options. In particular, `-Os` of clang still inlines a lot of the field arithmetic of libsecp256k1. Try more than one compiler if you need the smallest result.
 

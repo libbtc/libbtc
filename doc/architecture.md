@@ -91,7 +91,7 @@ The order matters for static libraries without these tools: `-lbtc_net -lbtc_wal
 
 ## Taproot
 
-libbtc can create Taproot addresses and Schnorr signatures, but it **can't spend from a Taproot address yet**: the signature hash of BIP341 and script trees are missing.
+libbtc can create Taproot addresses and spend from them with the key. For scripts, it has the signature hash, but **no script trees and control blocks yet**. The application has to provide them.
 
 | Header | Functions |
 |---|---|
@@ -99,7 +99,11 @@ libbtc can create Taproot addresses and Schnorr signatures, but it **can't spend
 | `taproot.h` | `btc_taproot_tweak_pubkey` and `btc_taproot_tweak_privkey`: from the internal key to the output key, with or without a Merkle root |
 | `base58.h` | `btc_p2tr_addr_from_output_key`: the address of an output key |
 | `ecc.h` | X-only public keys, Schnorr signatures (BIP340) and the tweaking of keys |
-| `hash.h` | `btc_tagged_hash`, for example for the hash of a script (`TapLeaf`) |
+| `tx.h` | `btc_tx_sign_taproot_key`: sign an input with the key |
+| `tx.h` | `btc_tx_sighash_taproot` and `btc_tx_sighash_tapscript`: the hash to sign, for the key (BIP341) and for a script (BIP342) |
+| `tx.h` | `btc_tx_sighash_cache_init`: the part of these hashes that all inputs share |
+| `taproot.h` | `btc_tapleaf_hash`: the hash of a script, which is part of the signature hash. If there is only one script, it is also the Merkle root |
+| `hash.h` | `btc_tagged_hash`, for example for the hash of two branches (`TapBranch`) |
 
 The first address of a wallet:
 
@@ -115,7 +119,29 @@ if (btc_hdnode_deserialize(xprv, &btc_chainparams_main, &root) &&
 btc_ecc_stop();
 ```
 
-There are two different keys, and they are easy to mix up. The *internal key* belongs to the owner. The *output key* is in the address, and is the internal key after tweaking. `btc_pubkey_getaddr_p2tr` takes the internal key and tweaks it, `btc_p2tr_addr_from_output_key` takes the output key and doesn't change it.
+There are two different keys, and they are easy to mix up. The *internal key* belongs to the owner. The *output key* is in the address, and is the internal key after tweaking. `btc_pubkey_getaddr_p2tr` takes the internal key and tweaks it, `btc_p2tr_addr_from_output_key` takes the output key and doesn't change it. `btc_tx_sign_taproot_key` takes the private key of the internal key.
+
+### Signing
+
+A Taproot signature commits to the amounts and scripts of **all** outputs that the transaction spends, also for the inputs of other people. So the functions need a vector with one `btc_tx_out` for each input, in the same order. This example signs all inputs of a transaction with the same key:
+
+```c
+btc_bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
+{
+    btc_tx_sighash_cache cache;
+    if (!btc_tx_sighash_cache_init(&cache, tx, spent_outputs))
+        return false;
+    for (size_t i = 0; i < tx->vin->len; i++)
+        if (btc_tx_sign_taproot_key(tx, spent_outputs, &cache, i, key, NULL, SIGHASH_DEFAULT) != BTC_SIGN_OK)
+            return false;
+    return true;
+}
+```
+
+* `NULL` in front of the hash type is the Merkle root. It means that the output has no scripts, as in BIP86. Otherwise, the application has to know the Merkle root, because the output doesn't show it.
+* The cache can be `NULL` too. Then each signature calculates the shared hashes again, which is slow for a transaction with many inputs. After a change of the transaction or of the spent outputs, the cache has to be initialized again. Signatures don't count as a change.
+* If the key doesn't belong to the output, `btc_tx_sign_taproot_key` returns `BTC_SIGN_NO_KEY_MATCH` and doesn't sign. `btc_tx_sign_input` returns the same result, but signs anyway.
+* The address and amount of a spent output have to come from a source that you trust, for example your own node. With a wrong value, the signature is invalid.
 
 ## Changes for existing users
 
