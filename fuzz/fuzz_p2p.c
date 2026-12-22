@@ -104,11 +104,11 @@ static void read_getheaders(struct const_buffer* buf, cstring* s)
     vector_free(locators, true);
 }
 
-static btc_bool read_header(struct const_buffer* buf, cstring* s)
+static bool read_header(struct const_buffer* buf, cstring* s)
 {
     const void* start = buf->p;
     btc_block_header* header = btc_block_header_new();
-    const btc_bool ok = btc_block_header_deserialize(header, buf);
+    const bool ok = btc_block_header_deserialize(header, buf);
     if (ok) {
         uint256 hash, expected;
         FUZZ_CHECK(btc_block_header_hash(header, hash));
@@ -131,12 +131,12 @@ static void read_headers(struct const_buffer* buf, cstring* s)
             return;
 }
 
-static btc_bool read_tx(struct const_buffer* buf, cstring* s)
+static bool read_tx(struct const_buffer* buf, cstring* s)
 {
     const void* start = buf->p;
     btc_tx* tx = btc_tx_new();
     size_t consumed = 0;
-    const btc_bool ok = btc_tx_deserialize(buf->p, buf->len, tx, &consumed, true);
+    const bool ok = btc_tx_deserialize(buf->p, buf->len, tx, &consumed, true);
     if (ok) {
         FUZZ_CHECK(deser_skip(buf, consumed));
         btc_tx_serialize(s, tx, true);

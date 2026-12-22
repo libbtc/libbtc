@@ -77,7 +77,7 @@ static void check_ops(const cstring* script)
     vector* ops = vector_new(8, btc_script_op_free_cb);
     cstring* expected = cstr_new_sz(script->len); /* without OP_CODESEPARATOR */
     cstring* stripped = cstr_new_sz(script->len);
-    const btc_bool valid = btc_script_get_ops(script, ops);
+    const bool valid = btc_script_get_ops(script, ops);
     size_t pos = 0;
 
     for (size_t i = 0; i < ops->len; i++) {

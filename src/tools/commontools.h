@@ -35,16 +35,16 @@
 
 /* generate the addresses of a given (compressed) hex pubkey, the buffers need BTC_ADDRESS_MAX_SIZE (100) bytes
    p2tr_address is Taproot without scripts (BIP86) */
-btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char* p2wpkh_address, char* p2tr_address);
+bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char* p2wpkh_address, char* p2tr_address);
 
 /* generate the hex publickey from a given WIF private key */
-btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout);
+bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout);
 
 /* generate a new private key (WIF and hex, privkey_hex needs 65 bytes or can be NULL) */
-btc_bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex);
+bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex);
 
-btc_bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize);
-btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser);
-btc_bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* keypath, char* extkeyout, size_t extkeyout_size);
+bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize);
+bool hd_print_node(const btc_chainparams* chain, const char* nodeser);
+bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* keypath, char* extkeyout, size_t extkeyout_size);
 
 #endif // LIBBTC_COMMONTOOLS_H

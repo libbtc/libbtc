@@ -211,7 +211,7 @@ int btc_base58_decode_check(const char* str, uint8_t* data, size_t datalen)
     return ret;
 }
 
-btc_bool btc_p2pkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout, int len) {
+bool btc_p2pkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout, int len) {
     uint8_t hash160[sizeof(uint160)+1];
     hash160[0] = chain->b58prefix_pubkey_address;
     memcpy(hash160 + 1, hashin, sizeof(uint160));
@@ -219,8 +219,8 @@ btc_bool btc_p2pkh_addr_from_hash160(const uint160 hashin, const btc_chainparams
     return (btc_base58_encode_check(hash160, sizeof(uint160)+1, addrout, len) > 0);
 }
 
-btc_bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char* addrout,
-                                    int len)
+bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char* addrout,
+                                int len)
 {
     uint8_t hash160[sizeof(uint160) + 1];
     hash160[0] = chain->b58prefix_script_address;
@@ -229,10 +229,10 @@ btc_bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams*
     return (btc_base58_encode_check(hash160, sizeof(uint160) + 1, addrout, len) > 0);
 }
 
-btc_bool btc_p2wpkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout) {
+bool btc_p2wpkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout) {
     return btc_segwit_addr_encode(addrout, chain->bech32_hrp, 0, hashin, sizeof(uint160));
 }
 
-btc_bool btc_p2tr_addr_from_output_key(const uint8_t* output_key, const btc_chainparams* chain, char *addrout) {
+bool btc_p2tr_addr_from_output_key(const uint8_t* output_key, const btc_chainparams* chain, char *addrout) {
     return btc_segwit_addr_encode(addrout, chain->bech32_hrp, 1, output_key, 32);
 }

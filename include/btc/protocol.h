@@ -147,13 +147,13 @@ enum GetDataMsg
 /* =================================== */
 
 /* sets a version message*/
-LIBBTC_API void btc_p2p_msg_version_init(btc_p2p_version_msg* msg, const btc_p2p_address* addrFrom, const btc_p2p_address* addrTo, const char* strSubVer, btc_bool relay);
+LIBBTC_API void btc_p2p_msg_version_init(btc_p2p_version_msg* msg, const btc_p2p_address* addrFrom, const btc_p2p_address* addrTo, const char* strSubVer, bool relay);
 
 /* serialize a p2p "version" message to an existing cstring */
 LIBBTC_API void btc_p2p_msg_version_ser(btc_p2p_version_msg* msg, cstring* buf);
 
 /* deserialize a p2p "version" message */
-LIBBTC_API btc_bool btc_p2p_msg_version_deser(btc_p2p_version_msg* msg, struct const_buffer* buf);
+LIBBTC_API bool btc_p2p_msg_version_deser(btc_p2p_version_msg* msg, struct const_buffer* buf);
 
 /* =================================== */
 /* INV MESSAGE */
@@ -166,7 +166,7 @@ LIBBTC_API void btc_p2p_msg_inv_init(btc_p2p_inv_msg* msg, uint32_t type, uint25
 LIBBTC_API void btc_p2p_msg_inv_ser(btc_p2p_inv_msg* msg, cstring* buf);
 
 /* deserialize a p2p "inv" message-element */
-LIBBTC_API btc_bool btc_p2p_msg_inv_deser(btc_p2p_inv_msg* msg, struct const_buffer* buf);
+LIBBTC_API bool btc_p2p_msg_inv_deser(btc_p2p_inv_msg* msg, struct const_buffer* buf);
 
 
 /* =================================== */
@@ -180,7 +180,7 @@ LIBBTC_API void btc_p2p_address_init(btc_p2p_address* addr);
 LIBBTC_API void btc_addr_to_p2paddr(struct sockaddr* addr, btc_p2p_address* addr_out);
 
 /* deserialize a p2p address */
-LIBBTC_API btc_bool btc_p2p_deser_addr(unsigned int protocol_version, btc_p2p_address* addr, struct const_buffer* buf);
+LIBBTC_API bool btc_p2p_deser_addr(unsigned int protocol_version, btc_p2p_address* addr, struct const_buffer* buf);
 
 /* serialize a p2p addr */
 LIBBTC_API void btc_p2p_ser_addr(unsigned int protover, const btc_p2p_address* addr, cstring* str_out);
@@ -210,7 +210,7 @@ LIBBTC_API cstring* btc_p2p_message_new(const unsigned char netmagic[4], const c
 LIBBTC_API void btc_p2p_msg_getheaders(vector* blocklocators, uint256 hashstop, cstring* str_out);
 
 /* directly deserialize a getheaders message to blocklocators (max. 101), hashstop */
-LIBBTC_API btc_bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struct const_buffer* buf);
+LIBBTC_API bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struct const_buffer* buf);
 
 LIBBTC_END_DECL
 

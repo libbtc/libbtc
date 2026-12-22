@@ -33,7 +33,7 @@ LIBBTC_BEGIN_DECL
 
 typedef struct btc_rnd_mapper_ {
     void (*btc_random_init)(void);
-    btc_bool (*btc_random_bytes)(uint8_t* buf, uint32_t len, const uint8_t update_seed);
+    bool (*btc_random_bytes)(uint8_t* buf, uint32_t len, const uint8_t update_seed);
 } btc_rnd_mapper;
 
 // set's a custom random callback mapper
@@ -44,7 +44,7 @@ LIBBTC_API void btc_rnd_set_mapper_default();
 LIBBTC_API void btc_random_init(void);
 //!fills buf with len bytes from the system RNG
 //!always check the result: when it returns false, buf does not contain random data
-LIBBTC_API btc_bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed);
+LIBBTC_API bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed);
 
 LIBBTC_END_DECL
 

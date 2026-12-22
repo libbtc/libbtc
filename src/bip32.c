@@ -91,10 +91,10 @@ void btc_hdnode_free(btc_hdnode* hdnode)
     btc_free(hdnode);
 }
 
-btc_bool btc_hdnode_from_seed(const uint8_t* seed, int seed_len, btc_hdnode* out)
+bool btc_hdnode_from_seed(const uint8_t* seed, int seed_len, btc_hdnode* out)
 {
     uint8_t I[BTC_ECKEY_PKEY_LENGTH + BTC_BIP32_CHAINCODE_SIZE];
-    btc_bool ret;
+    bool ret;
 
     memset(out, 0, sizeof(btc_hdnode));
     if (!seed || seed_len <= 0)
@@ -121,12 +121,12 @@ static uint32_t btc_hdnode_get_fingerprint(const btc_hdnode* node)
 }
 
 /* inout is left untouched if the derivation fails */
-btc_bool btc_hdnode_public_ckd(btc_hdnode* inout, uint32_t i)
+bool btc_hdnode_public_ckd(btc_hdnode* inout, uint32_t i)
 {
     uint8_t data[BTC_ECKEY_COMPRESSED_LENGTH + 4];
     uint8_t I[BTC_ECKEY_PKEY_LENGTH + BTC_BIP32_CHAINCODE_SIZE];
     btc_hdnode child;
-    btc_bool ret = false;
+    bool ret = false;
 
     if (i & 0x80000000) // private derivation
         return false;
@@ -156,12 +156,12 @@ btc_bool btc_hdnode_public_ckd(btc_hdnode* inout, uint32_t i)
 }
 
 /* inout is left untouched if the derivation fails */
-btc_bool btc_hdnode_private_ckd(btc_hdnode* inout, uint32_t i)
+bool btc_hdnode_private_ckd(btc_hdnode* inout, uint32_t i)
 {
     uint8_t data[1 + BTC_ECKEY_PKEY_LENGTH + 4];
     uint8_t I[BTC_ECKEY_PKEY_LENGTH + BTC_BIP32_CHAINCODE_SIZE];
     btc_hdnode child;
-    btc_bool ret = false;
+    bool ret = false;
 
     if (inout->depth >= BTC_BIP32_MAX_DEPTH)
         return false;
@@ -199,14 +199,14 @@ btc_bool btc_hdnode_private_ckd(btc_hdnode* inout, uint32_t i)
 }
 
 
-btc_bool btc_hdnode_fill_public_key(btc_hdnode* node)
+bool btc_hdnode_fill_public_key(btc_hdnode* node)
 {
     size_t outsize = BTC_ECKEY_COMPRESSED_LENGTH;
     return btc_ecc_get_pubkey(node->private_key, node->public_key, &outsize, true);
 }
 
 
-static btc_bool btc_hdnode_serialize(const btc_hdnode* node, uint32_t version, char use_public, char* str, int strsize)
+static bool btc_hdnode_serialize(const btc_hdnode* node, uint32_t version, char use_public, char* str, int strsize)
 {
     uint8_t node_data[BTC_BIP32_SERIALIZED_SIZE];
     int ret;
@@ -234,13 +234,13 @@ static btc_bool btc_hdnode_serialize(const btc_hdnode* node, uint32_t version, c
 }
 
 
-btc_bool btc_hdnode_serialize_public(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
+bool btc_hdnode_serialize_public(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
 {
     return btc_hdnode_serialize(node, chain->b58prefix_bip32_pubkey, 1, str, strsize);
 }
 
 
-btc_bool btc_hdnode_serialize_private(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
+bool btc_hdnode_serialize_private(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
 {
     return btc_hdnode_serialize(node, chain->b58prefix_bip32_privkey, 0, str, strsize);
 }
@@ -253,7 +253,7 @@ void btc_hdnode_get_hash160(const btc_hdnode* node, uint160 hash160_out)
     btc_ripemd160(hashout, sizeof(hashout), hash160_out);
 }
 
-btc_bool btc_hdnode_get_p2pkh_address(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
+bool btc_hdnode_get_p2pkh_address(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
 {
     uint160 hash160;
     if (!str || strsize <= 0)
@@ -263,7 +263,7 @@ btc_bool btc_hdnode_get_p2pkh_address(const btc_hdnode* node, const btc_chainpar
     return btc_p2pkh_addr_from_hash160(hash160, chain, str, strsize);
 }
 
-btc_bool btc_hdnode_get_p2tr_address(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
+bool btc_hdnode_get_p2tr_address(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
 {
     btc_pubkey pubkey;
     char address[BTC_ADDRESS_MAX_SIZE];
@@ -279,7 +279,7 @@ btc_bool btc_hdnode_get_p2tr_address(const btc_hdnode* node, const btc_chainpara
     return true;
 }
 
-btc_bool btc_hdnode_get_pub_hex(const btc_hdnode* node, char* str, size_t* strsize)
+bool btc_hdnode_get_pub_hex(const btc_hdnode* node, char* str, size_t* strsize)
 {
     btc_pubkey pubkey;
     btc_pubkey_init(&pubkey);
@@ -290,10 +290,10 @@ btc_bool btc_hdnode_get_pub_hex(const btc_hdnode* node, char* str, size_t* strsi
 }
 
 
-btc_bool btc_hdnode_deserialize(const char* str, const btc_chainparams* chain, btc_hdnode* node)
+bool btc_hdnode_deserialize(const char* str, const btc_chainparams* chain, btc_hdnode* node)
 {
     uint8_t node_data[128];
-    btc_bool ret = false;
+    bool ret = false;
 
     memset(node, 0, sizeof(btc_hdnode));
 
@@ -331,7 +331,7 @@ out:
 /* Parses the next "<index>[p|h|H|']" element of a keypath and moves the path
    pointer behind the element and its separator.
    Indexes >= 2^31 are refused, they would alias hardened keys. */
-static btc_bool keypath_next_index(const char** path, uint32_t* index)
+static bool keypath_next_index(const char** path, uint32_t* index)
 {
     const char* p = *path;
     uint64_t idx = 0;
@@ -359,10 +359,10 @@ static btc_bool keypath_next_index(const char** path, uint32_t* index)
     return true;
 }
 
-btc_bool btc_hd_generate_key(btc_hdnode* node, const char* keypath, const uint8_t* keymaster, const uint8_t* chaincode, btc_bool usepubckd)
+bool btc_hd_generate_key(btc_hdnode* node, const char* keypath, const uint8_t* keymaster, const uint8_t* chaincode, bool usepubckd)
 {
     btc_hdnode work;
-    btc_bool ret = false;
+    bool ret = false;
 
     memset(&work, 0, sizeof(work));
 
@@ -400,7 +400,7 @@ out:
     return ret;
 }
 
-btc_bool btc_hdnode_has_privkey(const btc_hdnode* node)
+bool btc_hdnode_has_privkey(const btc_hdnode* node)
 {
     int i;
     for (i = 0; i < BTC_ECKEY_PKEY_LENGTH; ++i) {

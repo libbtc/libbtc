@@ -12,7 +12,7 @@
 
 /* Syncs the headers of one "headers" message from a local peer */
 
-static btc_bool test_spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
+static bool test_spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
     (void)node;
     (void)newtip;
     /* leave the event loop once this callback returns; nodes are disconnected in btc_spv_client_free */
@@ -55,10 +55,10 @@ void test_netspv()
     u_assert_int_eq(loaded_height, start_height + TEST_PEER_HEADERS);
 }
 
-static btc_bool can_load_headers(const char* path)
+static bool can_load_headers(const char* path)
 {
     btc_headers_db* db = btc_headers_db_new(&btc_chainparams_main, false);
-    const btc_bool ok = btc_headers_db_load(db, path);
+    const bool ok = btc_headers_db_load(db, path);
     btc_headers_db_free(db);
     return ok;
 }

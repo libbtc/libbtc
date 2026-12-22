@@ -57,7 +57,7 @@ static const unsigned int BLOCK_GAP_TO_DEDUCT_TO_START_SCAN_FROM = 5;
 static const unsigned int BLOCKS_DELTA_IN_S = 600;
 static const unsigned int COMPLETED_WHEN_NUM_NODES_AT_SAME_HEIGHT = 2;
 
-static btc_bool btc_net_spv_node_timer_callback(btc_node *node, uint64_t *now);
+static bool btc_net_spv_node_timer_callback(btc_node *node, uint64_t *now);
 void btc_net_spv_post_cmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buffer *buf);
 void btc_net_spv_node_handshake_done(btc_node *node);
 
@@ -69,7 +69,7 @@ void btc_net_set_spv(btc_node_group *nodegroup)
     nodegroup->periodic_timer_cb = btc_net_spv_node_timer_callback;
 }
 
-btc_spv_client* btc_spv_client_new(const btc_chainparams *params, btc_bool debug, btc_bool headers_memonly)
+btc_spv_client* btc_spv_client_new(const btc_chainparams *params, bool debug, bool headers_memonly)
 {
     btc_spv_client* client;
     client = btc_calloc(1, sizeof(*client));
@@ -138,7 +138,7 @@ void btc_spv_client_free(btc_spv_client *client)
     btc_free(client);
 }
 
-btc_bool btc_spv_client_load(btc_spv_client *client, const char *file_path)
+bool btc_spv_client_load(btc_spv_client *client, const char *file_path)
 {
     if (!client)
         return false;
@@ -202,7 +202,7 @@ void btc_net_spv_periodic_statecheck(btc_node *node, uint64_t *now)
     client->last_statecheck_time = *now;
 }
 
-static btc_bool btc_net_spv_node_timer_callback(btc_node *node, uint64_t *now)
+static bool btc_net_spv_node_timer_callback(btc_node *node, uint64_t *now)
 {
     btc_spv_client *client = (btc_spv_client*)node->nodegroup->ctx;
 
@@ -255,7 +255,7 @@ void btc_net_spv_fill_block_locator(btc_spv_client *client, vector *blocklocator
     }
 }
 
-void btc_net_spv_node_request_headers_or_blocks(btc_node *node, btc_bool blocks)
+void btc_net_spv_node_request_headers_or_blocks(btc_node *node, bool blocks)
 {
     // request next headers
     vector *blocklocators = vector_new(1, free);
@@ -286,7 +286,7 @@ void btc_net_spv_node_request_headers_or_blocks(btc_node *node, btc_bool blocks)
     cstr_free(p2p_msg, true);
 }
 
-btc_bool btc_net_spv_request_headers(btc_spv_client *client)
+bool btc_net_spv_request_headers(btc_spv_client *client)
 {
     /* make sure only one node is used for header sync */
     for(size_t i =0;i< client->nodegroup->nodes->len; i++)
@@ -303,7 +303,7 @@ btc_bool btc_net_spv_request_headers(btc_spv_client *client)
 
     /* We are not downloading headers at this point */
     /* try to request headers from a peer where the version handshake has been done */
-    btc_bool new_headers_available = false;
+    bool new_headers_available = false;
     unsigned int nodes_at_same_height = 0;
     if (client->headers_db->getchaintip(client->headers_db_ctx)->header.timestamp > client->oldest_item_of_interest - (BLOCK_GAP_TO_DEDUCT_TO_START_SCAN_FROM * BLOCKS_DELTA_IN_S) )
     {
@@ -368,7 +368,7 @@ void btc_net_spv_post_cmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buf
         struct const_buffer original_inv = { buf->p, buf->len };
         uint32_t varlen;
         deser_varlen(&varlen, buf);
-        btc_bool contains_block = false;
+        bool contains_block = false;
 
         client->nodegroup->log_write_cb("Get inv request with %d items\n", varlen);
 
@@ -408,7 +408,7 @@ void btc_net_spv_post_cmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buf
     }
     if (strcmp(hdr->command, BTC_MSG_BLOCK) == 0)
     {
-        btc_bool connected;
+        bool connected;
         btc_blockindex *pindex = client->headers_db->connect_hdr(client->headers_db_ctx, buf, false, &connected);
         /* deserialize the p2p header */
         if (!pindex) {
@@ -476,7 +476,7 @@ void btc_net_spv_post_cmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buf
         unsigned int connected_headers = 0;
         for (unsigned int i=0;i<amount_of_headers;i++)
         {
-            btc_bool connected;
+            bool connected;
             btc_blockindex *pindex = client->headers_db->connect_hdr(client->headers_db_ctx, buf, false, &connected);
             /* deserialize the p2p header */
             if (!pindex)

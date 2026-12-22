@@ -176,7 +176,7 @@ void test_taproot_vectors()
 static void check_address(const char* address, const char* script)
 {
     btc_tx* tx = btc_tx_new();
-    btc_bool added = btc_tx_add_address_out(tx, &btc_chainparams_main, 1000, address);
+    bool added = btc_tx_add_address_out(tx, &btc_chainparams_main, 1000, address);
     int same = added && tx->vout->len == 1 && cstr_is_hex(((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey, script);
     btc_tx_free(tx);
     u_assert_int_eq(added, true);
@@ -384,13 +384,13 @@ void test_schnorr_without_context()
     memset(sig, 0xab, sizeof(sig));
 
     btc_ecc_stop();
-    btc_bool got_key = btc_ecc_get_xonly_pubkey(key, xonly, &parity);
-    btc_bool got_sig = btc_ecc_schnorr_sign(key, msg, NULL, sig);
-    btc_bool key_valid = btc_ecc_verify_xonly_pubkey(expected_xonly);
-    btc_bool sig_valid = btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig);
+    bool got_key = btc_ecc_get_xonly_pubkey(key, xonly, &parity);
+    bool got_sig = btc_ecc_schnorr_sign(key, msg, NULL, sig);
+    bool key_valid = btc_ecc_verify_xonly_pubkey(expected_xonly);
+    bool sig_valid = btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig);
     msg[0] ^= 1;
-    btc_bool other_msg_valid = btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig);
-    btc_bool started = btc_ecc_start();
+    bool other_msg_valid = btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig);
+    bool started = btc_ecc_start();
 
     u_assert_int_eq(started, true);
     u_assert_int_eq(got_key, false);
@@ -403,7 +403,7 @@ void test_schnorr_without_context()
 }
 
 /* a random valid private key */
-static btc_bool random_key(uint8_t* key)
+static bool random_key(uint8_t* key)
 {
     do {
         if (!btc_random_bytes(key, 32, 0))
@@ -419,7 +419,7 @@ void test_taproot_tweak_vectors()
     size_t i;
 
     for (i = 0; i < COUNT(bip341_outputs); i++) {
-        const btc_bool has_root = bytes_from_hex(root, 32, bip341_outputs[i].merkle_root);
+        const bool has_root = bytes_from_hex(root, 32, bip341_outputs[i].merkle_root);
         u_assert_int_eq(has_root, bip341_outputs[i].leaf_count > 0);
         u_assert_int_eq(bytes_from_hex(internal_key, 32, bip341_outputs[i].internal_key), 1);
         u_assert_int_eq(bytes_from_hex(expected, 32, bip341_outputs[i].output_key), 1);
@@ -435,7 +435,7 @@ void test_taproot_tweak_vectors()
     }
 
     for (i = 0; i < COUNT(bip341_inputs); i++) {
-        const btc_bool has_root = bytes_from_hex(root, 32, bip341_inputs[i].merkle_root);
+        const bool has_root = bytes_from_hex(root, 32, bip341_inputs[i].merkle_root);
         u_assert_int_eq(bytes_from_hex(key, 32, bip341_inputs[i].private_key), 1);
         u_assert_int_eq(bytes_from_hex(internal_key, 32, bip341_inputs[i].internal_key), 1);
         u_assert_int_eq(bytes_from_hex(expected, 32, bip341_inputs[i].tweaked_private_key), 1);
@@ -555,10 +555,10 @@ void test_taproot_tweak_without_context()
     memset(key_out, 0xab, 32);
 
     btc_ecc_stop();
-    btc_bool pubkey_ok = btc_taproot_tweak_pubkey(xonly, NULL, out, NULL);
-    btc_bool privkey_ok = btc_taproot_tweak_privkey(key, NULL, key_out);
-    btc_bool tweak_ok = btc_ecc_private_key_xonly_tweak_add(key, xonly, key);
-    btc_bool started = btc_ecc_start();
+    bool pubkey_ok = btc_taproot_tweak_pubkey(xonly, NULL, out, NULL);
+    bool privkey_ok = btc_taproot_tweak_privkey(key, NULL, key_out);
+    bool tweak_ok = btc_ecc_private_key_xonly_tweak_add(key, xonly, key);
+    bool started = btc_ecc_start();
 
     u_assert_int_eq(started, true);
     u_assert_int_eq(pubkey_ok, true);
@@ -640,7 +640,7 @@ void test_taproot_no_ecdsa()
     btc_key key;
 
     u_assert_int_eq(tx != NULL, 1);
-    btc_bool has_key = bytes_from_hex(key.privkey, 32, bip341_inputs[0].private_key);
+    bool has_key = bytes_from_hex(key.privkey, 32, bip341_inputs[0].private_key);
     enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, 1000, &key, 0, SIGHASH_ALL, compact, der, &derlen);
     btc_tx_serialize(after, tx, true);
     int unchanged = cstr_is_hex(after, bip341_transaction.signed_tx);
@@ -775,7 +775,7 @@ void test_taproot_tweaked_signature()
     int j;
 
     for (i = 0; i < COUNT(bip341_inputs); i++) {
-        const btc_bool has_root = bytes_from_hex(root, 32, bip341_inputs[i].merkle_root);
+        const bool has_root = bytes_from_hex(root, 32, bip341_inputs[i].merkle_root);
         const char* witness = bip341_inputs[i].witness;
         uint8_t data[64];
 
@@ -899,13 +899,13 @@ void test_taproot_psbt_keys()
     size_t i;
     for (i = 0; i < COUNT(psbt_keys); i++) {
         const struct psbt_key* row = &psbt_keys[i];
-        const btc_bool has_root = bytes_from_hex(root, 32, row->merkle_root);
+        const bool has_root = bytes_from_hex(root, 32, row->merkle_root);
         btc_tapleaf leaves[TAPROOT_MAX_LEAVES];
         for (j = 0; j < row->leaf_count; j++)
             leaves[j] = (btc_tapleaf){(uint8_t)row->leaves[j].depth, (uint8_t)row->leaves[j].version, cstr_from_hex(row->leaves[j].script)};
         if (row->leaf_count) {
             u_assert_int_eq(has_root, false);
-            const btc_bool ok = btc_taproot_merkle_root(leaves, j, root);
+            const bool ok = btc_taproot_merkle_root(leaves, j, root);
             free_leaves(leaves, j);
             u_assert_int_eq(ok, true);
         }
@@ -953,7 +953,7 @@ void test_taproot_core_tree_hashes()
 }
 
 /* the x-only key of a key in a descriptor, see struct descriptor_leaf */
-static btc_bool descriptor_key(const char* key, int index, uint8_t* xonly)
+static bool descriptor_key(const char* key, int index, uint8_t* xonly)
 {
     const size_t len = strlen(key);
     btc_hdnode node, child;
@@ -981,7 +981,7 @@ static btc_bool descriptor_key(const char* key, int index, uint8_t* xonly)
         return false;
     if (key[key_len]) {
         /* "*" is only at the end, or before the last character */
-        const btc_bool is_public = !btc_hdnode_has_privkey(&node);
+        const bool is_public = !btc_hdnode_has_privkey(&node);
         const char* rest = key + key_len;
         const size_t fixed = strcspn(rest, "*");
         if (snprintf(path, sizeof(path), "m%.*s", (int)fixed, rest) >= (int)sizeof(path) - 8)
@@ -1056,7 +1056,7 @@ static int descriptor_is_correct(const struct descriptor* desc, int index)
     /* a leaf without a script is refused by btc_taproot_merkle_root */
     for (i = 0; i < desc->leaf_count; i++)
         leaves[i] = (btc_tapleaf){(uint8_t)desc->leaves[i].depth, BTC_TAPSCRIPT_LEAF_VERSION, descriptor_leaf_script(&desc->leaves[i], index)};
-    const btc_bool has_root = btc_taproot_merkle_root(leaves, i, root);
+    const bool has_root = btc_taproot_merkle_root(leaves, i, root);
     free_leaves(leaves, i);
     if (!descriptor_key(desc->key, index, key) || !has_root != !desc->leaf_count ||
         (!desc->raw && !btc_taproot_tweak_pubkey(key, has_root ? root : NULL, key, NULL)))
@@ -1147,7 +1147,7 @@ static int depths_are_valid(const uint8_t* depths, size_t count)
     for (i = 0; i < count; i++)
         leaves[i] = (btc_tapleaf){depths[i], BTC_TAPSCRIPT_LEAF_VERSION, script};
     memset(root, 0xff, sizeof(root));
-    const btc_bool ok = btc_taproot_merkle_root(leaves, count, root);
+    const bool ok = btc_taproot_merkle_root(leaves, count, root);
     cstr_free(script, true);
     return ok ? !is_zero(root, 32) : is_zero(root, 32) ? 0 : -1;
 }
@@ -1231,7 +1231,7 @@ void test_taproot_tree_errors()
     u_assert_int_eq(btc_taproot_merkle_root(leaves, 2, root), true); /* an empty script is valid */
     for (version = 0; version < 256; version++) {
         leaves[1].leaf_version = (uint8_t)version;
-        const btc_bool ok = btc_taproot_merkle_root(leaves, 2, root);
+        const bool ok = btc_taproot_merkle_root(leaves, 2, root);
         u_assert_int_eq(ok, version % 2 == 0 && version != 0x50);
         u_assert_int_eq(is_zero(root, 32), !ok);
         versions += ok;
@@ -1741,7 +1741,7 @@ static int signature_is_valid(const btc_tx* tx, const vector* spent, const btc_t
 {
     uint256 hash, hash_cached;
     uint8_t key[32];
-    btc_bool ok, ok_cached;
+    bool ok, ok_cached;
     int ret = 0;
     cstring* sig = cstr_from_hex(signature->sig);
     /* 64 bytes, or 65 with a hash type that isn't SIGHASH_DEFAULT */
@@ -1904,14 +1904,14 @@ void test_taproot_tapscript_sighash()
 
 static void no_random_init(void) {}
 
-static btc_bool zero_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+static bool zero_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)update_seed;
     memset(buf, 0, len);
     return true;
 }
 
-static btc_bool failing_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+static bool failing_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)buf;
     (void)len;
@@ -1952,7 +1952,7 @@ void test_taproot_sign_bip341()
             const struct bip341_input* in = &bip341_inputs[i];
             btc_key key;
             uint8_t root[32];
-            const btc_bool has_root = bytes_from_hex(root, 32, in->merkle_root);
+            const bool has_root = bytes_from_hex(root, 32, in->merkle_root);
             u_assert_int_eq(bytes_from_hex(key.privkey, 32, in->private_key), 1);
             btc_rnd_set_mapper(zeros);
             const enum btc_tx_sign_result res = has_root ?
@@ -2035,7 +2035,7 @@ void test_taproot_sign_errors()
 
         btc_ecc_stop();
         res = sign_error(tx, spent, index, &key, root, SIGHASH_ALL);
-        const btc_bool started = btc_ecc_start();
+        const bool started = btc_ecc_start();
         u_assert_int_eq(started, true);
         u_assert_int_eq(res, BTC_SIGN_FAILED);
 
@@ -2455,7 +2455,7 @@ void test_taproot_sign_script_errors()
     u_assert_int_eq(res, BTC_SIGN_FAILED);
     btc_ecc_stop();
     res = tapscript_error(tx, spent, 0, &key, leaf_hash, SIGHASH_ALL);
-    const btc_bool started = btc_ecc_start();
+    const bool started = btc_ecc_start();
     u_assert_int_eq(started, true);
     u_assert_int_eq(res, BTC_SIGN_FAILED);
 

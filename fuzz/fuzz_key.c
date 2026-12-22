@@ -59,7 +59,7 @@ static void check_key_string(const char* str)
         char again[128];
         if (btc_hdnode_deserialize(str, chains[i], &node)) {
             /* the prefix decides whether it is a private or a public key */
-            const btc_bool private = btc_hdnode_has_privkey(&node);
+            const bool private = btc_hdnode_has_privkey(&node);
             FUZZ_CHECK(private ? btc_hdnode_serialize_private(&node, chains[i], again, sizeof(again)) :
                                  btc_hdnode_serialize_public(&node, chains[i], again, sizeof(again)));
             FUZZ_CHECK(strcmp(str, again) == 0);
@@ -105,8 +105,8 @@ static void check_keypath(const char* path)
         return; /* only slow */
 
     FUZZ_CHECK(btc_hdnode_from_seed(seed, sizeof(seed), &master));
-    const btc_bool private_ok = btc_hd_generate_key(&private, path, master.private_key, master.chain_code, false);
-    const btc_bool public_ok = btc_hd_generate_key(&public, path, master.public_key, master.chain_code, true);
+    const bool private_ok = btc_hd_generate_key(&private, path, master.private_key, master.chain_code, false);
+    const bool public_ok = btc_hd_generate_key(&public, path, master.public_key, master.chain_code, true);
     /* hardened keys can't be derived from a public key, everything else can */
     const int hardened = strpbrk(path, "phH'") != NULL;
     FUZZ_CHECK(public_ok ? private_ok && !hardened : !private_ok || hardened);
@@ -142,7 +142,7 @@ static void check_derive(const uint8_t* data, size_t size)
     before = public = private;
     memset(public.private_key, 0, sizeof(public.private_key));
 
-    const btc_bool ok = btc_hdnode_private_ckd(&private, index);
+    const bool ok = btc_hdnode_private_ckd(&private, index);
     FUZZ_CHECK(ok || same_node(&private, &before));
     if (index & 0x80000000) {
         FUZZ_CHECK(!btc_hdnode_public_ckd(&public, index));
@@ -166,7 +166,7 @@ static void check_pubkey(const uint8_t* data, size_t size)
     memcpy(pubkey.pubkey, data, size);
     pubkey.compressed = size == BTC_ECKEY_COMPRESSED_LENGTH;
 
-    const btc_bool valid = btc_pubkey_is_valid(&pubkey);
+    const bool valid = btc_pubkey_is_valid(&pubkey);
     FUZZ_CHECK(!valid || btc_pubkey_get_length(data[0]) == size);
     FUZZ_CHECK(btc_pubkey_get_hex(&pubkey, hex, &hexlen) && hexlen == 2 * size && strlen(hex) == hexlen);
     /* addresses need the right format, SegWit addresses a compressed key */
@@ -192,7 +192,7 @@ static void check_sign(const uint8_t* data, size_t size)
     memcpy(key.privkey, data, 32);
     memcpy(hash, data + 32, 32);
 
-    const btc_bool valid = btc_privkey_is_valid(&key);
+    const bool valid = btc_privkey_is_valid(&key);
     FUZZ_CHECK(btc_pubkey_from_key(&key, &pubkey) == valid);
     FUZZ_CHECK(btc_key_sign_hash(&key, hash, der, &derlen) == valid);
     if (!valid)
@@ -215,7 +215,7 @@ static void check_taproot(const uint8_t* data, size_t size)
         return;
     const uint8_t *key = data, *hash = data + 32, *tweak = data + 64;
 
-    const btc_bool valid = btc_ecc_verify_privatekey(key);
+    const bool valid = btc_ecc_verify_privatekey(key);
     FUZZ_CHECK(btc_ecc_get_xonly_pubkey(key, xonly, &parity) == valid);
     FUZZ_CHECK(btc_ecc_schnorr_sign(key, hash, tweak, sig) == valid);
     if (!valid) {
@@ -228,7 +228,7 @@ static void check_taproot(const uint8_t* data, size_t size)
     FUZZ_CHECK(!btc_ecc_schnorr_verify(xonly, hash, sig));
 
     /* the tweaked private key belongs to the tweaked public key */
-    const btc_bool tweak_ok = btc_ecc_xonly_tweak_add(xonly, tweak, output_key, &parity);
+    const bool tweak_ok = btc_ecc_xonly_tweak_add(xonly, tweak, output_key, &parity);
     FUZZ_CHECK(btc_ecc_private_key_xonly_tweak_add(key, tweak, tweaked) == tweak_ok);
     if (tweak_ok) {
         FUZZ_CHECK(btc_ecc_get_xonly_pubkey(tweaked, again, &again_parity));

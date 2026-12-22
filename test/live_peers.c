@@ -64,20 +64,20 @@ static const char* const recent_blocks[] = {
 typedef struct {
     btc_node* node; /* not owned */
     char ipport[64];
-    btc_bool attached; /* connected and recording */
-    btc_bool finished;
+    bool attached; /* connected and recording */
+    bool finished;
     FILE* record;
     char record_path[512];
     cstring* stream; /* received bytes that libbtc hasn't delivered as messages yet */
     size_t cursor;   /* start of the next message in stream */
-    btc_bool handling; /* libbtc is handling a message, more can be waiting */
-    btc_bool reported; /* undelivered message */
+    bool handling; /* libbtc is handling a message, more can be waiting */
+    bool reported; /* undelivered message */
 
     /* blocks mode */
     uint256 start_hash;
     uint256 block_hash;
     uint64_t ping_nonce;
-    btc_bool block_requested, got_block, got_pong;
+    bool block_requested, got_block, got_pong;
 } live_peer;
 
 static struct {
@@ -87,15 +87,15 @@ static struct {
     uint64_t seed;
     const char* ips;
     const char* dir;
-    btc_bool keep, verbose;
+    bool keep, verbose;
 
     uint64_t rng;
     char run_id[64];
 
     /* current round */
     int round;
-    btc_bool spv;
-    btc_bool suspicious; /* keep the files */
+    bool spv;
+    bool suspicious; /* keep the files */
     FILE* log;
     char log_path[512];
     btc_node_group* group;
@@ -104,7 +104,7 @@ static struct {
     live_peer peer[MAX_PEERS];
     int peer_count;
     int spv_messages;
-    btc_bool complete;
+    bool complete;
 } live;
 
 static struct {
@@ -135,7 +135,7 @@ static unsigned int rng_range(unsigned int n)
    of the peers (e.g. the user agent), so don't let control characters through. */
 static void print_verbose(const char* text)
 {
-    static btc_bool line_start = true;
+    static bool line_start = true;
     for (; *text; text++) {
         const unsigned char c = (unsigned char)*text;
         if (line_start) {
@@ -202,7 +202,7 @@ static void suspect(const live_peer* peer, const char* format, ...)
     live.suspicious = true;
 }
 
-static btc_bool is_command(const btc_p2p_msg_hdr* hdr, const char* command)
+static bool is_command(const btc_p2p_msg_hdr* hdr, const char* command)
 {
     return strncmp(hdr->command, command, sizeof(hdr->command)) == 0;
 }
@@ -293,7 +293,7 @@ static void received_cb(struct evbuffer* buffer, const struct evbuffer_cb_info* 
 }
 
 /* libbtc delivers a message: it has to be exactly the next one in the stream */
-static btc_bool parse_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
+static bool parse_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
 {
     live_peer* peer = peer_of(node);
     btc_p2p_msg_hdr expected;
@@ -336,7 +336,7 @@ typedef struct {
 
 /* parse a headers message, picks the header with the index pick % count
    returns false if it is malformed or not a chain */
-static btc_bool parse_headers(struct const_buffer buf, unsigned int pick, headers_info* info)
+static bool parse_headers(struct const_buffer buf, unsigned int pick, headers_info* info)
 {
     memset(info, 0, sizeof(*info));
     if (!deser_varlen(&info->count, &buf) || info->count > MAX_HEADERS_RESULTS)
@@ -393,7 +393,7 @@ static void check_block(live_peer* peer, struct const_buffer buf)
         size_t consumed = 0;
         btc_tx* tx = btc_tx_new();
         cstring* ser = cstr_new_sz(1024);
-        btc_bool ok = btc_tx_deserialize(buf.p, buf.len, tx, &consumed, true) && consumed > 0 && consumed <= buf.len;
+        bool ok = btc_tx_deserialize(buf.p, buf.len, tx, &consumed, true) && consumed > 0 && consumed <= buf.len;
         if (ok) {
             btc_tx_serialize(ser, tx, true);
             btc_tx_hash(tx, hashes + (size_t)i * BTC_HASH_LENGTH);
@@ -512,10 +512,10 @@ static void spv_message(live_peer* peer, btc_node* node, btc_p2p_msg_hdr* hdr, s
 
     headers_info info;
     struct const_buffer payload = {buf->p, hdr->data_len};
-    const btc_bool valid = parse_headers(payload, 0, &info);
+    const bool valid = parse_headers(payload, 0, &info);
     const btc_blockindex* tip = live.client->headers_db->getchaintip(live.client->headers_db_ctx);
     const uint32_t height = tip->height;
-    const btc_bool connects = valid && info.count > 0 && memcmp(info.prev, tip->hash, sizeof(uint256)) == 0;
+    const bool connects = valid && info.count > 0 && memcmp(info.prev, tip->hash, sizeof(uint256)) == 0;
 
     live.spv_postcmd(node, hdr, buf);
 
@@ -629,7 +629,7 @@ static void fill_pool(vector* pool)
 }
 
 /* returns false if there are no peers */
-static btc_bool run_round(vector* pool)
+static bool run_round(vector* pool)
 {
     live.spv = live.mode == MODE_SPV || (live.mode == MODE_MIXED && rng_range(3) == 0);
     live.suspicious = live.complete = false;
@@ -729,7 +729,7 @@ static btc_bool run_round(vector* pool)
 
     fclose(live.log);
     live.log = NULL;
-    const btc_bool keep = live.keep || live.suspicious;
+    const bool keep = live.keep || live.suspicious;
     if (!keep)
         unlink(live.log_path);
     for (int i = 0; i < live.peer_count; i++) {

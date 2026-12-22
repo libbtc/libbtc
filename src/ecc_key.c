@@ -48,7 +48,7 @@ void btc_privkey_init(btc_key* privkey)
 }
 
 
-btc_bool btc_privkey_is_valid(const btc_key* privkey)
+bool btc_privkey_is_valid(const btc_key* privkey)
 {
     if (!privkey) {
         return false;
@@ -63,13 +63,13 @@ void btc_privkey_cleanse(btc_key* privkey)
 }
 
 
-btc_bool btc_privkey_gen(btc_key* privkey)
+bool btc_privkey_gen(btc_key* privkey)
 {
     if (privkey == NULL)
         return false;
 
     do {
-        const btc_bool res = btc_random_bytes(privkey->privkey, BTC_ECKEY_PKEY_LENGTH, 0);
+        const bool res = btc_random_bytes(privkey->privkey, BTC_ECKEY_PKEY_LENGTH, 0);
         if (!res) {
             /* never leave something behind that could be used as key */
             btc_privkey_cleanse(privkey);
@@ -80,10 +80,10 @@ btc_bool btc_privkey_gen(btc_key* privkey)
 }
 
 
-btc_bool btc_privkey_verify_pubkey(btc_key* privkey, btc_pubkey* pubkey)
+bool btc_privkey_verify_pubkey(btc_key* privkey, btc_pubkey* pubkey)
 {
     uint256 rnddata, hash;
-    const btc_bool res = btc_random_bytes(rnddata, BTC_HASH_LENGTH, 0);
+    const bool res = btc_random_bytes(rnddata, BTC_HASH_LENGTH, 0);
     if (!res)
         return false;
     btc_hash(rnddata, BTC_HASH_LENGTH, hash);
@@ -97,7 +97,7 @@ btc_bool btc_privkey_verify_pubkey(btc_key* privkey, btc_pubkey* pubkey)
     return btc_pubkey_verify_sig(pubkey, hash, sig, siglen);
 }
 
-btc_bool btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* chain, char *privkey_wif, size_t *strsize_inout) {
+bool btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* chain, char *privkey_wif, size_t *strsize_inout) {
     uint8_t pkeybase58c[34];
 
     if (*strsize_inout == 0)
@@ -115,11 +115,11 @@ btc_bool btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* c
     return ret > 0;
 }
 
-btc_bool btc_privkey_decode_wif(const char *privkey_wif, const btc_chainparams* chain, btc_key* privkey) {
+bool btc_privkey_decode_wif(const char *privkey_wif, const btc_chainparams* chain, btc_key* privkey) {
     /* version byte, private key, compression flag */
     const int payload_len = 1 + BTC_ECKEY_PKEY_LENGTH + 1;
     uint8_t privkey_data[128];
-    btc_bool ret = false;
+    bool ret = false;
 
     if (!privkey_wif || !privkey)
         return false;
@@ -158,7 +158,7 @@ unsigned int btc_pubkey_get_length(unsigned char ch_header)
 }
 
 
-btc_bool btc_pubkey_is_valid(const btc_pubkey* pubkey)
+bool btc_pubkey_is_valid(const btc_pubkey* pubkey)
 {
     return btc_ecc_verify_pubkey(pubkey->pubkey, pubkey->compressed);
 }
@@ -182,7 +182,7 @@ void btc_pubkey_get_hash160(const btc_pubkey* pubkey, uint160 hash160)
 }
 
 
-btc_bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* strsize)
+bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* strsize)
 {
     const size_t len = pubkey->compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH;
     /* two characters per byte and the NUL */
@@ -194,7 +194,7 @@ btc_bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* strsize
 }
 
 
-btc_bool btc_pubkey_from_key(const btc_key* privkey, btc_pubkey* pubkey_inout)
+bool btc_pubkey_from_key(const btc_key* privkey, btc_pubkey* pubkey_inout)
 {
     if (pubkey_inout == NULL || privkey == NULL)
         return false;
@@ -207,23 +207,23 @@ btc_bool btc_pubkey_from_key(const btc_key* privkey, btc_pubkey* pubkey_inout)
 }
 
 
-btc_bool btc_key_sign_hash(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen)
+bool btc_key_sign_hash(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen)
 {
     return btc_ecc_sign(privkey->privkey, hash, sigout, outlen);
 }
 
 
-btc_bool btc_key_sign_hash_compact(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen)
+bool btc_key_sign_hash_compact(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen)
 {
     return btc_ecc_sign_compact(privkey->privkey, hash, sigout, outlen);
 }
 
-btc_bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen, int* recid)
+bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen, int* recid)
 {
     return btc_ecc_sign_compact_recoverable(privkey->privkey, hash, sigout, outlen, recid);
 }
 
-btc_bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, int recid, btc_pubkey* pubkey)
+bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, int recid, btc_pubkey* pubkey)
 {
     uint8_t pubkeybuf[128];
     size_t outlen = 128;
@@ -236,7 +236,7 @@ btc_bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 has
     return 1;
 }
 
-btc_bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, unsigned char* sigder, int len)
+bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, unsigned char* sigder, int len)
 {
     return btc_ecc_verify_sig(pubkey->pubkey, pubkey->compressed, hash, sigder, len);
 }
@@ -244,13 +244,13 @@ btc_bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, uns
 /* An all-zero public key is what a failed key derivation leaves behind. It must
    not turn into an address that looks valid but that nobody can spend from.
    (this is only a check of the format, see btc_pubkey_is_valid) */
-static btc_bool pubkey_has_valid_header(const btc_pubkey* pubkey)
+static bool pubkey_has_valid_header(const btc_pubkey* pubkey)
 {
     return btc_pubkey_get_length(pubkey->pubkey[0]) ==
            (pubkey->compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
 }
 
-btc_bool btc_pubkey_getaddr_p2sh_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
+bool btc_pubkey_getaddr_p2sh_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
     addrout[0] = 0;
     /* segwit is only defined for compressed public keys */
     if (!pubkey->compressed || !pubkey_has_valid_header(pubkey))
@@ -268,7 +268,7 @@ btc_bool btc_pubkey_getaddr_p2sh_p2wpkh(const btc_pubkey* pubkey, const btc_chai
     return btc_p2sh_addr_from_hash160(scripthash, chain, addrout, BTC_ADDRESS_MAX_SIZE);
 }
 
-btc_bool btc_pubkey_getaddr_p2pkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
+bool btc_pubkey_getaddr_p2pkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
     addrout[0] = 0;
     if (!pubkey_has_valid_header(pubkey))
         return false;
@@ -278,7 +278,7 @@ btc_bool btc_pubkey_getaddr_p2pkh(const btc_pubkey* pubkey, const btc_chainparam
     return btc_p2pkh_addr_from_hash160(hash160, chain, addrout, BTC_ADDRESS_MAX_SIZE);
 }
 
-btc_bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
+bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
     addrout[0] = 0;
     /* segwit is only defined for compressed public keys */
     if (!pubkey->compressed || !pubkey_has_valid_header(pubkey))
@@ -289,7 +289,7 @@ btc_bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainpara
     return btc_p2wpkh_addr_from_hash160(hash160, chain, addrout);
 }
 
-btc_bool btc_pubkey_getaddr_p2tr(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
+bool btc_pubkey_getaddr_p2tr(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
     addrout[0] = 0;
     /* the same rule as for segwit version 0, BIP86 derives compressed public keys */
     if (!pubkey->compressed || !pubkey_has_valid_header(pubkey))

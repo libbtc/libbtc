@@ -44,11 +44,11 @@ typedef struct btc_spv_client_
     btc_node_group *nodegroup;
     uint64_t last_headersrequest_time;
     uint64_t oldest_item_of_interest; /* oldest key birthday (or similar) */
-    btc_bool use_checkpoints; /* if false, the client will create a headers chain starting from genesis */
+    bool use_checkpoints; /* if false, the client will create a headers chain starting from genesis */
     const btc_chainparams *chainparams;
     int stateflags;
     uint64_t last_statecheck_time;
-    btc_bool called_sync_completed;
+    bool called_sync_completed;
 
     void *headers_db_ctx; /* flexible headers db context */
     const btc_headers_db_interface *headers_db; /* headers db interface */
@@ -65,7 +65,7 @@ typedef struct btc_spv_client_
 
     /* callback when the header message has been processed */
     /* return false will abort further logic (like continue loading headers, etc.) */
-    btc_bool (*header_message_processed)(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip);
+    bool (*header_message_processed)(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip);
 
     /* callback, executed on each transaction (when getting a block, merkle-block txns or inv txns) */
     void (*sync_transaction)(void *ctx, btc_tx *tx, unsigned int pos, btc_blockindex *blockindex);
@@ -73,11 +73,11 @@ typedef struct btc_spv_client_
 } btc_spv_client;
 
 
-LIBBTC_API btc_spv_client* btc_spv_client_new(const btc_chainparams *params, btc_bool debug, btc_bool headers_memonly);
+LIBBTC_API btc_spv_client* btc_spv_client_new(const btc_chainparams *params, bool debug, bool headers_memonly);
 LIBBTC_API void btc_spv_client_free(btc_spv_client *client);
 
 /* load the eventually existing headers db */
-LIBBTC_API btc_bool btc_spv_client_load(btc_spv_client *client, const char *file_path);
+LIBBTC_API bool btc_spv_client_load(btc_spv_client *client, const char *file_path);
 
 /* discover peers or set peers by IP(s) (CSV) */
 LIBBTC_API void btc_spv_client_discover_peers(btc_spv_client *client, const char *ips);
@@ -86,7 +86,7 @@ LIBBTC_API void btc_spv_client_discover_peers(btc_spv_client *client, const char
 LIBBTC_API void btc_spv_client_runloop(btc_spv_client *client);
 
 /* try to request headers from a single node in the nodegroup */
-LIBBTC_API btc_bool btc_net_spv_request_headers(btc_spv_client *client);
+LIBBTC_API bool btc_net_spv_request_headers(btc_spv_client *client);
 
 LIBBTC_END_DECL
 

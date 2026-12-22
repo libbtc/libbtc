@@ -83,7 +83,7 @@ static bool showError(const char* er)
     return 1;
 }
 
-btc_bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
+bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
     (void)client;
     (void)node;
     if (newtip) {
@@ -92,7 +92,7 @@ btc_bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *
     return true;
 }
 
-static btc_bool quit_when_synced = true;
+static bool quit_when_synced = true;
 void spv_sync_completed(btc_spv_client* client) {
     printf("Sync completed, at height %d\n", client->headers_db->getchaintip(client->headers_db_ctx)->height);
     if (quit_when_synced) {
@@ -110,7 +110,7 @@ int main(int argc, char* argv[])
     int opt = 0;
     char* data = 0;
     char* ips = 0;
-    btc_bool debug = false;
+    bool debug = false;
     int timeout = 15;
     int maxnodes = 10;
     char* dbfile = 0;
@@ -168,8 +168,8 @@ int main(int argc, char* argv[])
         #if WITH_WALLEt
         btc_wallet *wallet = btc_wallet_new(chain);
         int error;
-        btc_bool created;
-        btc_bool res = btc_wallet_load(wallet, "wallet.db", &error, &created);
+        bool created;
+        bool res = btc_wallet_load(wallet, "wallet.db", &error, &created);
         if (!res) {
             fprintf(stdout, "Loading wallet failed\n");
             exit(EXIT_FAILURE);

@@ -41,7 +41,7 @@ enum {
 
 /* IPv4 addresses are mapped to 16bytes with a prefix of 10 x 0x00 + 2 x 0xff */
 static const uint8_t BTC_IPV4_PREFIX[12] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff};
-static inline btc_bool is_ipv4_mapped(const unsigned char* ipaddr)
+static inline bool is_ipv4_mapped(const unsigned char* ipaddr)
 {
     return memcmp(ipaddr, BTC_IPV4_PREFIX, 12) == 0;
 }
@@ -84,7 +84,7 @@ cstring* btc_p2p_message_new(const unsigned char netmagic[4], const char* comman
     return s;
 }
 
-btc_bool btc_p2p_deser_addr(unsigned int protocol_version, btc_p2p_address* addr, struct const_buffer* buf)
+bool btc_p2p_deser_addr(unsigned int protocol_version, btc_p2p_address* addr, struct const_buffer* buf)
 {
     if (protocol_version >= BTC_ADDR_TIME_VERSION) {
         if (!deser_u32(&addr->time, buf))
@@ -145,7 +145,7 @@ void btc_p2paddr_to_addr(btc_p2p_address* p2p_addr, struct sockaddr* addr_out)
     }
 }
 
-void btc_p2p_msg_version_init(btc_p2p_version_msg* msg, const btc_p2p_address* addrFrom, const btc_p2p_address* addrTo, const char* strSubVer, btc_bool relay)
+void btc_p2p_msg_version_init(btc_p2p_version_msg* msg, const btc_p2p_address* addrFrom, const btc_p2p_address* addrTo, const char* strSubVer, bool relay)
 {
     memset(msg, 0, sizeof(*msg));
     msg->version = BTC_PROTOCOL_VERSION;
@@ -180,7 +180,7 @@ void btc_p2p_msg_version_ser(btc_p2p_version_msg* msg, cstring* buf)
     cstr_append_c(buf, msg->relay);
 }
 
-btc_bool btc_p2p_msg_version_deser(btc_p2p_version_msg* msg, struct const_buffer* buf)
+bool btc_p2p_msg_version_deser(btc_p2p_version_msg* msg, struct const_buffer* buf)
 {
     memset(msg, 0, sizeof(*msg));
     if (!deser_s32(&msg->version, buf))
@@ -236,7 +236,7 @@ void btc_p2p_msg_inv_ser(btc_p2p_inv_msg* msg, cstring* buf)
     ser_bytes(buf, msg->hash, BTC_HASH_LENGTH);
 }
 
-btc_bool btc_p2p_msg_inv_deser(btc_p2p_inv_msg* msg, struct const_buffer* buf)
+bool btc_p2p_msg_inv_deser(btc_p2p_inv_msg* msg, struct const_buffer* buf)
 {
     memset(msg, 0, sizeof(*msg));
     if (!deser_u32(&msg->type, buf))
@@ -262,7 +262,7 @@ void btc_p2p_msg_getheaders(vector* blocklocators, uint256 hashstop, cstring* s)
         ser_bytes(s, NULLHASH, BTC_HASH_LENGTH);
 }
 
-btc_bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struct const_buffer* buf)
+bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struct const_buffer* buf)
 {
     int32_t version;
     uint32_t vsize;

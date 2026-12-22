@@ -59,7 +59,7 @@ int btc_header_compare(const void *l, const void *r)
     return 0;
 }
 
-btc_headers_db* btc_headers_db_new(const btc_chainparams* chainparams, btc_bool inmem_only) {
+btc_headers_db* btc_headers_db_new(const btc_chainparams* chainparams, bool inmem_only) {
     btc_headers_db* db;
     db = btc_calloc(1, sizeof(*db));
 
@@ -99,7 +99,7 @@ void btc_headers_db_free(btc_headers_db* db) {
     btc_free(db);
 }
 
-btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
+bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
     if (!db->read_write_file) {
         /* stop at this point if we do inmem only */
         return 1;
@@ -117,7 +117,7 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
     }
 
     struct stat buffer;
-    btc_bool create = true;
+    bool create = true;
     if (stat(file_path_local, &buffer) == 0)
         create = false;
 
@@ -146,7 +146,7 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
             return false;
         }
     }
-    btc_bool firstblock = true;
+    bool firstblock = true;
     size_t connected_headers_count = 0;
     if (db->headers_tree_file && !create)
     {
@@ -167,7 +167,7 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
                     //TODO: test hack, remove me
                     continue;
                 }
-                btc_bool connected;
+                bool connected;
                 if (firstblock)
                 {
                     btc_blockindex *chainheader = btc_calloc(1, sizeof(btc_blockindex));
@@ -203,7 +203,7 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
     return (db->headers_tree_file != NULL);
 }
 
-btc_bool btc_headers_db_write(btc_headers_db* db, btc_blockindex *blockindex) {
+bool btc_headers_db_write(btc_headers_db* db, btc_blockindex *blockindex) {
     cstring *rec = cstr_new_sz(100);
     ser_u256(rec, blockindex->hash);
     ser_u32(rec, blockindex->height);
@@ -214,7 +214,7 @@ btc_bool btc_headers_db_write(btc_headers_db* db, btc_blockindex *blockindex) {
     return (res == 1);
 }
 
-btc_blockindex * btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buffer *buf, btc_bool load_process, btc_bool *connected) {
+btc_blockindex * btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buffer *buf, bool load_process, bool *connected) {
     *connected = false;
 
     btc_blockindex *blockindex = btc_calloc(1, sizeof(btc_blockindex));
@@ -338,7 +338,7 @@ btc_blockindex * btc_headersdb_getchaintip(btc_headers_db* db) {
     return db->chaintip;
 }
 
-btc_bool btc_headersdb_disconnect_tip(btc_headers_db* db) {
+bool btc_headersdb_disconnect_tip(btc_headers_db* db) {
     if (db->chaintip->prev)
     {
         btc_blockindex *oldtip = db->chaintip;
@@ -351,7 +351,7 @@ btc_bool btc_headersdb_disconnect_tip(btc_headers_db* db) {
     return false;
 }
 
-btc_bool btc_headersdb_has_checkpoint_start(btc_headers_db* db) {
+bool btc_headersdb_has_checkpoint_start(btc_headers_db* db) {
     return (db->chainbottom->height != 0);
 }
 

@@ -19,7 +19,7 @@ void test_random_init_cb(void)
 }
 
 
-btc_bool test_random_bytes_cb(uint8_t* buf, uint32_t len, const uint8_t update_seed) {
+bool test_random_bytes_cb(uint8_t* buf, uint32_t len, const uint8_t update_seed) {
 
     (void)(update_seed);
     for (uint32_t i = 0; i < len; i++) {

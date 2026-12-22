@@ -155,7 +155,7 @@ static void print_hex(const char* name, const void* data, size_t len)
 
 /* The hash that btc_tx_sign_input signs. P2WPKH signs the script code of BIP143, and P2SH is
    the P2SH-P2WPKH of the key, so it needs the key. */
-static btc_bool ecdsa_sighash(const btc_tx* tx, const cstring* script, uint64_t amount, const btc_key* key, int index, int sighashtype, uint256 hash)
+static bool ecdsa_sighash(const btc_tx* tx, const cstring* script, uint64_t amount, const btc_key* key, int index, int sighashtype, uint256 hash)
 {
     const enum btc_tx_out_type type = btc_script_classify(script, NULL);
     uint160 hash160;
@@ -172,7 +172,7 @@ static btc_bool ecdsa_sighash(const btc_tx* tx, const cstring* script, uint64_t 
     }
     cstring* script_code = cstr_new_sz(25);
     btc_script_build_p2pkh(script_code, hash160);
-    const btc_bool ok = btc_tx_sighash(tx, script_code, index, sighashtype, amount, SIGVERSION_WITNESS_V0, hash);
+    const bool ok = btc_tx_sighash(tx, script_code, index, sighashtype, amount, SIGVERSION_WITNESS_V0, hash);
     cstr_free(script_code, true);
     return ok;
 }
@@ -182,8 +182,8 @@ static btc_bool ecdsa_sighash(const btc_tx* tx, const cstring* script, uint64_t 
 static const char* print_and_sign(btc_tx* tx, const cstring* script, const uint64_t* amount, const vector* spent_outputs, int index, int sighashtype, const btc_key* key)
 {
     const enum btc_tx_out_type type = btc_script_classify(script, NULL);
-    const btc_bool is_taproot = type == BTC_TX_WITNESS_V1_TAPROOT;
-    const btc_bool is_segwit = type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_SCRIPTHASH;
+    const bool is_taproot = type == BTC_TX_WITNESS_V1_TAPROOT;
+    const bool is_segwit = type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_SCRIPTHASH;
     uint256 sighash;
 
     if (is_taproot && !spent_outputs)
@@ -191,8 +191,8 @@ static const char* print_and_sign(btc_tx* tx, const cstring* script, const uint6
     /* SIGHASH_DEFAULT only exists for Taproot, btc_tx_sign_input_prevouts replaces it with SIGHASH_ALL */
     if (sighashtype < 0 || (sighashtype == SIGHASH_DEFAULT && spent_outputs))
         sighashtype = is_taproot ? SIGHASH_DEFAULT : SIGHASH_ALL;
-    const btc_bool hash_ok = is_taproot ? btc_tx_sighash_taproot(tx, spent_outputs, NULL, index, sighashtype, sighash) :
-                                          ecdsa_sighash(tx, script, amount ? *amount : 0, key, index, sighashtype, sighash);
+    const bool hash_ok = is_taproot ? btc_tx_sighash_taproot(tx, spent_outputs, NULL, index, sighashtype, sighash) :
+                                      ecdsa_sighash(tx, script, amount ? *amount : 0, key, index, sighashtype, sighash);
     if (!hash_ok && !(type == BTC_TX_SCRIPTHASH && !key))
         return "Creating the signature hash failed (invalid script or sighashtype)";
 
@@ -531,8 +531,8 @@ int main(int argc, char* argv[])
                 char* keypathnew = btc_malloc(keypathnew_size);
                 snprintf(keypathnew, keypathnew_size, "%.*s%llu%s", posanum - 1, keypath, (unsigned long long)i, &keypath[end]);
 
-                btc_bool derived = hd_derive(chain, pkey, keypathnew, newextkey, sizeout) &&
-                                   hd_print_node(chain, newextkey);
+                bool derived = hd_derive(chain, pkey, keypathnew, newextkey, sizeout) &&
+                               hd_print_node(chain, newextkey);
                 btc_free(keypathnew);
                 if (!derived)
                     return showError("Deriving child key failed\n");

@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char* p2wpkh_address, char* p2tr_address)
+bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char* p2wpkh_address, char* p2tr_address)
 {
     if (!pubkey_hex || strlen(pubkey_hex) != BTC_ECKEY_COMPRESSED_LENGTH * 2)
         return false;
@@ -40,7 +40,7 @@ btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_
            btc_pubkey_getaddr_p2tr(&pubkey, chain, p2tr_address);
 }
 
-btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout)
+bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout)
 {
     btc_key key;
     btc_privkey_init(&key);
@@ -49,19 +49,19 @@ btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privke
 
     btc_pubkey pubkey;
     btc_pubkey_init(&pubkey);
-    btc_bool ret = btc_pubkey_from_key(&key, &pubkey) &&
-                   btc_pubkey_get_hex(&pubkey, pubkey_hex, sizeout);
+    bool ret = btc_pubkey_from_key(&key, &pubkey) &&
+               btc_pubkey_get_hex(&pubkey, pubkey_hex, sizeout);
     btc_privkey_cleanse(&key);
     btc_pubkey_cleanse(&pubkey);
     return ret;
 }
 
-btc_bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex_or_null)
+bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex_or_null)
 {
     btc_key key;
     btc_privkey_init(&key);
-    btc_bool ret = btc_privkey_gen(&key) &&
-                   btc_privkey_encode_wif(&key, chain, privkey_wif, &strsize_wif);
+    bool ret = btc_privkey_gen(&key) &&
+               btc_privkey_encode_wif(&key, chain, privkey_wif, &strsize_wif);
 
     // also export the hex privkey if use had passed in a valid pointer
     // will always export 32 bytes
@@ -71,25 +71,25 @@ btc_bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t 
     return ret;
 }
 
-btc_bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize)
+bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize)
 {
     btc_hdnode node;
     uint8_t seed[32];
-    btc_bool ret = btc_random_bytes(seed, sizeof(seed), true) &&
-                   btc_hdnode_from_seed(seed, sizeof(seed), &node) &&
-                   btc_hdnode_serialize_private(&node, chain, masterkeyhex, strsize);
+    bool ret = btc_random_bytes(seed, sizeof(seed), true) &&
+               btc_hdnode_from_seed(seed, sizeof(seed), &node) &&
+               btc_hdnode_serialize_private(&node, chain, masterkeyhex, strsize);
     btc_mem_zero(seed, sizeof(seed));
     btc_mem_zero(&node, sizeof(node));
     return ret;
 }
 
-btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
+bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
 {
     btc_hdnode node;
     if (!nodeser || !btc_hdnode_deserialize(nodeser, chain, &node))
         return false;
 
-    btc_bool ret = false;
+    bool ret = false;
     char privkey_wif[128] = {0};
     char pubkey_hex[128] = {0};
     char extpub[128] = {0};
@@ -100,7 +100,7 @@ btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
     btc_privkey_init(&key);
 
     /* collect everything before printing, there should be no partial output */
-    const btc_bool has_privkey = btc_hdnode_has_privkey(&node);
+    const bool has_privkey = btc_hdnode_has_privkey(&node);
     if (has_privkey) {
         size_t wifsize = sizeof(privkey_wif);
         memcpy(key.privkey, node.private_key, BTC_ECKEY_PKEY_LENGTH);
@@ -140,7 +140,7 @@ out:
     return ret;
 }
 
-btc_bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* keypath, char* extkeyout, size_t extkeyout_size)
+bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* keypath, char* extkeyout, size_t extkeyout_size)
 {
     if (!keypath || !masterkey || !extkeyout)
         return false;
@@ -150,10 +150,10 @@ btc_bool hd_derive(const btc_chainparams* chain, const char* masterkey, const ch
         return false;
 
     //check if we only have the publickey
-    const btc_bool pubckd = !btc_hdnode_has_privkey(&node);
+    const bool pubckd = !btc_hdnode_has_privkey(&node);
 
     //derive child key, use pubckd or privckd
-    btc_bool ret = btc_hd_generate_key(&nodenew, keypath, pubckd ? node.public_key : node.private_key, node.chain_code, pubckd);
+    bool ret = btc_hd_generate_key(&nodenew, keypath, pubckd ? node.public_key : node.private_key, node.chain_code, pubckd);
 
     if (ret) {
         /* btc_hd_generate_key treats the given key as master key (depth 0) */

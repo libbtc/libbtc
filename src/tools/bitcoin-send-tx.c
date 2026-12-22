@@ -78,7 +78,7 @@ static bool showError(const char* er)
     return 1;
 }
 
-btc_bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, btc_bool debug);
+bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug);
 
 int main(int argc, char* argv[])
 {
@@ -167,7 +167,7 @@ struct broadcast_ctx {
     uint64_t start_time;
 };
 
-static btc_bool broadcast_timer_cb(btc_node* node, uint64_t* now)
+static bool broadcast_timer_cb(btc_node* node, uint64_t* now)
 {
     struct broadcast_ctx* ctx = (struct broadcast_ctx*)node->nodegroup->ctx;
 
@@ -226,7 +226,7 @@ void broadcast_handshake_done(struct btc_node_* node)
     ctx->inved_to_peers++;
 }
 
-btc_bool broadcast_should_connect_more(btc_node* node)
+bool broadcast_should_connect_more(btc_node* node)
 {
     struct broadcast_ctx* ctx = (struct broadcast_ctx*)node->nodegroup->ctx;
     node->nodegroup->log_write_cb("check if more nodes are required (connected to already: %d)\n", ctx->connected_to_peers);
@@ -297,7 +297,7 @@ void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct con
     }
 }
 
-btc_bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, btc_bool debug)
+bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug)
 {
     struct broadcast_ctx ctx;
     ctx.tx = tx;

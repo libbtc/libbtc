@@ -44,7 +44,7 @@
 #endif
 
 void btc_random_init_internal(void);
-btc_bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed);
+bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed);
 
 static const btc_rnd_mapper default_rnd_mapper = {btc_random_init_internal, btc_random_bytes_internal};
 static btc_rnd_mapper current_rnd_mapper = {btc_random_init_internal, btc_random_bytes_internal};
@@ -64,7 +64,7 @@ void btc_random_init(void)
     current_rnd_mapper.btc_random_init();
 }
 
-btc_bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     return current_rnd_mapper.btc_random_bytes(buf, len, update_seed);
 }
@@ -72,14 +72,14 @@ btc_bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 void btc_random_init_internal(void) {}
 
 /* never returns true unless all len bytes have been filled by the system RNG */
-btc_bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)update_seed; //unused
 #ifdef WIN32
     HCRYPTPROV hProvider;
     if (!CryptAcquireContextW(&hProvider, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
         return false;
-    btc_bool ret = CryptGenRandom(hProvider, len, buf) ? true : false;
+    bool ret = CryptGenRandom(hProvider, len, buf) ? true : false;
     CryptReleaseContext(hProvider, 0);
     if (!ret)
         btc_mem_zero(buf, len);

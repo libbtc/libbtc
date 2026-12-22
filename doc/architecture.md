@@ -131,7 +131,7 @@ There are two different keys, and they are easy to mix up. The *internal key* be
 A Taproot signature commits to the amounts and scripts of **all** outputs that the transaction spends, also for the inputs of other people. So the functions need a vector with one `btc_tx_out` for each input, in the same order. This example signs all inputs of a transaction with the same key. They can have different types: P2PKH, P2WPKH, P2SH-P2WPKH and P2TR without scripts (BIP86).
 
 ```c
-btc_bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
+bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
 {
     btc_tx_sighash_cache cache;
     if (!btc_tx_sighash_cache_init(&cache, tx, spent_outputs))
@@ -176,11 +176,11 @@ cstring* signature = cstr_new_sz(65);
 cstring* control_block = cstr_new_sz(65);
 vector* stack = vector_new(1, NULL);
 vector_add(stack, signature);
-btc_bool ok = btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script_a, leaf_hash) &&
-              btc_tx_sign_tapscript(tx, spent_outputs, NULL, 0, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR,
-                                    SIGHASH_DEFAULT, signature) == BTC_SIGN_OK &&
-              btc_taproot_control_block(leaves, 2, 0, internal_key, control_block) &&
-              btc_tx_set_tapscript_witness(tx, spent_outputs, 0, stack, script_a, control_block);
+bool ok = btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script_a, leaf_hash) &&
+          btc_tx_sign_tapscript(tx, spent_outputs, NULL, 0, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR,
+                                SIGHASH_DEFAULT, signature) == BTC_SIGN_OK &&
+          btc_taproot_control_block(leaves, 2, 0, internal_key, control_block) &&
+          btc_tx_set_tapscript_witness(tx, spent_outputs, 0, stack, script_a, control_block);
 vector_free(stack, true);
 cstr_free(control_block, true);
 cstr_free(signature, true);
@@ -203,6 +203,8 @@ These changes break the API or the build of an application. They are collected f
 | `safe_malloc` | `btc_malloc`, which can use a custom allocator |
 | `<logdb/*.h>` | Removed, see [liblogdb](https://github.com/liblogdb/liblogdb) |
 | `WITH_LOGDB` | Removed |
+| `btc_bool`, a `uint8_t` | `bool` of `<stdbool.h>`. Replace the name, and compile the application again, because parameters are passed differently. A pointer to an `uint8_t` isn't accepted any more. Callbacks, such as those of `btc_rnd_mapper`, must return `bool` |
+| `btc.h` defined `true` and `false` | They come from `<stdbool.h>` |
 | `<btc/portable_endian.h>` (`htole32`, `be64toh`, ...), which `serialize.h` included | Removed. On Windows, `serialize.h` doesn't include `winsock2.h` any more either. Use the functions of your system, or shifts like in [crypto_common.h](../src/crypto_common.h) |
 | `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
 | `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |

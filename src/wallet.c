@@ -141,7 +141,7 @@ void btc_wallet_wtx_serialize(cstring* s, const btc_wtx* wtx)
     btc_tx_serialize(s, wtx->tx, true);
 }
 
-btc_bool btc_wallet_wtx_deserialize(btc_wtx* wtx, struct const_buffer* buf)
+bool btc_wallet_wtx_deserialize(btc_wtx* wtx, struct const_buffer* buf)
 {
     deser_u32(&wtx->height, buf);
     deser_u256(wtx->tx_hash_cache, buf);
@@ -176,7 +176,7 @@ void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams *params, cons
     ser_str(s, strbuf, sizeof(strbuf));
 }
 
-btc_bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams *params, struct const_buffer* buf) {
+bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams *params, struct const_buffer* buf) {
     deser_bytes(&whdnode->pubkeyhash, buf, sizeof(uint160));
     char strbuf[196];
     if (!deser_str(strbuf, buf, sizeof(strbuf))) return false;
@@ -248,7 +248,7 @@ void btc_wallet_free(btc_wallet* wallet)
     btc_free(wallet);
 }
 
-btc_bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, btc_bool *created)
+bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool *created)
 {
     (void)(error);
     if (!wallet)
@@ -352,7 +352,7 @@ btc_bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, 
     return true;
 }
 
-btc_bool btc_wallet_flush(btc_wallet* wallet)
+bool btc_wallet_flush(btc_wallet* wallet)
 {
     btc_file_commit(wallet->dbfile);
     return true;
@@ -470,7 +470,7 @@ btc_wallet_hdnode* btc_wallet_find_hdnode_byaddr(btc_wallet* wallet, const char*
     return needle;
 }
 
-btc_bool btc_wallet_add_wtx_move(btc_wallet* wallet, btc_wtx* wtx)
+bool btc_wallet_add_wtx_move(btc_wallet* wallet, btc_wtx* wtx)
 {
     if (!wallet || !wtx)
         return false;
@@ -503,7 +503,7 @@ btc_bool btc_wallet_add_wtx_move(btc_wallet* wallet, btc_wtx* wtx)
     return true;
 }
 
-btc_bool btc_wallet_have_key(btc_wallet* wallet, uint160 hash160)
+bool btc_wallet_have_key(btc_wallet* wallet, uint160 hash160)
 {
     if (!wallet)
         return false;
@@ -562,11 +562,11 @@ int64_t btc_wallet_wtx_get_credit(btc_wallet* wallet, btc_wtx* wtx)
     return credit;
 }
 
-btc_bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out)
+bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out)
 {
     if (!wallet || !tx_out) return false;
 
-    btc_bool ismine = false;
+    bool ismine = false;
 
     vector* vec = vector_new(16, free);
     enum btc_tx_out_type type2 = btc_script_classify(tx_out->script_pubkey, vec);
@@ -584,7 +584,7 @@ btc_bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out)
     return ismine;
 }
 
-btc_bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx *tx)
+bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx *tx)
 {
     if (!wallet || !tx) return false;
     if (tx->vout) {
@@ -627,7 +627,7 @@ int64_t btc_wallet_get_debit_tx(btc_wallet *wallet, const btc_tx *tx) {
     return debit;
 }
 
-btc_bool btc_wallet_is_from_me(btc_wallet *wallet, const btc_tx *tx)
+bool btc_wallet_is_from_me(btc_wallet *wallet, const btc_tx *tx)
 {
     return (btc_wallet_get_debit_tx(wallet, tx) > 0);
 }
@@ -652,7 +652,7 @@ void btc_wallet_add_to_spent(btc_wallet* wallet, btc_wtx* wtx) {
     }
 }
 
-btc_bool btc_wallet_is_spent(btc_wallet* wallet, uint256 hash, uint32_t n)
+bool btc_wallet_is_spent(btc_wallet* wallet, uint256 hash, uint32_t n)
 {
     if (!wallet)
         return false;
@@ -665,7 +665,7 @@ btc_bool btc_wallet_is_spent(btc_wallet* wallet, uint256 hash, uint32_t n)
     return false;
 }
 
-btc_bool btc_wallet_get_unspent(btc_wallet* wallet, vector* unspents)
+bool btc_wallet_get_unspent(btc_wallet* wallet, vector* unspents)
 {
     (void)(wallet);
     (void)(unspents);

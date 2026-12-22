@@ -18,14 +18,14 @@ void test_wallet()
     unlink(wallettmpfile);
     btc_wallet *wallet = btc_wallet_new(&btc_chainparams_main);
     int error;
-    btc_bool created;
+    bool created;
     u_assert_int_eq(btc_wallet_load(wallet, wallettmpfile, &error, &created), true);
 
     char *xpriv = "xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7";
 
     btc_hdnode node;
     btc_wallet_hdnode *node2, *node3;
-    btc_bool suc = btc_hdnode_deserialize(xpriv, &btc_chainparams_main, &node);
+    bool suc = btc_hdnode_deserialize(xpriv, &btc_chainparams_main, &node);
     u_assert_int_eq(suc, 1);
     btc_wallet_set_master_key_copy(wallet, &node);
 
@@ -165,12 +165,12 @@ void test_wallet()
     btc_wallet_free(wallet);
 }
 
-static btc_bool can_load_wallet(const char* path)
+static bool can_load_wallet(const char* path)
 {
     int error;
-    btc_bool created;
+    bool created;
     btc_wallet* wallet = btc_wallet_new(&btc_chainparams_main);
-    const btc_bool ok = btc_wallet_load(wallet, path, &error, &created);
+    const bool ok = btc_wallet_load(wallet, path, &error, &created);
     btc_wallet_free(wallet);
     return ok;
 }

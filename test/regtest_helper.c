@@ -364,7 +364,7 @@ static void print_spend(size_t index, const uint256 funding_txid)
 
 /* wrong_amount: the P2PKH output has a wrong amount while signing. It is not in the
    signature of the P2PKH input, but in those of all Taproot inputs. */
-static void print_mixed(const uint256 funding_txid, btc_bool wrong_amount)
+static void print_mixed(const uint256 funding_txid, bool wrong_amount)
 {
     btc_tx_sighash_cache cache;
     size_t i;

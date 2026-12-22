@@ -64,7 +64,7 @@ static int check_address(const char* str, const btc_chainparams* chain)
     btc_tx* tx = btc_tx_new();
     vector* found = vector_new(1, btc_free);
     char again[BTC_ADDRESS_MAX_SIZE] = "";
-    const btc_bool valid = btc_tx_add_address_out(tx, chain, 1234, str);
+    const bool valid = btc_tx_add_address_out(tx, chain, 1234, str);
 
     FUZZ_CHECK(tx->vout->len == (valid ? 1 : 0));
     if (valid) {

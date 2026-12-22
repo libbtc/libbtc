@@ -156,7 +156,7 @@ static void test_control_block(const uint8_t* data, size_t size)
         }
         valid &= btc_taproot_tweak_pubkey(data + 1, hash, output_key, &parity) != 0;
     }
-    const btc_bool fits = btc_taproot_verify_control_block(output_key, control, script);
+    const bool fits = btc_taproot_verify_control_block(output_key, control, script);
     FUZZ_CHECK((fits != 0) == (valid && parity == (data[0] & 1)));
     if (size) {
         control->str[0] ^= 1;

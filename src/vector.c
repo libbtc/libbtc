@@ -73,7 +73,7 @@ static void vector_free_data(vector* vec)
     vec->len = 0;
 }
 
-void vector_free(vector* vec, btc_bool free_array)
+void vector_free(vector* vec, bool free_array)
 {
     if (!vec)
         return;
@@ -85,7 +85,7 @@ void vector_free(vector* vec, btc_bool free_array)
     btc_free(vec);
 }
 
-static btc_bool vector_grow(vector* vec, size_t min_sz)
+static bool vector_grow(vector* vec, size_t min_sz)
 {
     size_t new_alloc = vec->alloc ? vec->alloc : 8;
     if (min_sz > VECTOR_MAX_ALLOC)
@@ -117,7 +117,7 @@ ssize_t vector_find(vector* vec, void* data)
     return -1;
 }
 
-btc_bool vector_add(vector* vec, void* data)
+bool vector_add(vector* vec, void* data)
 {
     if (vec->len == vec->alloc)
         if (!vector_grow(vec, vec->len + 1))
@@ -149,7 +149,7 @@ void vector_remove_idx(vector* vec, size_t pos)
     vector_remove_range(vec, pos, 1);
 }
 
-btc_bool vector_remove(vector* vec, void* data)
+bool vector_remove(vector* vec, void* data)
 {
     ssize_t idx = vector_find(vec, data);
     if (idx < 0)
@@ -159,7 +159,7 @@ btc_bool vector_remove(vector* vec, void* data)
     return true;
 }
 
-btc_bool vector_resize(vector* vec, size_t newsz)
+bool vector_resize(vector* vec, size_t newsz)
 {
     size_t i;
 

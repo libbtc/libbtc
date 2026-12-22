@@ -35,7 +35,7 @@
 
 LIBBTC_BEGIN_DECL
 
-static inline btc_bool btc_hash_is_empty(uint256 hash)
+static inline bool btc_hash_is_empty(uint256 hash)
 {
     return hash[0] == 0 && !memcmp(hash, hash + 1, BTC_HASH_LENGTH - 1);
 }
@@ -45,7 +45,7 @@ static inline void btc_hash_clear(uint256 hash)
     memset(hash, 0, BTC_HASH_LENGTH);
 }
 
-static inline btc_bool btc_hash_equal(uint256 hash_a, uint256 hash_b)
+static inline bool btc_hash_equal(uint256 hash_a, uint256 hash_b)
 {
     return (memcmp(hash_a, hash_b, BTC_HASH_LENGTH) == 0);
 }

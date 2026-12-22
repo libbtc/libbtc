@@ -220,7 +220,7 @@ btc_node* btc_node_new()
     return node;
 }
 
-btc_bool btc_node_set_ipport(btc_node* node, const char* ipport)
+bool btc_node_set_ipport(btc_node* node, const char* ipport)
 {
     int outlen = (int)sizeof(node->addr);
 
@@ -242,7 +242,7 @@ void btc_node_release_events(btc_node* node)
     }
 }
 
-btc_bool btc_node_missbehave(btc_node* node)
+bool btc_node_missbehave(btc_node* node)
 {
     node->nodegroup->log_write_cb("Mark node %d as missbehaved\n", node->nodeid);
     node->state |= NODE_MISSBEHAVED;
@@ -334,8 +334,8 @@ void btc_node_group_event_loop(btc_node_group* group)
        terminates the process by default. Ignore it while the loop is running
        (the write then fails with EPIPE), but respect a handler of the application */
     struct sigaction old_action;
-    btc_bool ignore_sigpipe = (sigaction(SIGPIPE, NULL, &old_action) == 0 &&
-                               !(old_action.sa_flags & SA_SIGINFO) && old_action.sa_handler == SIG_DFL);
+    bool ignore_sigpipe = (sigaction(SIGPIPE, NULL, &old_action) == 0 &&
+                           !(old_action.sa_flags & SA_SIGINFO) && old_action.sa_handler == SIG_DFL);
     if (ignore_sigpipe) {
         struct sigaction action = old_action;
         action.sa_handler = SIG_IGN;
@@ -369,9 +369,9 @@ int btc_node_group_amount_of_connected_nodes(btc_node_group* group, enum NODE_ST
     return cnt;
 }
 
-btc_bool btc_node_group_connect_next_nodes(btc_node_group* group)
+bool btc_node_group_connect_next_nodes(btc_node_group* group)
 {
-    btc_bool connected_at_least_to_one_node = false;
+    bool connected_at_least_to_one_node = false;
     int connect_amount = group->desired_amount_connected_nodes - btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED);
     if (connect_amount <= 0)
         return true;
@@ -431,7 +431,7 @@ void btc_node_connection_state_changed(btc_node* node)
         btc_node_release_events(node);
 
         /* connect to more nodes are required */
-        btc_bool should_connect_to_more_nodes = true;
+        bool should_connect_to_more_nodes = true;
         if (node->nodegroup->should_connect_to_more_nodes_cb)
             should_connect_to_more_nodes = node->nodegroup->should_connect_to_more_nodes_cb(node);
 
@@ -583,7 +583,7 @@ int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int fami
     return ips_out->len;
 }
 
-btc_bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group *group, const char *ips) {
+bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group *group, const char *ips) {
     if (ips == NULL) {
         /* === DNS QUERY === */
         /* get a couple of peers from a seed */

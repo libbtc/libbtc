@@ -20,7 +20,7 @@ static const secp256k1_context* ctx_or_static(void)
     return secp256k1_ctx ? secp256k1_ctx : secp256k1_context_static;
 }
 
-btc_bool btc_ecc_start(void)
+bool btc_ecc_start(void)
 {
     if (secp256k1_ctx)
         return true;
@@ -32,7 +32,7 @@ btc_bool btc_ecc_start(void)
         return false;
 
     uint8_t seed[32];
-    btc_bool ret = btc_random_bytes(seed, sizeof(seed), 0) && secp256k1_context_randomize(ctx, seed);
+    bool ret = btc_random_bytes(seed, sizeof(seed), 0) && secp256k1_context_randomize(ctx, seed);
     btc_mem_zero(seed, sizeof(seed));
     if (!ret) {
         secp256k1_context_destroy(ctx);
@@ -55,7 +55,7 @@ void btc_ecc_stop(void)
 }
 
 
-btc_bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, size_t* in_outlen, btc_bool compressed)
+bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, size_t* in_outlen, bool compressed)
 {
     secp256k1_pubkey pubkey;
     const size_t expected_len = compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH;
@@ -73,12 +73,12 @@ btc_bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, siz
     return secp256k1_ec_pubkey_serialize(secp256k1_ctx, public_key, in_outlen, &pubkey, compressed ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
 }
 
-btc_bool btc_ecc_private_key_tweak_add(uint8_t* private_key, const uint8_t* tweak)
+bool btc_ecc_private_key_tweak_add(uint8_t* private_key, const uint8_t* tweak)
 {
     return secp256k1_ec_seckey_tweak_add(ctx_or_static(), (unsigned char*)private_key, (const unsigned char*)tweak);
 }
 
-btc_bool btc_ecc_public_key_tweak_add(uint8_t* public_key_inout, const uint8_t* tweak)
+bool btc_ecc_public_key_tweak_add(uint8_t* public_key_inout, const uint8_t* tweak)
 {
     size_t out = BTC_ECKEY_COMPRESSED_LENGTH;
     secp256k1_pubkey pubkey;
@@ -98,12 +98,12 @@ btc_bool btc_ecc_public_key_tweak_add(uint8_t* public_key_inout, const uint8_t* 
 }
 
 
-btc_bool btc_ecc_verify_privatekey(const uint8_t* private_key)
+bool btc_ecc_verify_privatekey(const uint8_t* private_key)
 {
     return secp256k1_ec_seckey_verify(ctx_or_static(), (const unsigned char*)private_key);
 }
 
-btc_bool btc_ecc_verify_pubkey(const uint8_t* public_key, btc_bool compressed)
+bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed)
 {
     secp256k1_pubkey pubkey;
 
@@ -116,7 +116,7 @@ btc_bool btc_ecc_verify_pubkey(const uint8_t* public_key, btc_bool compressed)
     return true;
 }
 
-btc_bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char* sigder, size_t* outlen)
+bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char* sigder, size_t* outlen)
 {
     if (!secp256k1_ctx)
         return false;
@@ -131,7 +131,7 @@ btc_bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned c
     return 1;
 }
 
-btc_bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen)
+bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen)
 {
     if (!secp256k1_ctx)
         return false;
@@ -147,7 +147,7 @@ btc_bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, un
     return 1;
 }
 
-btc_bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigrec, size_t* outlen, int *recid)
+bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigrec, size_t* outlen, int *recid)
 {
     if (!secp256k1_ctx)
         return false;
@@ -164,7 +164,7 @@ btc_bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint
     return 1;
 }
 
-btc_bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t *outlen)
+bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t *outlen)
 {
     if (!secp256k1_ctx)
         return false;
@@ -188,7 +188,7 @@ btc_bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash,
     return 1;
 }
 
-btc_bool btc_ecc_verify_sig(const uint8_t* public_key, btc_bool compressed, const uint256 hash, unsigned char* sigder, size_t siglen)
+bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint256 hash, unsigned char* sigder, size_t siglen)
 {
     if (!secp256k1_ctx)
         return false;
@@ -205,7 +205,7 @@ btc_bool btc_ecc_verify_sig(const uint8_t* public_key, btc_bool compressed, cons
     return secp256k1_ecdsa_verify(secp256k1_ctx, &sig, hash, &pubkey);
 }
 
-btc_bool btc_ecc_compact_to_der_normalized(unsigned char* sigcomp_in, unsigned char* sigder_out, size_t* sigder_len_out)
+bool btc_ecc_compact_to_der_normalized(unsigned char* sigcomp_in, unsigned char* sigder_out, size_t* sigder_len_out)
 {
     secp256k1_ecdsa_signature sig;
     if (!secp256k1_ecdsa_signature_parse_compact(ctx_or_static(), &sig, sigcomp_in))
@@ -217,7 +217,7 @@ btc_bool btc_ecc_compact_to_der_normalized(unsigned char* sigcomp_in, unsigned c
     return secp256k1_ecdsa_signature_serialize_der(ctx_or_static(), sigder_out, sigder_len_out, &sigNorm);
 }
 
-btc_bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigder_len, unsigned char* sigcomp_out)
+bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigder_len, unsigned char* sigcomp_out)
 {
     secp256k1_ecdsa_signature sig;
     if (!secp256k1_ecdsa_signature_parse_der(ctx_or_static(), &sig, sigder_in, sigder_len))
@@ -226,14 +226,14 @@ btc_bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigder_len, uns
     return secp256k1_ecdsa_signature_serialize_compact(ctx_or_static(), sigcomp_out, &sig);
 }
 
-btc_bool btc_ecc_verify_xonly_pubkey(const uint8_t* xonly)
+bool btc_ecc_verify_xonly_pubkey(const uint8_t* xonly)
 {
     secp256k1_xonly_pubkey pubkey;
     return secp256k1_xonly_pubkey_parse(ctx_or_static(), &pubkey, xonly);
 }
 
 /* writes the x-only form of pubkey if valid is true, otherwise zeros */
-static btc_bool serialize_xonly(btc_bool valid, const secp256k1_pubkey* pubkey, uint8_t* xonly, int* parity)
+static bool serialize_xonly(bool valid, const secp256k1_pubkey* pubkey, uint8_t* xonly, int* parity)
 {
     secp256k1_xonly_pubkey xonly_pubkey;
     if (valid &&
@@ -246,19 +246,19 @@ static btc_bool serialize_xonly(btc_bool valid, const secp256k1_pubkey* pubkey, 
     return false;
 }
 
-btc_bool btc_ecc_get_xonly_pubkey(const uint8_t* private_key, uint8_t* xonly, int* parity)
+bool btc_ecc_get_xonly_pubkey(const uint8_t* private_key, uint8_t* xonly, int* parity)
 {
     secp256k1_pubkey pubkey;
     /* libsecp256k1 aborts the process if it has to create a key with the static context */
-    btc_bool valid = secp256k1_ctx && secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, private_key);
+    bool valid = secp256k1_ctx && secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, private_key);
     return serialize_xonly(valid, &pubkey, xonly, parity);
 }
 
-btc_bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, const uint8_t* aux_rand32, uint8_t* sig64)
+bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, const uint8_t* aux_rand32, uint8_t* sig64)
 {
     secp256k1_keypair keypair;
     secp256k1_xonly_pubkey pubkey;
-    btc_bool ret;
+    bool ret;
 
     /* A signature with a calculation error can reveal the private key, so BIP340
        recommends to verify it. libsecp256k1 leaves that to the caller. */
@@ -273,29 +273,29 @@ btc_bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, co
     return ret;
 }
 
-btc_bool btc_ecc_schnorr_verify(const uint8_t* xonly, const uint256 hash, const uint8_t* sig64)
+bool btc_ecc_schnorr_verify(const uint8_t* xonly, const uint256 hash, const uint8_t* sig64)
 {
     secp256k1_xonly_pubkey pubkey;
     return secp256k1_xonly_pubkey_parse(ctx_or_static(), &pubkey, xonly) &&
            secp256k1_schnorrsig_verify(ctx_or_static(), sig64, hash, BTC_HASH_LENGTH, &pubkey);
 }
 
-btc_bool btc_ecc_xonly_tweak_add(const uint8_t* xonly, const uint8_t* tweak, uint8_t* xonly_out, int* parity)
+bool btc_ecc_xonly_tweak_add(const uint8_t* xonly, const uint8_t* tweak, uint8_t* xonly_out, int* parity)
 {
     secp256k1_xonly_pubkey pubkey;
     secp256k1_pubkey tweaked;
-    btc_bool valid = secp256k1_xonly_pubkey_parse(ctx_or_static(), &pubkey, xonly) &&
-                     secp256k1_xonly_pubkey_tweak_add(ctx_or_static(), &tweaked, &pubkey, tweak);
+    bool valid = secp256k1_xonly_pubkey_parse(ctx_or_static(), &pubkey, xonly) &&
+                 secp256k1_xonly_pubkey_tweak_add(ctx_or_static(), &tweaked, &pubkey, tweak);
     return serialize_xonly(valid, &tweaked, xonly_out, parity);
 }
 
-btc_bool btc_ecc_private_key_xonly_tweak_add(const uint8_t* private_key, const uint8_t* tweak, uint8_t* private_key_out)
+bool btc_ecc_private_key_xonly_tweak_add(const uint8_t* private_key, const uint8_t* tweak, uint8_t* private_key_out)
 {
     secp256k1_keypair keypair;
-    btc_bool ret = secp256k1_ctx &&
-                   secp256k1_keypair_create(secp256k1_ctx, &keypair, private_key) &&
-                   secp256k1_keypair_xonly_tweak_add(secp256k1_ctx, &keypair, tweak) &&
-                   secp256k1_keypair_sec(secp256k1_ctx, private_key_out, &keypair);
+    bool ret = secp256k1_ctx &&
+               secp256k1_keypair_create(secp256k1_ctx, &keypair, private_key) &&
+               secp256k1_keypair_xonly_tweak_add(secp256k1_ctx, &keypair, tweak) &&
+               secp256k1_keypair_sec(secp256k1_ctx, private_key_out, &keypair);
     btc_mem_zero(&keypair, sizeof(keypair));
     if (!ret)
         memset(private_key_out, 0, 32);

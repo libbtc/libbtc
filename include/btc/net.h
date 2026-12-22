@@ -62,12 +62,12 @@ typedef struct btc_node_group_ {
 
     /* callbacks */
     int (*log_write_cb)(const char* format, ...); /* log callback, default=printf */
-    btc_bool (*parse_cmd_cb)(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
+    bool (*parse_cmd_cb)(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
     void (*postcmd_cb)(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
     void (*node_connection_state_changed_cb)(struct btc_node_* node);
-    btc_bool (*should_connect_to_more_nodes_cb)(struct btc_node_* node);
+    bool (*should_connect_to_more_nodes_cb)(struct btc_node_* node);
     void (*handshake_done_cb)(struct btc_node_* node);
-    btc_bool (*periodic_timer_cb)(struct btc_node_* node, uint64_t* time); // return false will cancle the internal logic
+    bool (*periodic_timer_cb)(struct btc_node_* node, uint64_t* time); // return false will cancle the internal logic
 } btc_node_group;
 
 enum {
@@ -95,7 +95,7 @@ typedef struct btc_node_ {
     uint64_t services;
     uint32_t state;
     int missbehavescore;
-    btc_bool version_handshake;
+    bool version_handshake;
 
     unsigned int bestknownheight;
 
@@ -113,13 +113,13 @@ LIBBTC_API btc_node* btc_node_new();
 LIBBTC_API void btc_node_free(btc_node* node);
 
 /* set the nodes ip address and port (ipv4 or ipv6)*/
-LIBBTC_API btc_bool btc_node_set_ipport(btc_node* node, const char* ipport);
+LIBBTC_API bool btc_node_set_ipport(btc_node* node, const char* ipport);
 
 /* disconnect a node */
 LIBBTC_API void btc_node_disconnect(btc_node* node);
 
 /* mark a node missbehave and disconnect */
-LIBBTC_API btc_bool btc_node_missbehave(btc_node* node);
+LIBBTC_API bool btc_node_missbehave(btc_node* node);
 
 /* =================================== */
 /* NODE GROUPS */
@@ -139,7 +139,7 @@ LIBBTC_API void btc_node_group_add_node(btc_node_group* group, btc_node* node);
 LIBBTC_API void btc_node_group_event_loop(btc_node_group* group);
 
 /* connect to more nodes */
-LIBBTC_API btc_bool btc_node_group_connect_next_nodes(btc_node_group* group);
+LIBBTC_API bool btc_node_group_connect_next_nodes(btc_node_group* group);
 
 /* get the amount of connected nodes */
 LIBBTC_API int btc_node_group_amount_of_connected_nodes(btc_node_group* group, enum NODE_STATE state);
@@ -157,7 +157,7 @@ LIBBTC_API void btc_node_connection_state_changed(btc_node* node);
 /* DNS */
 /* =================================== */
 
-LIBBTC_API btc_bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group *group, const char *ips);
+LIBBTC_API bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group *group, const char *ips);
 LIBBTC_API int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int family);
 
 LIBBTC_END_DECL

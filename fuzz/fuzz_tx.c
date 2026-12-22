@@ -473,7 +473,7 @@ static void check_sign_prevouts(btc_tx* tx, size_t index)
         btc_tx_serialize(now, tx, true);
         FUZZ_CHECK(i != index || res == BTC_SIGN_OK);
         if (res != BTC_SIGN_OK) {
-            const btc_bool known = type == BTC_TX_PUBKEYHASH || type == BTC_TX_SCRIPTHASH || type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_WITNESS_V1_TAPROOT;
+            const bool known = type == BTC_TX_PUBKEYHASH || type == BTC_TX_SCRIPTHASH || type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_WITNESS_V1_TAPROOT;
             FUZZ_CHECK(res == (known ? BTC_SIGN_NO_KEY_MATCH : BTC_SIGN_UNKNOWN_SCRIPT_TYPE));
             FUZZ_CHECK(cstr_equal(before, now));
         }
@@ -483,7 +483,7 @@ static void check_sign_prevouts(btc_tx* tx, size_t index)
     vector_free(spent, true);
 }
 
-static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
+static void test_tx(const uint8_t* data, size_t size, bool allow_witness)
 {
     btc_tx* tx = btc_tx_new();
     btc_tx* copy = btc_tx_new();

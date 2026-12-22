@@ -127,7 +127,7 @@ static void write_to_closed_socket_cb(evutil_socket_t fd, short event, void *ctx
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0)
         return;
     close(fds[1]);
-    *(btc_bool *)ctx = (write(fds[0], "x", 1) == -1);
+    *(bool *)ctx = (write(fds[0], "x", 1) == -1);
     close(fds[0]);
 }
 #endif
@@ -142,7 +142,7 @@ void test_net_sigpipe()
     action.sa_handler = SIG_DFL;
     sigaction(SIGPIPE, &action, &old_action);
 
-    btc_bool write_failed = false;
+    bool write_failed = false;
     struct timeval now = {0, 0};
 
     btc_node_group *group = btc_node_group_new(NULL);

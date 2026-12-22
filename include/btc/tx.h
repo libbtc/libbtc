@@ -83,14 +83,14 @@ LIBBTC_API void btc_tx_free(btc_tx* tx);
 LIBBTC_API void btc_tx_copy(btc_tx* dest, const btc_tx* src);
 
 //!deserialize/parse a p2p serialized bitcoin transaction
-LIBBTC_API int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inlen, btc_tx* tx, size_t* consumed_length, btc_bool allow_witness);
+LIBBTC_API int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inlen, btc_tx* tx, size_t* consumed_length, bool allow_witness);
 
 //!serialize a lbc bitcoin data structure into a p2p serialized buffer
-LIBBTC_API void btc_tx_serialize(cstring* s, const btc_tx* tx, btc_bool allow_witness);
+LIBBTC_API void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness);
 
 LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
 
-LIBBTC_API btc_bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
+LIBBTC_API bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
 
 /* The hashes in the signatures of Taproot (BIP341) and SegWit version 0 (BIP143) that
    are the same for all inputs. With a cache, they are calculated once per transaction
@@ -110,14 +110,14 @@ typedef struct btc_tx_sighash_cache_ {
 
 //!spent_outputs: the outputs that the transaction spends, one btc_tx_out per input, in the order of the inputs
 //!returns false (and a zeroed cache) if the number of outputs is wrong or if an output has no script
-LIBBTC_API btc_bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const btc_tx* tx, const vector* spent_outputs);
+LIBBTC_API bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const btc_tx* tx, const vector* spent_outputs);
 
 //!the hash that is signed to spend a Taproot output (BIP341) with its key
 //!cache may be NULL, then it is calculated here
 //!fails for an undefined hashtype, for SIGHASH_SINGLE without an output at the same index, if the spent output
 //!of this input isn't P2TR, and if there isn't exactly one spent output for each input
 //!returns false (and a zeroed hash) if it fails
-LIBBTC_API btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash);
+LIBBTC_API bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash);
 
 //!codesep_pos if no OP_CODESEPARATOR was executed
 #define BTC_TAPSCRIPT_NO_CODESEPARATOR 0xffffffff
@@ -126,23 +126,23 @@ LIBBTC_API btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent
 //!leaf_hash: the hash of the script, see btc_tapleaf_hash. hash can be the same buffer
 //!codesep_pos: position of the last OP_CODESEPARATOR that is executed before the signature is checked.
 //!Every opcode counts as one, also a push with its data, and the first one has the position 0
-LIBBTC_API btc_bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint256 leaf_hash, uint32_t codesep_pos, uint256 hash);
+LIBBTC_API bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint256 leaf_hash, uint32_t codesep_pos, uint256 hash);
 
 //!add an output for a P2PKH, P2SH or segwit (all witness versions) address
 //!returns true if, and only if, the output has been added
-LIBBTC_API btc_bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);
-LIBBTC_API btc_bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
-LIBBTC_API btc_bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
-LIBBTC_API btc_bool btc_tx_add_p2pkh_out(btc_tx* tx, int64_t amount, const btc_pubkey* pubkey);
+LIBBTC_API bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);
+LIBBTC_API bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
+LIBBTC_API bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
+LIBBTC_API bool btc_tx_add_p2pkh_out(btc_tx* tx, int64_t amount, const btc_pubkey* pubkey);
 
-LIBBTC_API btc_bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen);
+LIBBTC_API bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen);
 //!puzzle must be a (32 bytes) double SHA256 hash
-LIBBTC_API btc_bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t *puzzle, const size_t puzzlelen);
+LIBBTC_API bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t *puzzle, const size_t puzzlelen);
 
-LIBBTC_API btc_bool btc_tx_outpoint_is_null(btc_tx_outpoint* tx);
-LIBBTC_API btc_bool btc_tx_is_coinbase(btc_tx* tx);
+LIBBTC_API bool btc_tx_outpoint_is_null(btc_tx_outpoint* tx);
+LIBBTC_API bool btc_tx_is_coinbase(btc_tx* tx);
 
-LIBBTC_API btc_bool btc_tx_has_witness(const btc_tx *tx);
+LIBBTC_API bool btc_tx_has_witness(const btc_tx *tx);
 
 enum btc_tx_sign_result {
     BTC_SIGN_UNKNOWN = 0,
@@ -187,7 +187,7 @@ LIBBTC_API enum btc_tx_sign_result btc_tx_sign_tapscript(const btc_tx* tx, const
 //!control_block: see btc_taproot_control_block
 //!returns false, without a change, if the script and the control block don't belong to the spent output. The script
 //!is not executed: whether the items fulfil it, only a node can tell
-LIBBTC_API btc_bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent_outputs, size_t index, const vector* stack, const cstring* script, const cstring* control_block);
+LIBBTC_API bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent_outputs, size_t index, const vector* stack, const cstring* script, const cstring* control_block);
 
 //!sign an input of any type that libbtc can sign with a single key, and apply the signature (replaces an existing one)
 //!P2PKH, P2WPKH, P2SH-P2WPKH, and P2TR without scripts (BIP86)

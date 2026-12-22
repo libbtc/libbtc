@@ -55,10 +55,10 @@ static int cstr_is_hex(const cstring* s, const char* hex)
     return ret;
 }
 
-static btc_bool tx_from_hex(btc_tx* tx, const char* hex, size_t* consumed)
+static bool tx_from_hex(btc_tx* tx, const char* hex, size_t* consumed)
 {
     cstring* s = cstr_from_hex(hex);
-    btc_bool ret = btc_tx_deserialize((const unsigned char*)s->str, s->len, tx, consumed, true);
+    bool ret = btc_tx_deserialize((const unsigned char*)s->str, s->len, tx, consumed, true);
     cstr_free(s, true);
     return ret;
 }
@@ -268,10 +268,15 @@ void test_sec_bip32()
     u_assert_int_eq(btc_hdnode_public_ckd(&node, 0x80000000), false);
     u_assert_mem_eq(&node, &node2, sizeof(node));
 
-    /* every value except 0 means true: this used the public key as a private key */
-    u_assert_int_eq(btc_hd_generate_key(&node2, "m/", master.public_key, master.chain_code, 2), true);
-    u_assert_int_eq(btc_hdnode_has_privkey(&node2), false);
-    u_assert_mem_eq(node2.public_key, master.public_key, sizeof(master.public_key));
+    /* every value except 0 means true, also if its lowest byte is 0 or if it isn't 1:
+       this used the public key as a private key */
+    static const int true_values[] = {1, 2, 0x100, -1};
+    for (size_t i = 0; i < sizeof(true_values) / sizeof(true_values[0]); i++) {
+        memset(&node2, 0, sizeof(node2));
+        u_assert_int_eq(btc_hd_generate_key(&node2, "m/", master.public_key, master.chain_code, true_values[i]), true);
+        u_assert_int_eq(btc_hdnode_has_privkey(&node2), false);
+        u_assert_mem_eq(node2.public_key, master.public_key, sizeof(master.public_key));
+    }
 
     /* both derivations must have the same result */
     u_assert_int_eq(btc_hdnode_public_ckd(&node, 7), true);
@@ -373,7 +378,7 @@ void test_sec_keys()
 
 /* a failing random source must never result in a key */
 static void rnd_fail_init(void) {}
-static btc_bool rnd_fail_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+static bool rnd_fail_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)buf;
     (void)len;

@@ -49,7 +49,7 @@ LIBBTC_API void btc_block_header_free(btc_block_header* header);
 LIBBTC_API int btc_block_header_deserialize(btc_block_header* header, struct const_buffer* buf);
 LIBBTC_API void btc_block_header_serialize(cstring* s, const btc_block_header* header);
 LIBBTC_API void btc_block_header_copy(btc_block_header* dest, const btc_block_header* src);
-LIBBTC_API btc_bool btc_block_header_hash(btc_block_header* header, uint256 hash);
+LIBBTC_API bool btc_block_header_hash(btc_block_header* header, uint256 hash);
 
 LIBBTC_END_DECL
 
