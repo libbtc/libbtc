@@ -454,6 +454,12 @@ IF(USE_TESTS)
     # the tests check results with assert(), so never let NDEBUG compile them out
     TARGET_COMPILE_OPTIONS(tests PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
     TARGET_LINK_LIBRARIES(tests PRIVATE btc)
+    # written by "test/make_taproot_vectors.py --all", has more cases than test/taproot_vectors.h
+    SET(TAPROOT_VECTORS "" CACHE FILEPATH "Use another file instead of test/taproot_vectors.h for the unit tests")
+    IF(TAPROOT_VECTORS)
+        GET_FILENAME_COMPONENT(TAPROOT_VECTORS_PATH "${TAPROOT_VECTORS}" ABSOLUTE)
+        TARGET_COMPILE_DEFINITIONS(tests PRIVATE TAPROOT_VECTORS_FILE="${TAPROOT_VECTORS_PATH}")
+    ENDIF()
     IF(WITH_NET)
         TARGET_SOURCES(tests PRIVATE
             test/net_tests.c

@@ -15,20 +15,25 @@ from fixed commits and compared with the SHA256 hashes below:
   BIP386, BIP387 and Core's descriptor_tests.cpp
           output keys for keys and script trees, written as descriptors
   Core    valid and invalid addresses and private keys (key_io_*.json)
-  Core    spends from script_assets_test.json, the only ones with a script path
+  Core    spends from script_assets_test.json, with the key and with scripts
+  Core    transactions of the main network from test_kernel.cpp
+  BIP371, BIP373
+          signatures, script trees and keys in PSBTs
 
-libbtc can't read descriptors, so they are split into keys and leaves here.
-Those with MuSig2 keys or with other scripts than in descriptor_leaf() are left out.
+libbtc can't read descriptors and PSBTs, so they are split into keys, leaves and
+signatures here. Descriptors with MuSig2 keys or with other scripts than in
+descriptor_leaf() are left out.
 
-script_assets_test.json has more than 2,000 cases, and most of them need a script
-interpreter. Usable without one are spends without annex, with the key path or with
-a script that checks one signature, see checksig_script(). From these, the table has
-one valid spend for each path and hash type, and one invalid spend for each path and
-kind of error. For scripts with OP_CODESEPARATOR, it has one of each for every
-position. --all writes all of them, for a local run.
+Spends with a script would need a script interpreter. Instead, this program looks for
+the key and the position of OP_CODESEPARATOR that make a signature valid. That can't
+happen by accident, so each result is right, and libbtc has to get the same one.
+
+script_assets_test.json has more than 2,000 cases, many of them similar and some of
+them large. The table has the smallest one of each kind and hash type. --all writes all
+of them, for a build with -DTAPROOT_VECTORS=<output file>, as in CI.
 """
 
-import csv, hashlib, io, json, os, re, sys, urllib.request
+import csv, functools, hashlib, io, json, os, re, struct, sys, urllib.request
 
 BIPS = "https://raw.githubusercontent.com/bitcoin/bips/"
 CORE = "https://raw.githubusercontent.com/bitcoin/bitcoin/f0de87f040621468b956f01f526a43a010310501/src/test/"  # 32.1
@@ -50,6 +55,12 @@ SOURCES = {
                      "90bd1d35d12763e0d00c5400b2c9fe551e532a821e1e466c20cad3aced70a7fe"),
     "key_io_invalid": (CORE + "data/key_io_invalid.json",
                        "c3ca74ddad7c01faaca7c26063537feb73ff2be03eb7fc83a42a655d2979261d"),
+    "kernel": (CORE + "kernel/test_kernel.cpp",
+               "ab1666057930228b8555bd28a15300dd833cf6e680d4ba5654b9d71bd6209b45"),
+    "bip371": (BIPS + "0920e60638546bbb982dd5f2b7ad21a9f4617ea6/bip-0371.mediawiki",
+               "c2e8143a3c9aee0ee38d863cf40947ddf8ee67b4f40a748fb6925ccc5ad4b791"),
+    "bip373": (BIPS + "0920e60638546bbb982dd5f2b7ad21a9f4617ea6/bip-0373.mediawiki",
+               "7977ad95063d2115ed89037c48fb2572576932210017af483e6e4d49a381fd52"),
     "core": (QA_ASSETS + "b33d85102d169b54d966ea315ad81a636680aefa/unit_test_data/script_assets_test.json",
              "cd789a58ec45916e1721cdd14e82ca4c93100959f1cef4e229b22e3bf539f095"),
 }
@@ -164,23 +175,43 @@ struct key_io {
     int any_case;        /* also valid with upper and lower case swapped */
 };
 
-enum core_spend_result {
-    CORE_SPEND_VALID,
-    CORE_SPEND_BAD_SIGNATURE,
-    CORE_SPEND_BAD_CONTROL_BLOCK, /* the signature can be valid */
+struct taproot_signature {
+    const char* key;      /* x-only, the output key for the key path */
+    uint32_t codesep_pos; /* 0xffffffff without OP_CODESEPARATOR */
+    const char* sig;      /* with the hash type, can have a wrong length */
+    int valid;
 };
 
-struct core_spend {
-    const char* comment;
-    enum core_spend_result result;
+/* an input that spends a P2TR output */
+struct taproot_spend {
+    const char* comment; /* the source and the name of the case */
+    int valid;           /* 0: an invalid spend. The reason can also be in the script */
     const char* tx;
     const char* spent_outputs;
     int index;
-    const char* sig;
-    const char* script; /* "" for the key path */
+    const char* script;  /* "" for the key path */
     const char* control_block;
-    const char* key;       /* the x-only key in the script that checks the signature */
-    uint32_t codesep_pos;  /* 0xffffffff without OP_CODESEPARATOR */
+    int commitment;      /* 1 if the control block and the script belong to the output */
+    int signature_count; /* 0 with an annex, which libbtc doesn't support, and if no signature is checked */
+    const struct taproot_signature* signatures;
+};
+
+/* an input that spends another output, which only looks similar to P2TR in many cases */
+struct other_spend {
+    const char* comment;
+    const char* tx;
+    const char* spent_outputs;
+    int index;
+};
+
+/* the internal key and the scripts of a P2TR output in a PSBT */
+struct psbt_key {
+    const char* comment;
+    const char* internal_key;
+    const char* merkle_root; /* "" if there are no scripts, or if only the leaves are known */
+    const char* script;
+    int leaf_count;
+    struct bip341_leaf leaves[TAPROOT_MAX_LEAVES]; /* without hash and control block */
 };
 """
 
@@ -193,6 +224,79 @@ def tagged_hash(tag, data):
     return sha256(sha256(tag.encode()) * 2 + data)
 
 
+# secp256k1 and BIP340. A point has Jacobian coordinates (X, Y, Z), it stands for
+# (X / Z^2, Y / Z^3), and Z is 0 for infinity. That avoids a slow division in each step.
+P = 2**256 - 2**32 - 977
+N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141
+INFINITY = (1, 1, 0)
+
+
+def point_double(a):
+    x, y, z = a
+    s, m = 4 * x * y * y % P, 3 * x * x % P
+    x2 = (m * m - 2 * s) % P
+    return x2, (m * (s - x2) - 8 * y**4) % P, 2 * y * z % P
+
+
+def point_add(a, b):
+    if not a[2] or not b[2]:
+        return b if not a[2] else a
+    u1, u2 = a[0] * b[2]**2 % P, b[0] * a[2]**2 % P
+    s1, s2 = a[1] * b[2]**3 % P, b[1] * a[2]**3 % P
+    if u1 == u2:
+        return point_double(a) if s1 == s2 else INFINITY
+    h, r = u2 - u1, s2 - s1
+    v, h3 = u1 * h * h % P, h**3 % P
+    x = (r * r - h3 - 2 * v) % P
+    return x, (r * (v - x) - s1 * h3) % P, h * a[2] * b[2] % P
+
+
+def multiply(s, e, point):
+    """returns x and y of s * G + e * point, or None for infinity"""
+    table, result = (None, GENERATOR, point, point_add(GENERATOR, point)), INFINITY
+    for bit in range(255, -1, -1):
+        result = point_double(result)
+        choice = (s >> bit & 1) + 2 * (e >> bit & 1)
+        if choice:
+            result = point_add(result, table[choice])
+    if not result[2]:
+        return None
+    inverse = pow(result[2], -1, P)
+    return result[0] * inverse**2 % P, result[1] * inverse**3 % P
+
+
+def lift_x(key):
+    """the point with even y, None if the key is invalid"""
+    x = int.from_bytes(key, "big")
+    y = pow(x**3 + 7, (P + 1) // 4, P)
+    if x >= P or (y * y - x**3 - 7) % P:
+        return None
+    return x, P - y if y & 1 else y, 1
+
+
+GENERATOR = lift_x(bytes.fromhex("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"))
+
+
+@functools.lru_cache(maxsize=None)
+def schnorr_verify(key, msg, sig):
+    point, r, s = lift_x(key), int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
+    if not point or r >= P or s >= N:
+        return False
+    challenge = int.from_bytes(tagged_hash("BIP0340/challenge", sig[:32] + key + msg), "big") % N
+    result = multiply(s, N - challenge, point)
+    return result is not None and result[0] == r and result[1] % 2 == 0
+
+
+def tweak_key(internal_key, merkle_root):
+    """returns the output key and its parity, None if the key is invalid"""
+    point = lift_x(internal_key)
+    if not point:
+        return None
+    tweak = int.from_bytes(tagged_hash("TapTweak", internal_key + merkle_root), "big")
+    x, y = multiply(tweak, 1, point)
+    return x.to_bytes(32, "big"), y & 1
+
+
 def download(name):
     url, expected = SOURCES[name]
     with urllib.request.urlopen(url, timeout=60) as response:
@@ -202,12 +306,18 @@ def download(name):
     return data.decode()
 
 
+class Signatures(list):
+    """a list that isn't part of the struct, which only has a pointer to it"""
+
+
 def c_value(value):
     """a C literal: numbers and names of constants as they are, strings in quotes, structs in braces"""
     if isinstance(value, int):
         return str(value)
     if isinstance(value, str):
-        return value if value.startswith("CORE_SPEND_") else json.dumps(value)
+        return json.dumps(value)
+    if isinstance(value, Signatures):
+        return "(const struct taproot_signature[]){%s}" % ", ".join(map(c_value, value)) if value else "NULL"
     if isinstance(value, dict):
         return "{" + ", ".join(".%s = %s" % (k, c_value(v)) for k, v in value.items()) + "}"
     return "{" + ", ".join(c_value(v) for v in value) + "}"
@@ -235,8 +345,13 @@ def bip340(text):
 
 
 def compact_size(n):
-    assert n < 253
-    return bytes([n])
+    if n < 253:
+        return bytes([n])
+    return struct.pack("<BH", 253, n) if n < 0x10000 else struct.pack("<BI", 254, n)
+
+
+def tapleaf_hash(version, script):
+    return tagged_hash("TapLeaf", bytes([version]) + compact_size(len(script)) + script)
 
 
 def flatten(tree, depth=0):
@@ -245,7 +360,7 @@ def flatten(tree, depth=0):
         return [], b""
     if isinstance(tree, dict):
         script = bytes.fromhex(tree["script"])
-        leaf = tagged_hash("TapLeaf", bytes([tree["leafVersion"]]) + compact_size(len(script)) + script)
+        leaf = tapleaf_hash(tree["leafVersion"], script)
         return [(tree["id"], depth, tree["leafVersion"], tree["script"], leaf)], leaf
     (left, left_hash), (right, right_hash) = (flatten(branch, depth + 1) for branch in tree)
     return left + right, tagged_hash("TapBranch", b"".join(sorted([left_hash, right_hash])))
@@ -442,76 +557,292 @@ def key_io_valid(cases):
     } for string, payload, info in cases]
 
 
-def checksig_script(script, choice):
-    """The key that checks the signature, and the position of the last OP_CODESEPARATOR
-    that is executed before, counted in opcodes. choice are the witness items between the
-    signature and the script. Returns None for a script that isn't supported."""
-    match = re.fullmatch(rb"(?:\x20(.{32})(?:\xac|\xad\x51)|\x00\x20(.{32})\xba\x51\x87)\xab?", script, re.S)
-    if match and not choice:
-        return match.group(1) or match.group(2), 0xffffffff
-    # <data> DROP IF CODESEPARATOR <key> ELSE CODESEPARATOR <key> ENDIF CHECKSIG
-    match = re.fullmatch(rb"(.+)\x75\x63\xab\x20(.{32})\x67\xab\x20(.{32})\x68\xac", script, re.S)
-    if match and choice in ([b""], [b"\x01"]):
-        push = match.group(1)
-        prefix = {0x4c: 2, 0x4d: 3}.get(push[0], 1)
-        size = int.from_bytes(push[1:prefix], "little") if prefix > 1 else push[0]
-        if len(push) == prefix + size:
-            return (match.group(2), 3) if choice[0] else (match.group(3), 6)
-    return None
+class Reader:
+    """reads the binary formats of transactions and PSBTs"""
+    def __init__(self, data):
+        self.data, self.pos = data, 0
+
+    def bytes(self, size):
+        self.pos += size
+        assert self.pos <= len(self.data)
+        return self.data[self.pos - size:self.pos]
+
+    def size(self):
+        first = self.bytes(1)[0]
+        return first if first < 253 else int.from_bytes(self.bytes({253: 2, 254: 4, 255: 8}[first]), "little")
+
+    def string(self):
+        return self.bytes(self.size())
+
+
+class Transaction:
+    """the parts of a transaction as they are in the signature hash"""
+    def __init__(self, data):
+        reader = Reader(data)
+        self.version = reader.bytes(4)
+        if data[4:6] == b"\0\x01":
+            reader.bytes(2)  # has a witness
+        self.outpoints, self.sequences, self.outputs = [], [], []
+        for _ in range(reader.size()):
+            self.outpoints.append(reader.bytes(36))
+            reader.string()
+            self.sequences.append(reader.bytes(4))
+        for _ in range(reader.size()):
+            start = reader.pos
+            reader.bytes(8)
+            reader.string()
+            self.outputs.append(data[start:reader.pos])
+        self.witnesses = []
+        if data[4:6] == b"\0\x01":
+            self.witnesses = [[reader.string() for _ in range(reader.size())] for _ in self.outpoints]
+        self.locktime = reader.bytes(4)
+        assert reader.pos == len(data)
+
+
+def signature_hash(tx, spent, index, hashtype, leaf_hash, codesep_pos):
+    """BIP341, and BIP342 if there is a leaf hash. Returns None if there is no valid hash."""
+    kind, anyone = hashtype & 3, hashtype & 0x80
+    if hashtype & ~0x83 or hashtype == 0x80 or (kind == 3 and index >= len(tx.outputs)):
+        return None
+    msg = bytes([0, hashtype]) + tx.version + tx.locktime
+    if not anyone:
+        msg += sha256(b"".join(tx.outpoints)) + sha256(b"".join(out[:8] for out in spent))
+        msg += sha256(b"".join(out[8:] for out in spent)) + sha256(b"".join(tx.sequences))
+    if kind < 2:
+        msg += sha256(b"".join(tx.outputs))
+    msg += bytes([2 if leaf_hash else 0])
+    if anyone:
+        msg += tx.outpoints[index] + spent[index] + tx.sequences[index]
+    else:
+        msg += struct.pack("<I", index)
+    if kind == 3:
+        msg += sha256(tx.outputs[index])
+    if leaf_hash:
+        msg += leaf_hash + b"\0" + struct.pack("<I", codesep_pos)
+    return tagged_hash("TapSighash", msg)
+
+
+def script_keys(script):
+    """all pushes with the size of a key, and the possible positions of the last OP_CODESEPARATOR"""
+    keys, positions, reader, count = [], [NO_CODESEPARATOR], Reader(script), 0
+    try:
+        while reader.pos < len(script):
+            opcode = reader.bytes(1)[0]
+            if opcode <= 78:
+                size = opcode if opcode < 76 else int.from_bytes(reader.bytes(1 << (opcode - 76)), "little")
+                data = reader.bytes(size)
+                if size == 32 and data not in keys:
+                    keys.append(data)
+            if opcode == 0xab:
+                positions.append(count)
+            count += 1
+    except AssertionError:
+        pass  # an incomplete push at the end
+    return keys, positions
+
+
+NO_CODESEPARATOR = 0xffffffff
+
+
+def is_p2tr(output):
+    return len(output) == 8 + 1 + 34 and output[8:11] == b"\x22\x51\x20"
+
+
+def commits_to(output_key, control, script):
+    if len(control) < 33 or len(control) > 33 + 32 * 128 or (len(control) - 33) % 32:
+        return False
+    node = tapleaf_hash(control[0] & 0xfe, script)
+    for pos in range(33, len(control), 32):
+        node = tagged_hash("TapBranch", b"".join(sorted([node, control[pos:pos + 32]])))
+    return tweak_key(control[1:33], node) == (output_key, control[0] & 1)
+
+
+def taproot_spend(comment, valid, tx, spent, index, witness, keys_hint=None):
+    """Returns the row and a list with the key and the position of OP_CODESEPARATOR for each
+    signature. For an invalid spend, that is the hint, the result of the valid spend."""
+    tx_data = Transaction(bytes.fromhex(tx))
+    output_key = spent[index][11:]
+    has_annex = len(witness) > 1 and witness[-1][:1] == b"\x50"
+    stack = witness[:-1] if has_annex else witness
+    script = control = b""
+    leaf_hash, keys, positions = None, [output_key], [NO_CODESEPARATOR]
+    is_executed = not has_annex
+    if len(stack) > 1:
+        *stack, script, control = stack
+        leaf_hash = tapleaf_hash(0xc0, script)
+        keys, positions = script_keys(script)
+        # scripts of other leaf versions aren't executed
+        is_executed = is_executed and control[:1] in (b"\xc0", b"\xc1")
+    row = {
+        "comment": comment,
+        "valid": int(valid),
+        "tx": tx,
+        "spent_outputs": b"".join(spent).hex(),
+        "index": index,
+        "script": script.hex(),
+        "control_block": control.hex(),
+        "commitment": int(not script or commits_to(output_key, control, script)),
+    }
+
+    def is_valid(sig, key, position):
+        if len(sig) not in (64, 65) or sig[64:] == b"\0":
+            return False
+        msg = signature_hash(tx_data, spent, index, sig[64] if len(sig) == 65 else 0, leaf_hash, position)
+        return bool(msg) and schnorr_verify(key, msg, sig[:64])
+
+    def find(sig):
+        # the last signature on the stack often belongs to the first key, and so on
+        while len(sig) in (64, 65) and keys:
+            for i in range(len(keys)):
+                for position in positions:
+                    if is_valid(sig, keys[i], position):
+                        keys[:] = keys[i:] + keys[:i]
+                        return keys[0], position
+            break
+        return None
+
+    signatures, found = Signatures(), None
+    if is_executed:
+        hint = keys_hint if keys_hint and keys_hint[0] == script else None
+        checks = hint[1] if hint else [find(sig) for sig in reversed(stack)][::-1]
+        found = (script, checks)
+        for sig, check in dict.fromkeys(zip(stack, checks)):  # some spends repeat a signature 1,000 times
+            if check:
+                ok = is_valid(sig, *check)
+                assert ok or not valid
+                signatures.append({"key": check[0].hex(), "codesep_pos": check[1], "sig": sig.hex(), "valid": int(ok)})
+    row["signature_count"] = len(signatures)
+    row["signatures"] = signatures
+    assert row["commitment"] or not valid
+    return row, found
+
+
+def size_of(row):
+    return len(repr(row))
 
 
 def core_spends(cases, write_all):
-    found = []
-    for case in cases:
-        spent = bytes.fromhex(case["prevouts"][case["index"]])
-        if "TAPROOT" not in case["flags"].split(",") or spent[8:11] != b"\x22\x51\x20":
+    """returns the spends of P2TR outputs and the others"""
+    taproot, other = {}, {}
+    for number, case in enumerate(cases):
+        spent = [bytes.fromhex(out) for out in case["prevouts"]]
+        # hash types are part of some comments: keypath_unk_hashtype_6e
+        kind = "Core " + re.sub(r"_[0-9a-f]{1,2}$", "", case["comment"])
+        script = spent[case["index"]][9:]
+        if not is_p2tr(spent[case["index"]]):
+            # one for each witness version, and for each length of a version 1 program
+            is_witness = 4 <= len(script) <= 42 and script[1] == len(script) - 2 and (script[0] == 0 or 0x51 <= script[0] <= 0x60)
+            group = number if write_all else (kind, script[0], len(script) if script[0] == 0x51 else 0) if is_witness else kind
+            row = {"comment": "Core " + case["comment"], "tx": case["tx"], "spent_outputs": b"".join(spent).hex(), "index": case["index"]}
+            if group not in other or size_of(row) < size_of(other[group]):
+                other[group] = row
             continue
+        if "TAPROOT" not in case["flags"].split(","):
+            continue  # always valid, because the rules of Taproot are off
+        found = None
         for result in ("success", "failure"):
-            if result not in case or case[result]["scriptSig"]:
+            if result not in case:
                 continue
+            assert not case[result]["scriptSig"]
             witness = [bytes.fromhex(item) for item in case[result]["witness"]]
-            script = control = key = b""
-            codesep_pos = 0xffffffff
-            if len(witness) >= 3 and witness[-1][:1] and witness[-1][0] & 0xfe == 0xc0:
-                script, control = witness[-2:]
-                found_key = checksig_script(script, witness[1:-2])
-                if not found_key:
-                    continue
-                key, codesep_pos = found_key
-            elif len(witness) != 1:
+            if not witness:
                 continue
-            # hash types are part of some comments: keypath_unk_hashtype_6e
-            kind = re.sub(r"_[0-9a-f]{1,2}$", "", case["comment"])
-            if result == "success":
-                value = "CORE_SPEND_VALID"
-                kind = witness[0][64] if len(witness[0]) == 65 else 0
-            elif kind.startswith("spendpath/"):
-                value = "CORE_SPEND_BAD_CONTROL_BLOCK"
-            else:
-                value = "CORE_SPEND_BAD_SIGNATURE"
-            path = 0 if not script else 1
-            if codesep_pos != 0xffffffff:
-                # the length of a script with 253 bytes or more is serialized with 3 bytes
-                path, kind = 2 + codesep_pos, len(script) >= 253
-            found.append(((value, path, kind), len(case["prevouts"]) == 1, {
-                "comment": case["comment"],
-                "result": value,
-                "tx": case["tx"],
-                "spent_outputs": "".join(case["prevouts"]),
-                "index": case["index"],
-                "sig": witness[0].hex(),
-                "script": script.hex(),
-                "control_block": control.hex(),
-                "key": key.hex(),
-                "codesep_pos": codesep_pos,
-            }))
-    if write_all:
-        return [row for _, _, row in found]
-    # a transaction with several inputs tests more, a small one keeps the file small
-    chosen = {}
-    for group, single_input, row in sorted(found, key=lambda f: (f[1], len(f[2]["tx"]) + len(f[2]["spent_outputs"]))):
-        chosen.setdefault(group, row)
-    return [chosen[group] for group in sorted(chosen, key=lambda g: (g[0] != "CORE_SPEND_VALID", g[1], str(g[2])))]
+            row, new_found = taproot_spend("Core " + case["comment"], result == "success", case["tx"], spent, case["index"], witness, found)
+            found = found or new_found
+            if result == "failure" and not row["commitment"]:
+                assert re.match("Core (spendpath/|output/invalid_x)", kind)
+            sigs = row["signatures"]
+            groups = [(kind, result, row["commitment"], tuple(sorted({(sig["codesep_pos"], sig["valid"]) for sig in sigs})))]
+            if len(sigs) == 1 and sigs[0]["valid"]:
+                # and one for each hash type, with the key, with scripts and with long scripts
+                groups.append((min(len(row["script"]) // 2, 253) // 253 + bool(row["script"]), sigs[0]["codesep_pos"], sigs[0]["sig"][128:]))
+            if write_all:
+                groups = [(number, result)]
+            for group in groups:
+                if group not in taproot or size_of(row) < size_of(taproot[group]):
+                    taproot[group] = row
+    rows = [row for row in {id(row): row for row in taproot.values()}.values() if write_all or size_of(row) < MAX_ROW_SIZE]
+    return rows, list(other.values())
+
+
+MAX_ROW_SIZE = 12000
+
+
+def mainnet_spends(text):
+    """all spends in the two transactions of test_kernel.cpp"""
+    rows = []
+    for name in ("taproot", "taproot2"):
+        tx = re.search(name + r'_spending_tx\{Transaction\{hex_string_to_byte_vec\("(\w+)"\)', text).group(1)
+        spent = []
+        for script, amount in re.findall(r"\b%s_spent_outputs\.emplace_back\((\w+), (\d+)\)" % name, text):
+            script = bytes.fromhex(re.search(r'\b%s\{ScriptPubkey\{hex_string_to_byte_vec\("(\w+)"\)' % script, text).group(1))
+            spent.append(struct.pack("<Q", int(amount)) + compact_size(len(script)) + script)
+        witnesses = Transaction(bytes.fromhex(tx)).witnesses
+        assert len(witnesses) == len(spent)
+        for index, witness in enumerate(witnesses):
+            row = taproot_spend("Core test_kernel.cpp, main network", True, tx, spent, index, witness)[0]
+            assert row["signatures"]
+            rows.append(row)
+    assert len(rows) == 3
+    return rows
+
+
+def psbt_maps(data):
+    """[{key type and key data: value}], first the global map, then the inputs and the outputs"""
+    reader, maps = Reader(data), [{}]
+    assert reader.bytes(5) == b"psbt\xff"
+    while reader.pos < len(data):
+        key = reader.string()
+        if key:
+            maps[-1][key] = reader.string()
+        else:
+            maps.append({})
+    return maps[:-1]
+
+
+def psbts(source, text):
+    """the signatures, script trees and keys in the PSBTs of a BIP. Some PSBTs have
+    additional errors on purpose, their other fields are correct."""
+    spends, keys = [], []
+    for psbt in dict.fromkeys(re.findall(r"<pre><?(70736274ff[0-9a-f]+)", text)):
+        maps = psbt_maps(bytes.fromhex(psbt))
+        if b"\0" not in maps[0]:
+            continue  # version 2
+        tx = maps[0][b"\0"]
+        tx_data = Transaction(tx)
+        inputs, outputs = maps[1:][:len(tx_data.outpoints)], maps[1:][len(tx_data.outpoints):]
+        spent = [fields.get(b"\x01", b"") for fields in inputs]
+        for index, fields in enumerate(inputs):
+            if not is_p2tr(spent[index]) or not all(spent):
+                continue
+            args = tx.hex(), spent, index
+            if len(fields.get(b"\x13", b"")) in (64, 65):
+                spends.append(taproot_spend(source + " key signature", True, *args, [fields[b"\x13"]])[0])
+            leaves = {key[1:]: value for key, value in fields.items() if key[0] == 0x15 and (len(key) - 34) % 32 == 0}
+            for control, value in leaves.items():
+                script, leaf_hash = value[:-1], tapleaf_hash(value[-1], value[:-1])
+                sigs = [sig for key, sig in fields.items() if key[0] == 0x14 and key[33:] == leaf_hash and len(sig) in (64, 65)]
+                row = taproot_spend(source + " leaf", True, *args, sigs + [script, control])[0]
+                assert len(row["signatures"]) == len(sigs)
+                spends.append(row)
+            if len(fields.get(b"\x17", b"")) == 32 and (b"\x18" in fields or not leaves):
+                keys.append((fields[b"\x17"], fields.get(b"\x18", b""), spent[index][9:], b""))
+        for output, fields in zip(tx_data.outputs, outputs):
+            if len(fields.get(b"\x05", b"")) == 32 and is_p2tr(output):
+                keys.append((fields[b"\x05"], b"", output[9:], fields.get(b"\x06", b"")))
+
+    key_rows = []
+    for internal_key, root, script, tree in dict.fromkeys(keys):
+        reader, leaves = Reader(tree), []
+        while reader.pos < len(tree):
+            depth, version = reader.bytes(2)
+            leaves.append({"depth": depth, "version": version, "script": reader.string().hex(), "leaf_hash": "", "control_block": ""})
+        assert leaves or tweak_key(internal_key, root)[0] == script[2:]
+        row = {"comment": source, "internal_key": internal_key.hex(), "merkle_root": root.hex(), "script": script.hex(), "leaf_count": len(leaves)}
+        if leaves:
+            row["leaves"] = leaves
+        key_rows.append(row)
+    return [row for i, row in enumerate(spends) if row not in spends[:i]], key_rows
 
 
 def main():
@@ -541,7 +872,15 @@ def main():
     out += c_table("key_io", "key_io_valid", key_io_valid(json.loads(download("key_io_valid"))))
     out += "\nstatic const char* key_io_invalid[] = {\n%s};\n" % "".join(
         "    %s,\n" % c_value(string) for string, in json.loads(download("key_io_invalid")))
-    out += c_table("core_spend", "core_spends", core_spends(json.loads(download("core")), write_all))
+    spends, others = core_spends(json.loads(download("core")), write_all)
+    keys = []
+    for name, source in (("bip371", "BIP371"), ("bip373", "BIP373")):
+        psbt_spends, psbt_keys = psbts(source, download(name))
+        spends += psbt_spends
+        keys += psbt_keys
+    out += c_table("taproot_spend", "taproot_spends", mainnet_spends(download("kernel")) + spends)
+    out += c_table("other_spend", "other_spends", others)
+    out += c_table("psbt_key", "psbt_keys", keys)
     out += "\n#endif // __LIBBTC_TEST_TAPROOT_VECTORS_H__\n"
     with open(path, "w", newline="\n") as f:
         f.write(out)

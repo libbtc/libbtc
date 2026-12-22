@@ -38,6 +38,9 @@ size_sign
 /timeout-*
 /oom-*
 
+# test/make_taproot_vectors.py --all
+/all_vectors.h
+
 # misc
 *.db
 *.tar.gz

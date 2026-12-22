@@ -51,10 +51,12 @@ jobs:
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
-          - name: Linux, clang
+          # with all Taproot spends of Bitcoin Core, the repository only has one of each kind
+          - name: Linux, clang, all Taproot vectors
             os: ubuntu-latest
             cc: clang
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
+            all_vectors: true
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DTAPROOT_VECTORS=all_vectors.h
 
           - name: Linux, gcc, shared libraries
             os: ubuntu-latest
@@ -129,6 +131,10 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-python
+
+      - name: Get all Taproot vectors
+        if: ${{ matrix.all_vectors }}
+        run: python3 test/make_taproot_vectors.py --all all_vectors.h
 
       - name: Configure
         run: cmake -S . -B build ${{ matrix.cmake_args }}

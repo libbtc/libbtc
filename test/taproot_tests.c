@@ -4,7 +4,7 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-/* Taproot (BIP340, BIP341, BIP342, BIP86, BIP386, BIP387), checked with official vectors */
+/* Taproot (BIP340, BIP341, BIP342, BIP86, BIP371, BIP373, BIP386, BIP387), checked with official vectors */
 
 #include <btc/base58.h>
 #include <btc/bip32.h>
@@ -30,8 +30,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* CI uses the file with all spends of Bitcoin Core, see make_taproot_vectors.py */
+#ifdef TAPROOT_VECTORS_FILE
+#include TAPROOT_VECTORS_FILE
+#else
 #include "taproot_vectors.h"
+#endif
 #include "utest.h"
+
+#include "../src/secp256k1/include/secp256k1_schnorrsig.h"
 
 #define COUNT(table) (sizeof(table) / sizeof((table)[0]))
 
@@ -204,9 +211,9 @@ void test_taproot_vectors()
         u_assert_int_eq(spend_is_complete(bip341_transaction.unsigned_tx, bip341_transaction.spent_outputs, bip341_inputs[i].index), 1);
     u_assert_int_eq(spend_is_complete(bip341_transaction.signed_tx, bip341_transaction.spent_outputs, 0), 1);
 
-    for (i = 0; i < COUNT(core_spends); i++) {
-        if (!spend_is_complete(core_spends[i].tx, core_spends[i].spent_outputs, core_spends[i].index)) {
-            printf("core_spends[%d], %s\n", (int)i, core_spends[i].comment);
+    for (i = 0; i < COUNT(taproot_spends); i++) {
+        if (!spend_is_complete(taproot_spends[i].tx, taproot_spends[i].spent_outputs, taproot_spends[i].index)) {
+            printf("taproot_spends[%d], %s\n", (int)i, taproot_spends[i].comment);
             u_assert_int_eq(0, 1);
         }
     }
@@ -284,8 +291,7 @@ void test_schnorr_bip340()
     size_t i;
 
     for (i = 0; i < COUNT(bip340_vectors); i++) {
-        /* 15 to 18 have messages of other lengths. Bitcoin only signs hashes, so
-           libbtc can't do it. The tests of libsecp256k1 have them. */
+        /* 15 to 18 have messages of other lengths, see test_schnorr_bip340_lengths */
         if (!bytes_from_hex(msg, 32, bip340_vectors[i].msg)) {
             u_assert_int_eq(i >= 15, 1);
             continue;
@@ -313,6 +319,41 @@ void test_schnorr_bip340()
     }
     u_assert_int_eq(verified_count, 15);
     u_assert_int_eq(signed_count, 4);
+}
+
+/* The vectors with messages of other lengths. Bitcoin only signs hashes, so the functions
+   of libbtc don't have a length. This tests the libsecp256k1 that is part of libbtc. */
+void test_schnorr_bip340_lengths()
+{
+    static const size_t lengths[] = {0, 1, 17, 100};
+    secp256k1_context* ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
+    size_t i;
+    for (i = 0; i < COUNT(lengths); i++) {
+        uint8_t key[32], xonly[32], aux[32], sig[64], expected_sig[64];
+        secp256k1_keypair keypair;
+        secp256k1_xonly_pubkey pubkey;
+        secp256k1_schnorrsig_extraparams params = SECP256K1_SCHNORRSIG_EXTRAPARAMS_INIT;
+        const uint8_t empty = 0;
+        params.ndata = aux;
+        u_assert_int_eq(bip340_vectors[15 + i].valid, 1);
+        u_assert_int_eq(bytes_from_hex(key, 32, bip340_vectors[15 + i].private_key), 1);
+        u_assert_int_eq(bytes_from_hex(xonly, 32, bip340_vectors[15 + i].xonly), 1);
+        u_assert_int_eq(bytes_from_hex(aux, 32, bip340_vectors[15 + i].aux_rand), 1);
+        u_assert_int_eq(bytes_from_hex(expected_sig, 64, bip340_vectors[15 + i].sig), 1);
+        cstring* msg = cstr_from_hex(bip340_vectors[15 + i].msg);
+        const uint8_t* data = msg->len ? (const uint8_t*)msg->str : &empty;
+        const size_t len = msg->len;
+        const int ok = secp256k1_keypair_create(ctx, &keypair, key) &&
+                       secp256k1_schnorrsig_sign_custom(ctx, sig, data, len, &keypair, &params) &&
+                       secp256k1_xonly_pubkey_parse(ctx, &pubkey, xonly) &&
+                       secp256k1_schnorrsig_verify(ctx, expected_sig, data, len, &pubkey);
+        cstr_free(msg, true);
+        u_assert_int_eq(len, lengths[i]);
+        u_assert_int_eq(ok, 1);
+        u_assert_mem_eq(sig, expected_sig, 64);
+    }
+    u_assert_int_eq(COUNT(bip340_vectors), 15 + i);
+    secp256k1_context_destroy(ctx);
 }
 
 void test_schnorr_keys()
@@ -835,7 +876,7 @@ void test_taproot_tweaked_signature()
 void test_taproot_commitment()
 {
     uint8_t output_key[32], expected[32], hash[32];
-    int bad_count = 0, script_count = 0;
+    int fit_count = 0, bad_count = 0, other_version_count = 0;
     size_t i;
     int j;
 
@@ -859,8 +900,9 @@ void test_taproot_commitment()
         }
     }
 
-    for (i = 0; i < COUNT(core_spends); i++) {
-        const struct core_spend* spend = &core_spends[i];
+    /* spends with any script, also of leaf versions without a meaning so far */
+    for (i = 0; i < COUNT(taproot_spends); i++) {
+        const struct taproot_spend* spend = &taproot_spends[i];
         if (!spend->script[0])
             continue;
         vector* outputs = outputs_from_hex(spend->spent_outputs);
@@ -870,14 +912,78 @@ void test_taproot_commitment()
         const int fits = is_taproot &&
                          control_block_fits((const uint8_t*)script_pubkey->str + 2, spend->control_block, spend->script);
         vector_free(outputs, true);
-        if (fits != (spend->result != CORE_SPEND_BAD_CONTROL_BLOCK))
-            printf("core_spends[%d], %s\n", (int)i, spend->comment);
+        if (fits != spend->commitment)
+            printf("taproot_spends[%d], %s\n", (int)i, spend->comment);
         u_assert_int_eq(is_taproot, 1);
-        u_assert_int_eq(fits, spend->result != CORE_SPEND_BAD_CONTROL_BLOCK);
+        u_assert_int_eq(fits, spend->commitment);
+        fit_count += fits;
         bad_count += !fits;
-        script_count++;
+        other_version_count += fits && strncmp(spend->control_block, "c0", 2) && strncmp(spend->control_block, "c1", 2);
     }
-    u_assert_int_eq(bad_count > 0 && script_count > bad_count, 1);
+    u_assert_int_eq(fit_count > 100 && bad_count > 5 && other_version_count > 5, 1);
+}
+
+/* keys and script trees in PSBTs */
+void test_taproot_psbt_keys()
+{
+    uint8_t internal_key[32], root[32], key[32], hash[32];
+    int j, count[3] = {0, 0, 0};
+    size_t i;
+    for (i = 0; i < COUNT(psbt_keys); i++) {
+        const struct psbt_key* row = &psbt_keys[i];
+        const btc_bool has_root = bytes_from_hex(root, 32, row->merkle_root);
+        struct tree tree = {0};
+        const uint8_t* merkle_root = has_root ? root : NULL;
+        for (j = 0; j < row->leaf_count; j++) {
+            cstring* script = cstr_from_hex(row->leaves[j].script);
+            const btc_bool ok = btc_tapleaf_hash((uint8_t)row->leaves[j].version, script, hash);
+            cstr_free(script, true);
+            u_assert_int_eq(ok, true);
+            tree_add(&tree, row->leaves[j].depth, hash);
+        }
+        if (row->leaf_count) {
+            u_assert_int_eq(has_root, false);
+            merkle_root = tree_root(&tree);
+            u_assert_int_eq(merkle_root != NULL, 1);
+        }
+        u_assert_int_eq(bytes_from_hex(internal_key, 32, row->internal_key), 1);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, merkle_root, key, NULL), true);
+        cstring* script = cstr_new_sz(34);
+        btc_script_build_witnessprogram(script, 1, key, 32);
+        const int same = cstr_is_hex(script, row->script);
+        cstr_free(script, true);
+        u_assert_int_eq(same, 1);
+        count[row->leaf_count ? 2 : has_root]++;
+    }
+    /* without scripts, with a Merkle root, with leaves */
+    u_assert_int_eq(count[0] && count[1] && count[2], 1);
+}
+
+/* the constants in script_tests.cpp of Bitcoin Core, which writes hashes in reverse order */
+void test_taproot_core_tree_hashes()
+{
+    static const struct {
+        uint8_t version;
+        const char* hash;
+    } leaves[] = {
+        {0xc0, "edbc10c272a1215dcdcc11d605b9027b5ad6ed97cd45521203f136767b5b9c06"},
+        {0xc2, "8b5c4f90ae6bf76e259dbef5d8a59df06359c391b59263741b25eca76451b27a"},
+    };
+    uint256 a, b, hash, expected;
+    size_t i;
+    cstring* script = cstr_new("foobar");
+    for (i = 0; i < COUNT(leaves); i++) {
+        utils_uint256_sethex((char*)leaves[i].hash, expected);
+        u_assert_int_eq(btc_tapleaf_hash(leaves[i].version, script, hash), true);
+        u_assert_mem_eq(hash, expected, 32);
+    }
+    cstr_free(script, true);
+
+    utils_uint256_sethex((char*)"8ad69ec7cf41c2a4001fd1f738bf1e505ce2277acdcaa63fe4765192497f47a7", a);
+    utils_uint256_sethex((char*)"f224a923cd0021ab202ab139cc56802ddb92dcfc172b9212261a539df79a112a", b);
+    utils_uint256_sethex((char*)"a64c5b7b943315f9b805d7a7296bedfcfd08919270a1f7a1466e98f8693d8cd9", expected);
+    tapbranch_hash(a, b, hash);
+    u_assert_mem_eq(hash, expected, 32);
 }
 
 /* the x-only key of a key in a descriptor, see struct descriptor_leaf */
@@ -1203,6 +1309,9 @@ void test_core_addresses()
         {"regtest", "bcrt1pamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhqz6nvlh", "5120eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
         {"regtest", "bcrt1pamhqk96edn", "5102eeee"},
         {"regtest", "bcrt1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqc8gma6", "512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"},
+        /* feature "anchor outputs": script_util.py, rpc_decodescript.py, BIP433 */
+        {"regtest", "bcrt1pfeesnyr2tx", "51024e73"},
+        {"test", "tb1pfees9rn5nz", "51024e73"},
         /* rpc_invalid_address_message.py, which doesn't list the scripts */
         {"regtest", "bcrt1qtmp74ayg7p24uslctssvjm06q5phz4yrxucgnv", ""},
         {"regtest", "bcrt1p424qxxyd0r", ""},
@@ -1240,6 +1349,18 @@ void test_core_addresses()
         if (script && script[0])
             u_assert_int_eq(script_has_address(script, chain_by_name(addresses[i].chain), addresses[i].address), 1);
     }
+
+    /* mocks/signer.py and wallet_signer.py: the address of an internal key */
+    btc_pubkey pubkey;
+    char address[BTC_ADDRESS_MAX_SIZE];
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    pubkey.pubkey[0] = 2;
+    u_assert_int_eq(bytes_from_hex(pubkey.pubkey + 1, 32, "c97dc3f4420402e01a113984311bf4a1b8de376cac0bdcfaf1b3ac81f13433c7"), 1);
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_test, address), true);
+    u_assert_str_eq(address, "tb1phw4cgpt6cd30kz9k4wkpwm872cdvhss29jga2xpmftelhqll62mscq0k4g");
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_regtest, address), true);
+    u_assert_str_eq(address, "bcrt1phw4cgpt6cd30kz9k4wkpwm872cdvhss29jga2xpmftelhqll62ms4e9sqj");
 }
 
 /* the transaction of BIP341 with its spent outputs, returns NULL if it can't be read */
@@ -1442,81 +1563,113 @@ void test_taproot_sighash()
     btc_tx_free(tx);
 }
 
-/* 1 if the signature is valid, checked with the hash of libbtc. The control block is not checked. */
-static int core_spend_is_valid(const struct core_spend* spend)
+/* 1 if the signature is valid, checked with the hash of libbtc, and -1 if the cache changes
+   the hash. leaf_hash is NULL for the key path. */
+static int signature_is_valid(const btc_tx* tx, const vector* spent, const btc_tx_sighash_cache* cache, int index, const uint8_t* leaf_hash, const struct taproot_signature* signature)
 {
-    btc_tx* tx = tx_from_hex(spend->tx);
-    vector* spent = outputs_from_hex(spend->spent_outputs);
-    cstring* sig = cstr_from_hex(spend->sig);
-    btc_tx_sighash_cache cache;
     uint256 hash, hash_cached;
+    uint8_t key[32];
+    btc_bool ok, ok_cached;
     int ret = 0;
-
+    cstring* sig = cstr_from_hex(signature->sig);
     /* 64 bytes, or 65 with a hash type that isn't SIGHASH_DEFAULT */
-    if (tx && spent && btc_tx_sighash_cache_init(&cache, tx, spent) &&
-        (sig->len == 64 || (sig->len == 65 && sig->str[64] != SIGHASH_DEFAULT))) {
+    if (bytes_from_hex(key, 32, signature->key) && (sig->len == 64 || (sig->len == 65 && sig->str[64] != SIGHASH_DEFAULT))) {
         const int hashtype = sig->len == 65 ? (uint8_t)sig->str[64] : SIGHASH_DEFAULT;
-        const btc_tx_out* out = vector_idx(spent, spend->index);
-        uint8_t key[32];
-        btc_bool has_hash, has_hash_cached;
-        if (spend->script[0]) {
-            cstring* script = cstr_from_hex(spend->script);
-            uint256 leaf_hash;
-            btc_bool ok = bytes_from_hex(key, 32, spend->key) && btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, leaf_hash);
-            has_hash = ok && btc_tx_sighash_tapscript(tx, spent, NULL, spend->index, hashtype, leaf_hash, spend->codesep_pos, hash);
-            has_hash_cached = ok && btc_tx_sighash_tapscript(tx, spent, &cache, spend->index, hashtype, leaf_hash, spend->codesep_pos, hash_cached);
-            cstr_free(script, true);
+        if (leaf_hash) {
+            ok = btc_tx_sighash_tapscript(tx, spent, NULL, index, hashtype, leaf_hash, signature->codesep_pos, hash);
+            ok_cached = btc_tx_sighash_tapscript(tx, spent, cache, index, hashtype, leaf_hash, signature->codesep_pos, hash_cached);
         } else {
-            memcpy(key, out->script_pubkey->str + 2, 32);
-            has_hash = btc_tx_sighash_taproot(tx, spent, NULL, spend->index, hashtype, hash);
-            has_hash_cached = btc_tx_sighash_taproot(tx, spent, &cache, spend->index, hashtype, hash_cached);
+            ok = btc_tx_sighash_taproot(tx, spent, NULL, index, hashtype, hash);
+            ok_cached = btc_tx_sighash_taproot(tx, spent, cache, index, hashtype, hash_cached);
         }
-        if (has_hash != has_hash_cached || (has_hash && memcmp(hash, hash_cached, 32)))
+        if (ok != ok_cached || memcmp(hash, hash_cached, 32))
             ret = -1;
         else
-            ret = has_hash && btc_ecc_schnorr_verify(key, hash, (const uint8_t*)sig->str);
+            ret = ok && btc_ecc_schnorr_verify(key, hash, (const uint8_t*)sig->str);
     }
     cstr_free(sig, true);
-    if (spent)
-        vector_free(spent, true);
-    if (tx)
-        btc_tx_free(tx);
     return ret;
 }
 
-/* signatures of Bitcoin Core, with the key and with scripts */
-void test_taproot_core_signatures()
+/* signatures of Bitcoin Core and in PSBTs, with the key and with scripts */
+void test_taproot_signatures()
 {
-    int hashtypes[2] = {0, 0}, invalid[2] = {0, 0}, codesep_count = 0, long_script_count = 0;
+    int hashtypes[2] = {0, 0}, invalid[2] = {0, 0}, codesep = 0, long_scripts = 0;
     size_t i;
-    for (i = 0; i < COUNT(core_spends); i++) {
-        const struct core_spend* spend = &core_spends[i];
-        const int valid = core_spend_is_valid(spend);
-        if (spend->result == CORE_SPEND_BAD_CONTROL_BLOCK)
-            continue; /* the signature can be valid, test_taproot_commitment has these spends */
-        if (valid != (spend->result == CORE_SPEND_VALID)) {
-            printf("core_spends[%d], %s\n", (int)i, spend->comment);
-            u_assert_int_eq(0, 1);
-        }
+    int j;
+    for (i = 0; i < COUNT(taproot_spends); i++) {
+        const struct taproot_spend* spend = &taproot_spends[i];
         const int path = spend->script[0] != 0;
-        const char* hashtype = strlen(spend->sig) == 130 ? spend->sig + 128 : "00";
-        if (valid)
-            hashtypes[path] |= 1 << ((hashtype[1] - '0') + (hashtype[0] == '8' ? 4 : 0));
-        invalid[path] += !valid;
-        codesep_count += valid && spend->codesep_pos != BTC_TAPSCRIPT_NO_CODESEPARATOR;
-        long_script_count += valid && strlen(spend->script) >= 2 * 253;
+        btc_tx* tx = tx_from_hex(spend->tx);
+        vector* spent = outputs_from_hex(spend->spent_outputs);
+        btc_tx_sighash_cache cache;
+        uint256 leaf_hash;
+        int wrong = 0;
+        u_assert_int_eq(tx && spent && btc_tx_sighash_cache_init(&cache, tx, spent), true);
+        if (path && spend->signature_count) {
+            cstring* script = cstr_from_hex(spend->script);
+            u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, leaf_hash), true);
+            cstr_free(script, true);
+        }
+        for (j = 0; j < spend->signature_count; j++) {
+            const struct taproot_signature* signature = &spend->signatures[j];
+            const char* hashtype = strlen(signature->sig) == 130 ? signature->sig + 128 : "00";
+            const int valid = signature_is_valid(tx, spent, &cache, spend->index, path ? leaf_hash : NULL, signature);
+            wrong += valid != signature->valid;
+            /* with the key, nothing else can be wrong */
+            wrong += !path && valid != spend->valid;
+            if (valid) {
+                hashtypes[path] |= 1 << ((hashtype[1] - '0') + (hashtype[0] == '8' ? 4 : 0));
+                codesep |= signature->codesep_pos < 32 ? 1 << signature->codesep_pos : 0;
+                long_scripts += strlen(spend->script) >= 2 * 253;
+            }
+            invalid[path] += !valid;
+        }
+        vector_free(spent, true);
+        btc_tx_free(tx);
+        if (wrong)
+            printf("taproot_spends[%d], %s\n", (int)i, spend->comment);
+        u_assert_int_eq(wrong, 0);
     }
     /* bits 0 to 3 are the hash types 0 to 3, bits 5 to 7 are 0x81 to 0x83 */
     u_assert_int_eq(hashtypes[0], 0xef);
     u_assert_int_eq(hashtypes[1], 0xef);
     u_assert_int_eq(invalid[0] > 0 && invalid[1] > 0, 1);
-    u_assert_int_eq(codesep_count >= 4 && long_script_count >= 2, 1);
+    u_assert_int_eq(codesep & (1 << 3) && codesep & (1 << 6), 1);
+    u_assert_int_eq(long_scripts > 0, 1);
+}
+
+/* outputs that aren't P2TR: other witness versions and lengths, P2SH with a Taproot
+   program inside, and old scripts */
+void test_taproot_other_spends()
+{
+    static const uint256 leaf_hash = {1};
+    btc_tx_sighash_cache cache;
+    uint256 hash;
+    size_t i;
+    for (i = 0; i < COUNT(other_spends); i++) {
+        const struct other_spend* spend = &other_spends[i];
+        btc_tx* tx = tx_from_hex(spend->tx);
+        vector* spent = outputs_from_hex(spend->spent_outputs);
+        u_assert_int_eq(tx && spent && btc_tx_sighash_cache_init(&cache, tx, spent), true);
+        const btc_tx_out* out = vector_idx(spent, spend->index);
+        const int ok = btc_script_classify(out->script_pubkey, NULL) != BTC_TX_WITNESS_V1_TAPROOT &&
+                       sighash_is_refused(tx, spent, &cache, spend->index, SIGHASH_ALL) &&
+                       !btc_tx_sighash_tapscript(tx, spent, &cache, spend->index, SIGHASH_ALL, leaf_hash, 0, hash);
+        vector_free(spent, true);
+        btc_tx_free(tx);
+        if (!ok)
+            printf("other_spends[%d], %s\n", (int)i, spend->comment);
+        u_assert_int_eq(ok, 1);
+    }
 }
 
 void test_taproot_tapscript_sighash()
 {
+    static const uint32_t positions[] = {0, 1, 255, 256, 65536, BTC_TAPSCRIPT_NO_CODESEPARATOR};
     uint256 leaf_hash, hash, other;
     vector* spent;
+    size_t i;
     int version;
     btc_tx* tx = bip341_tx(&spent);
     u_assert_int_eq(tx != NULL, 1);
@@ -1543,6 +1696,23 @@ void test_taproot_tapscript_sighash()
     leaf_hash[31] ^= 1;
     u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 0, SIGHASH_ALL, leaf_hash, 0, other), true);
     u_assert_int_eq(memcmp(hash, other, 32) != 0, 1);
+
+    /* Position 0 isn't in the official vectors, apart from spends with an annex. So this is
+       the message of BIP341 for input 4, with the extension of BIP342 written by hand. */
+    for (i = 0; i < COUNT(positions); i++) {
+        cstring* msg = cstr_from_hex(bip341_inputs[3].sigmsg);
+        const uint8_t key_version = 0;
+        u_assert_int_eq(bip341_inputs[3].index, 4);
+        u_assert_int_eq(msg->len, 1 + 174);
+        msg->str[msg->len - 5] = 2; /* spend type, followed by the index of the input */
+        ser_u256(msg, leaf_hash);
+        ser_bytes(msg, &key_version, 1);
+        ser_u32(msg, positions[i]);
+        btc_tagged_hash("TapSighash", (const uint8_t*)msg->str, msg->len, other);
+        cstr_free(msg, true);
+        u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 4, SIGHASH_DEFAULT, leaf_hash, positions[i], hash), true);
+        u_assert_mem_eq(hash, other, 32);
+    }
 
     /* no leaf hash, and the same errors as for the key path */
     memset(hash, 0xab, sizeof(hash));
@@ -1586,13 +1756,14 @@ static int witness_is_hex(const btc_tx* tx, size_t index, const char* hex)
     return in->witness_stack->len == 1 && cstr_is_hex(vector_idx(in->witness_stack, 0), hex);
 }
 
-/* the signatures of BIP341, byte for byte. They were created with zeros as random data. */
+/* The signed transaction of BIP341, byte for byte. The Schnorr signatures were created with
+   zeros as random data. Inputs 2 (P2PKH) and 5 (P2WPKH) belong to the private keys 1 and 3. */
 void test_taproot_sign_bip341()
 {
     static const btc_rnd_mapper zeros = {no_random_init, zero_random_bytes};
     btc_tx_sighash_cache cache;
     vector* spent;
-    size_t i, j;
+    size_t i;
     int with_cache;
     btc_tx* signed_tx = tx_from_hex(bip341_transaction.signed_tx);
     btc_tx* tx = bip341_tx(&spent);
@@ -1615,18 +1786,14 @@ void test_taproot_sign_bip341()
         }
     }
 
-    /* apart from the inputs that aren't P2TR, this is the signed transaction of BIP341 */
-    for (i = 0; i < signed_tx->vin->len; i++) {
-        btc_tx_in* in = vector_idx(tx->vin, i);
-        btc_tx_in* signed_in = vector_idx(signed_tx->vin, i);
-        for (j = 0; j < COUNT(bip341_inputs) && (size_t)bip341_inputs[j].index != i; j++)
-            ;
-        if (j == COUNT(bip341_inputs)) {
-            u_assert_int_eq(in->witness_stack->len, 0);
-            cstr_resize(signed_in->script_sig, 0);
-            vector_resize(signed_in->witness_stack, 0);
-        }
+    for (i = 0; i < 2; i++) {
+        const int index = i ? 5 : 2;
+        const btc_tx_out* out = vector_idx(spent, index);
+        btc_key key = {{0}};
+        key.privkey[31] = i ? 3 : 1;
+        u_assert_int_eq(btc_tx_sign_input(tx, out->script_pubkey, (uint64_t)out->value, &key, index, SIGHASH_ALL, NULL, NULL, NULL), BTC_SIGN_OK);
     }
+    u_assert_int_eq(tx->vin->len, COUNT(bip341_inputs) + 2);
     cstring* ser = serialize_tx(tx);
     cstring* expected = serialize_tx(signed_tx);
     const int same = cstr_equal(ser, expected);
