@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char *p2wpkh_address)
+btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char* p2wpkh_address, char* p2tr_address)
 {
     if (!pubkey_hex || strlen(pubkey_hex) != BTC_ECKEY_COMPRESSED_LENGTH * 2)
         return false;
@@ -36,7 +36,8 @@ btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_
 
     return btc_pubkey_getaddr_p2pkh(&pubkey, chain, p2pkh_address) &&
            btc_pubkey_getaddr_p2sh_p2wpkh(&pubkey, chain, p2sh_p2wpkh_address) &&
-           btc_pubkey_getaddr_p2wpkh(&pubkey, chain, p2wpkh_address);
+           btc_pubkey_getaddr_p2wpkh(&pubkey, chain, p2wpkh_address) &&
+           btc_pubkey_getaddr_p2tr(&pubkey, chain, p2tr_address);
 }
 
 btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout)
@@ -94,6 +95,7 @@ btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
     char extpub[128] = {0};
     char addr_p2pkh[BTC_ADDRESS_MAX_SIZE] = {0};
     char addr_p2wpkh[BTC_ADDRESS_MAX_SIZE] = {0};
+    char addr_p2tr[BTC_ADDRESS_MAX_SIZE] = {0};
     btc_key key;
     btc_privkey_init(&key);
 
@@ -114,6 +116,7 @@ btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
     size_t hexsize = sizeof(pubkey_hex);
     if (!btc_pubkey_getaddr_p2pkh(&pubkey, chain, addr_p2pkh) ||
         !btc_pubkey_getaddr_p2wpkh(&pubkey, chain, addr_p2wpkh) ||
+        !btc_pubkey_getaddr_p2tr(&pubkey, chain, addr_p2tr) ||
         !btc_hdnode_get_pub_hex(&node, pubkey_hex, &hexsize) ||
         !btc_hdnode_serialize_public(&node, chain, extpub, sizeof(extpub)))
         goto out;
@@ -125,6 +128,7 @@ btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser)
     printf("child index: %u\n", (unsigned int)node.child_num);
     printf("p2pkh address: %s\n", addr_p2pkh);
     printf("p2wpkh address: %s\n", addr_p2wpkh);
+    printf("p2tr address: %s\n", addr_p2tr);
     printf("pubkey hex: %s\n", pubkey_hex);
     printf("extended pubkey: %s\n", extpub);
     ret = true;

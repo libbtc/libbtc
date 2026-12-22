@@ -230,6 +230,7 @@ The examples assume you are in the `build/` directory.
     > pubkey: 023d86ca58e2519cce1729b4d36dfe5a053ad5f4ae6f7ef9360bee4e657f7e41c9
     > p2pkh address: 1N5ZkjyabcZLLHMweJrSkn3qedsPGzAx9m
     > p2sh-p2wpkh address: 38mD71aoxeQ1oGZwkYevVTNdcnFkMprL5p
+    > p2tr address: bc1pl523klzlfpkwj8hzl0wgn26nh57rcnuglu2rwefw3ncc9zcn40vs0qllkz
 
 ##### Get the addresses for a hex-encoded compressed public key
 
@@ -237,6 +238,7 @@ The examples assume you are in the `build/` directory.
     > p2pkh address: 1N5ZkjyabcZLLHMweJrSkn3qedsPGzAx9m
     > p2sh-p2wpkh address: 38mD71aoxeQ1oGZwkYevVTNdcnFkMprL5p
     > p2wpkh (bc1 / bech32) address: bc1quum6t2p3nrzqrupr8jjd73u2995mghqf0w5psc
+    > p2tr (bc1p / bech32m) address: bc1pl523klzlfpkwj8hzl0wgn26nh57rcnuglu2rwefw3ncc9zcn40vs0qllkz
 
 ##### Generate a new BIP32 master key
 
@@ -247,9 +249,12 @@ The examples assume you are in the `build/` directory.
 
     ./bitcointool -command hdprintkey -privkey xprv9s21ZrQH143K3C5hLMq2Upsh8mf9Z1p5C4QuXJkiodSSihp324YnWpFfRjvP7gqocJKz4oakVwZn5cUgRYTHtNRvGqU5DU2Gn8MPM9jHvfC
     > ext key: xprv9s21ZrQH143K3C5hLMq2Upsh8mf9Z1p5C4QuXJkiodSSihp324YnWpFfRjvP7gqocJKz4oakVwZn5cUgRYTHtNRvGqU5DU2Gn8MPM9jHvfC
+    > privatekey WIF: KzE5iaj3i472w31Yp4cq2KL9cd4Sw1bLFWaMJAg4AxGpiyXJuvow
     > depth: 0
     > child index: 0
     > p2pkh address: 1Fh1zA8mD6S2LBbCqdViEGuV3oDhggX3k4
+    > p2wpkh address: bc1q5y3n3kszgzl6yql0qfdnu0uuclw0sdl8jtt97v
+    > p2tr address: bc1pav9avzxp68jwwz742asm4hnxgk9srrjttqfe7sutyt40ftfgjhtst79xg2
     > pubkey hex: 0394a83fcfa131afc47a3fcd1d32db399a0ffa7e68844546b2df7ed9f5ebd07b09
     > extended pubkey: xpub661MyMwAqRbcFgAASPN2qxpRgoVdxUXvZHLWKhALMxyRbW9BZbs34ca9H3LrdsKxdMD4o5Fc7eqDg19cRTj3V9dCCeM4R1DRn8DvUq3rMva
 
@@ -257,10 +262,16 @@ The examples assume you are in the `build/` directory.
 
     ./bitcointool -command hdderive -keypath m/1h -privkey xprv9s21ZrQH143K3C5hLMq2Upsh8mf9Z1p5C4QuXJkiodSSihp324YnWpFfRjvP7gqocJKz4oakVwZn5cUgRYTHtNRvGqU5DU2Gn8MPM9jHvfC
     > ext key: xprv9v5qiRbzrbhUzAVBdtfqi1tQx5tiRJ2jpNtAw8bRec8sTivLw55H85SoRTizNdx2JSVL4sNxmjvseASZkwpUopby3iGiJWnVH3Wjg2GkjrD
+    > privatekey WIF: KxiecnchpoNFV5XW6z1MDKnhicAkYXsYLJEZajHfuhQg5fzARGSt
     > depth: 1
+    > child index: 2147483649
     > p2pkh address: 1DFBGZdcADGTcWwDEgf15RGPqnjmW2gokC
+    > p2wpkh address: bc1qse870z82v6a409gvy72lymm0mgjtzfxy5sr0ws
+    > p2tr address: bc1ppn4md7kf4vxxljkxct2w4srh2j0ajx2mf92d3s83q9qscq2f83pqsdwn7m
     > pubkey hex: 0203a85ec401e66a218bf1583112599ee2a1268ebc90d91b7f457c87a50f2b011b
     > extended pubkey: xpub695C7w8tgyFnCeZejvCr59q9W7jCpkkbBbomjX13CwfrLXFVUcPXfsmHGiSfpYds2JuHrXAFEoikMX6725W8VgrVL5x4ojBw9QFAPgtdw1G
+
+The first Taproot address of a wallet (BIP86) is the `p2tr address` of `-keypath m/86h/0h/0h/0/0`. libbtc can't spend from Taproot addresses yet.
 
 Add `--testnet` or `--regtest` to any command to use that network.
 

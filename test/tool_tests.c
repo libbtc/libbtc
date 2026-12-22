@@ -17,10 +17,16 @@ void test_tool()
     char addr[100];
     char addr_p2sh_p2wpkh[100];
     char addr_p2wpkh[100];
-    u_assert_int_eq(addresses_from_pubkey(&btc_chainparams_main, "02fcba7ecf41bc7e1be4ee122d9d22e3333671eb0a3a87b5cdf099d59874e1940f", addr, addr_p2sh_p2wpkh, addr_p2wpkh), true);
+    char addr_p2tr[100];
+    u_assert_int_eq(addresses_from_pubkey(&btc_chainparams_main, "02fcba7ecf41bc7e1be4ee122d9d22e3333671eb0a3a87b5cdf099d59874e1940f", addr, addr_p2sh_p2wpkh, addr_p2wpkh, addr_p2tr), true);
     u_assert_str_eq(addr, "1Nro9WkpaKm9axmcfPVp79dAJU1Gx7VmMZ");
     u_assert_str_eq(addr_p2sh_p2wpkh, "3Jb8Sd36aKa4G5SeVwwFderVskb3tCbmY6");
     u_assert_str_eq(addr_p2wpkh, "bc1qalzchqutx9f3wjln69nhkusnx5aymn8a7dl97t");
+
+    u_assert_str_eq(addr_p2tr, "bc1pe5azhzynljfqvxdjx32988jqdmt3va6k5lzfejasewrlat5hewtsn3f7aa");
+    /* the first internal key of BIP86 */
+    u_assert_int_eq(addresses_from_pubkey(&btc_chainparams_main, "03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115", addr, addr_p2sh_p2wpkh, addr_p2wpkh, addr_p2tr), true);
+    u_assert_str_eq(addr_p2tr, "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr");
 
     size_t pubkeylen = 100;
     char pubkey[pubkeylen];

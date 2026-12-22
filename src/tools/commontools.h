@@ -33,8 +33,9 @@
 /* Helpers of bitcointool, also used by the unit tests. They work with strings
    and print to stdout, so they are not part of the library. */
 
-/* generate the addresses of a given (compressed) hex pubkey, the buffers need BTC_ADDRESS_MAX_SIZE (100) bytes */
-btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char *p2wpkh_address);
+/* generate the addresses of a given (compressed) hex pubkey, the buffers need BTC_ADDRESS_MAX_SIZE (100) bytes
+   p2tr_address is Taproot without scripts (BIP86) */
+btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char* p2wpkh_address, char* p2tr_address);
 
 /* generate the hex publickey from a given WIF private key */
 btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout);

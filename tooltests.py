@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 import hashlib, os, socket, struct, sys, threading
-from subprocess import call
+from subprocess import PIPE, call, run
 
 valgrind = "VALGRIND_TOOLTESTS" in os.environ
 commands = []
@@ -40,17 +40,29 @@ commands2.append(["-t -s 10 -d 0200000001554fb2f9", 1])
 commands2.append(["-t -s 5 -i 127.0.0.1:1 " + tx, 0]) #peer not reachable
 
 
-def run_commands(tool, commands):
+def tool_command(tool):
     # absolute path instead of a shell, this also works on Windows
     base = [os.path.abspath(tool)]
     if valgrind:
         # 99, because some commands are expected to return 1
         base = ["valgrind", "--track-origins=yes", "--error-exitcode=99", "--leak-check=full"] + base
+    return base
+
+def run_commands(tool, commands):
+    base = tool_command(tool)
     for args, expected in commands:
         retcode = call(base + args.split())
         if retcode != expected:
             print("ERROR during %s %s: exit code %d, expected %d" % (tool, args, retcode, expected))
             sys.exit(1)
+
+# checks single lines of the output
+def check_output(tool, args, lines):
+    result = run(tool_command(tool) + args.split(), stdout=PIPE, universal_newlines=True)
+    missing = [line for line in lines if line not in result.stdout.splitlines()]
+    if result.returncode != 0 or missing:
+        print("ERROR during %s %s: exit code %d, missing in the output: %s" % (tool, args, result.returncode, missing))
+        sys.exit(1)
 
 def recv_exact(conn, length):
     data = b""
@@ -109,6 +121,11 @@ def test_send_tx():
         sys.exit(1)
 
 run_commands("bitcointool", commands)
+# the first address of BIP86: from the root key, from the account's xpub, and from its public key
+bip86_address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
+check_output("bitcointool", "-c hdderive -m m/86h/0h/0h/0/0 -p xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu", ["p2tr address: " + bip86_address])
+check_output("bitcointool", "-c hdderive -m m/0/0 -p xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ", ["p2tr address: " + bip86_address])
+check_output("bitcointool", "-c addrfrompub -k 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115", ["p2tr (bc1p / bech32m) address: " + bip86_address])
 # bitcoin-send-tx only exists in builds with networking
 if "--no-net" not in sys.argv[1:]:
     run_commands("bitcoin-send-tx", commands2)

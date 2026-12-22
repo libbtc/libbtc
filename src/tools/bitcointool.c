@@ -201,15 +201,18 @@ int main(int argc, char* argv[])
         char address_p2pkh[sizeout];
         char address_p2sh_p2wpkh[sizeout];
         char address_p2wpkh[sizeout];
-        if (!addresses_from_pubkey(chain, pubkey_hex, address_p2pkh, address_p2sh_p2wpkh, address_p2wpkh))
+        char address_p2tr[sizeout];
+        if (!addresses_from_pubkey(chain, pubkey_hex, address_p2pkh, address_p2sh_p2wpkh, address_p2wpkh, address_p2tr))
             return showError("Operation failed");
         printf("p2pkh address: %s\n", address_p2pkh);
         printf("p2sh-p2wpkh address: %s\n", address_p2sh_p2wpkh);
+        printf("p2tr address: %s\n", address_p2tr);
 
         /* clean memory */
         memset(pubkey_hex, 0, strlen(pubkey_hex));
         memset(address_p2pkh, 0, strlen(address_p2pkh));
         memset(address_p2sh_p2wpkh, 0, strlen(address_p2sh_p2wpkh));
+        memset(address_p2tr, 0, strlen(address_p2tr));
     } else if (strcmp(cmd, "addrfrompub") == 0 || strcmp(cmd, "p2pkhaddrfrompub") == 0) {
         /* get p2pkh address from pubkey */
 
@@ -217,17 +220,20 @@ int main(int argc, char* argv[])
         char address_p2pkh[sizeout];
         char address_p2sh_p2wpkh[sizeout];
         char address_p2wpkh[sizeout];
+        char address_p2tr[sizeout];
         if (!pubkey)
             return showError("Missing public key (use -k)");
-        if (!addresses_from_pubkey(chain, pubkey, address_p2pkh, address_p2sh_p2wpkh, address_p2wpkh))
+        if (!addresses_from_pubkey(chain, pubkey, address_p2pkh, address_p2sh_p2wpkh, address_p2wpkh, address_p2tr))
             return showError("Operation failed, invalid pubkey");
         printf("p2pkh address: %s\n", address_p2pkh);
         printf("p2sh-p2wpkh address: %s\n", address_p2sh_p2wpkh);
         printf("p2wpkh (bc1 / bech32) address: %s\n", address_p2wpkh);
+        printf("p2tr (bc1p / bech32m) address: %s\n", address_p2tr);
 
         memset(pubkey, 0, strlen(pubkey));
         memset(address_p2pkh, 0, strlen(address_p2pkh));
         memset(address_p2sh_p2wpkh, 0, strlen(address_p2sh_p2wpkh));
+        memset(address_p2tr, 0, strlen(address_p2tr));
     } else if (strcmp(cmd, "genkey") == 0) {
         size_t sizeout = 128;
         char newprivkey_wif[sizeout];
