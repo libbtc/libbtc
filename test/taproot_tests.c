@@ -2112,7 +2112,9 @@ static int prevouts_error(btc_tx* tx, const vector* spent, size_t index, const b
 /* a transaction with one input of each type, the last one is a type that libbtc can't sign */
 void test_sign_input_prevouts()
 {
-    static const int hashtypes[] = {SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_ALL | SIGHASH_ANYONECANPAY};
+    static const int hashtypes[] = {SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_ALL | SIGHASH_ANYONECANPAY,
+                                    SIGHASH_NONE | SIGHASH_ANYONECANPAY, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY};
+    btc_tx_sighash_cache cache;
     char address[BTC_ADDRESS_MAX_SIZE];
     btc_key key, other_key;
     btc_pubkey pubkey;
@@ -2143,13 +2145,15 @@ void test_sign_input_prevouts()
         u_assert_int_eq(btc_tx_add_p2pkh_hash160_out(tx, 500, hash160), true);
     }
     btc_tx_copy(reference, tx);
+    u_assert_int_eq(btc_tx_sighash_cache_init(&cache, tx, spent), true);
 
-    for (j = 0; j < COUNT(hashtypes); j++) {
-        const int hashtype = hashtypes[j];
+    /* without and with the cache */
+    for (j = 0; j < 2 * COUNT(hashtypes); j++) {
+        const int hashtype = hashtypes[j / 2];
         for (i = 0; i < 3; i++) {
             /* ECDSA signatures have no random data: the same as from btc_tx_sign_input */
             const btc_tx_out* out = vector_idx(spent, i);
-            u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, NULL, i, &key, hashtype), BTC_SIGN_OK);
+            u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, j & 1 ? &cache : NULL, i, &key, hashtype), BTC_SIGN_OK);
             u_assert_int_eq(btc_tx_sign_input(reference, out->script_pubkey, (uint64_t)out->value, &key, (int)i, hashtype ? hashtype : SIGHASH_ALL, NULL, NULL, NULL), BTC_SIGN_OK);
         }
         cstring* ser = serialize_tx(tx);
@@ -2158,6 +2162,33 @@ void test_sign_input_prevouts()
         cstr_free(ser, true);
         cstr_free(expected, true);
         u_assert_int_eq(same, 1);
+    }
+
+    /* with an outdated cache, the SegWit signatures are those of the old transaction. P2PKH doesn't use it */
+    ((btc_tx_in*)vector_idx(tx->vin, 4))->sequence--;
+    for (i = 0; i < 3; i++) {
+        const btc_tx_out* out = vector_idx(spent, i);
+        u_assert_int_eq(btc_tx_sign_input(reference, out->script_pubkey, (uint64_t)out->value, &key, (int)i, SIGHASH_ALL, NULL, NULL, NULL), BTC_SIGN_OK);
+        u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, &cache, i, &key, SIGHASH_ALL), BTC_SIGN_OK);
+        const vector* witness = ((btc_tx_in*)vector_idx(tx->vin, i))->witness_stack;
+        const vector* old_witness = ((btc_tx_in*)vector_idx(reference->vin, i))->witness_stack;
+        u_assert_int_eq(witness->len, i ? 2 : 0);
+        u_assert_int_eq(!i || cstr_equal(vector_idx(witness, 0), vector_idx(old_witness, 0)), 1);
+    }
+    ((btc_tx_in*)vector_idx(tx->vin, 4))->sequence++;
+
+    /* more inputs than outputs: SIGHASH_SINGLE is possible for SegWit version 0, but not for P2PKH */
+    vector_resize(tx->vout, 1);
+    u_assert_int_eq(btc_tx_sighash_cache_init(&cache, tx, spent), true);
+    for (i = 1; i < 3; i++) {
+        uint256 hash_single;
+        cstring* script_code = cstr_new_sz(25);
+        btc_script_build_p2pkh(script_code, hash160);
+        u_assert_int_eq(btc_tx_sighash(tx, script_code, (unsigned int)i, SIGHASH_SINGLE, i * 1000 + 1000, SIGVERSION_WITNESS_V0, hash_single), true);
+        cstr_free(script_code, true);
+        u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, &cache, i, &key, SIGHASH_SINGLE), BTC_SIGN_OK);
+        const cstring* sig_der = vector_idx(((btc_tx_in*)vector_idx(tx->vin, i))->witness_stack, 0);
+        u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash_single, (unsigned char*)sig_der->str, (int)sig_der->len - 1), true);
     }
     uint256 hash;
     u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, NULL, 3, &key, SIGHASH_DEFAULT), BTC_SIGN_OK);

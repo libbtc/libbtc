@@ -92,8 +92,9 @@ LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
 
 LIBBTC_API btc_bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
 
-/* The hashes in a Taproot signature (BIP341) that are the same for all inputs. With
-   a cache, they are calculated once per transaction and not once per signature.
+/* The hashes in the signatures of Taproot (BIP341) and SegWit version 0 (BIP143) that
+   are the same for all inputs. With a cache, they are calculated once per transaction
+   and not once per signature.
 
    Scripts and witnesses of the inputs are not part of these hashes, so one cache is
    enough to sign all inputs. After every other change of the transaction or of the
@@ -190,7 +191,7 @@ LIBBTC_API btc_bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent
 
 //!sign an input of any type that libbtc can sign with a single key, and apply the signature (replaces an existing one)
 //!P2PKH, P2WPKH, P2SH-P2WPKH, and P2TR without scripts (BIP86)
-//!the script and the amount come from spent_outputs, see btc_tx_sighash_cache_init. cache (may be NULL) is for P2TR
+//!the script and the amount come from spent_outputs, see btc_tx_sighash_cache_init. cache (may be NULL) isn't used for P2PKH
 //!sighashtype: SIGHASH_DEFAULT for all inputs and outputs, it becomes SIGHASH_ALL if the output isn't P2TR
 //!everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. So, other than with
 //!btc_tx_sign_input, it's possible to try several keys: a wrong one results in BTC_SIGN_NO_KEY_MATCH

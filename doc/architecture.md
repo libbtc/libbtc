@@ -105,7 +105,7 @@ libbtc can create Taproot addresses and spend from them, with the key or with a 
 | `tx.h` | `btc_tx_sign_taproot_key`: sign an input with the key, if the output also has scripts |
 | `tx.h` | `btc_tx_sign_tapscript` and `btc_tx_set_tapscript_witness`: create the signatures for a script, and put the witness together |
 | `tx.h` | `btc_tx_sighash_taproot` and `btc_tx_sighash_tapscript`: the hash to sign, for the key (BIP341) and for a script (BIP342) |
-| `tx.h` | `btc_tx_sighash_cache_init`: the part of these hashes that all inputs share |
+| `tx.h` | `btc_tx_sighash_cache_init`: the part of these hashes that all inputs share, also those with SegWit version 0 |
 | `taproot.h` | `btc_tapleaf_hash`: the hash of a script, which is part of the signature hash. If there is only one script, it is also the Merkle root |
 | `taproot.h` | `btc_tapbranch_hash`: the hash of two branches, for trees with a part of which only the hash is known |
 | `hash.h` | `btc_tagged_hash`: the hash function of BIP340, for other tags |
@@ -145,7 +145,7 @@ btc_bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
 
 * `SIGHASH_DEFAULT` only exists for Taproot. The other types get `SIGHASH_ALL`, which means the same.
 * If a Taproot output has scripts, use `btc_tx_sign_taproot_key` with their Merkle root. The application has to know it, because the output doesn't show it.
-* The cache can be `NULL` too. Then each signature calculates the shared hashes again, which is slow for a transaction with many inputs. After a change of the transaction or of the spent outputs, the cache has to be initialized again. Signatures don't count as a change.
+* The cache is used for Taproot and for SegWit version 0. It can be `NULL` too. Then each signature calculates the shared hashes again, which is slow for a transaction with many inputs. After a change of the transaction or of the spent outputs, the cache has to be initialized again. Signatures don't count as a change.
 * If the key doesn't belong to the output, both functions return `BTC_SIGN_NO_KEY_MATCH` and don't sign. `btc_tx_sign_input` returns the same result, but signs anyway.
 * The address and amount of a spent output have to come from a source that you trust, for example your own node. With a wrong value, the signature is invalid.
 

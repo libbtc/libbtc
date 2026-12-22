@@ -335,6 +335,46 @@ static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
     }
 }
 
+/* signs one input that spends a P2WPKH or P2SH-P2WPKH output, with or without a cache, and verifies the signature */
+static void check_sign_segwit(btc_tx* tx, size_t index)
+{
+    static const int hashtypes[] = {0, 1, 2, 3, 0x81, 0x82, 0x83};
+    static const btc_key key = {{0x11, 0x22, 0x33}};
+    const int hashtype = hashtypes[tx->locktime % 7];
+    const btc_tx_in* in = vector_idx(tx->vin, index);
+    btc_pubkey pubkey;
+    uint160 pubkey_hash, script_hash;
+    uint256 hash;
+    btc_tx_sighash_cache cache;
+    cstring* script_code = cstr_new_sz(25);
+
+    btc_pubkey_init(&pubkey);
+    FUZZ_CHECK(btc_pubkey_from_key(&key, &pubkey));
+    btc_pubkey_get_hash160(&pubkey, pubkey_hash);
+    btc_script_build_p2pkh(script_code, pubkey_hash);
+
+    vector* spent = make_spent_outputs(tx, index, in->prevout.hash);
+    btc_tx_out* spent_out = vector_idx(spent, index);
+    cstr_resize(spent_out->script_pubkey, 0);
+    btc_script_build_p2wpkh(spent_out->script_pubkey, pubkey_hash);
+    if (tx->locktime & 1) {
+        btc_script_get_scripthash(spent_out->script_pubkey, script_hash);
+        cstr_resize(spent_out->script_pubkey, 0);
+        btc_script_build_p2sh(spent_out->script_pubkey, script_hash);
+    }
+
+    FUZZ_CHECK(btc_tx_sighash_cache_init(&cache, tx, spent));
+    FUZZ_CHECK(btc_tx_sign_input_prevouts(tx, spent, tx->locktime & 2 ? &cache : NULL, index, &key, hashtype) == BTC_SIGN_OK);
+    reference_sighash_witness(tx, script_code, (unsigned int)index, hashtype ? hashtype : SIGHASH_ALL, (uint64_t)spent_out->value, hash);
+    FUZZ_CHECK(in->script_sig->len == (tx->locktime & 1 ? 23 : 0) && in->witness_stack->len == 2);
+    const cstring* sig = vector_idx(in->witness_stack, 0);
+    FUZZ_CHECK((uint8_t)sig->str[sig->len - 1] == (hashtype ? hashtype : SIGHASH_ALL));
+    FUZZ_CHECK(btc_pubkey_verify_sig(&pubkey, hash, (unsigned char*)sig->str, (int)sig->len - 1));
+
+    vector_free(spent, true);
+    cstr_free(script_code, true);
+}
+
 /* signs one input that spends a Taproot output, and verifies the signature */
 static void check_sign_taproot(btc_tx* tx, size_t index)
 {
@@ -485,6 +525,7 @@ static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
         /* an input that doesn't exist */
         FUZZ_CHECK(!btc_tx_sighash(tx, script, tx->vin->len, SIGHASH_ALL, 0, SIGVERSION_BASE, hash));
         check_sign(copy, script, index);
+        check_sign_segwit(copy, index);
         check_sign_taproot(copy, index);
         check_sign_tapscript(copy, script, index);
         check_sign_prevouts(copy, index);

@@ -46,7 +46,7 @@ A complete library for the same purpose would also have these parts. The list co
 | Keys and backups | Seed words (BIP39), derived entropy (BIP85), encrypted keys (BIP38), WIF of uncompressed keys (refused on purpose) |
 | Signed messages | "Bitcoin Signed Message" |
 | Addresses and scripts | Address from a script, functions for P2WSH addresses, recognizing `OP_RETURN` and P2A outputs |
-| Transactions | `wtxid`, weight and virtual size, reuse of the common hashes of SegWit version 0 when a transaction has many inputs (Taproot has it) |
+| Transactions | `wtxid`, weight and virtual size, a cache for `btc_tx_sighash` when the application signs SegWit scripts of many inputs (`btc_tx_sign_input_prevouts` has one) |
 | Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
 | Cryptography | ECDH, PBKDF2, scrypt, HKDF, ChaCha20-Poly1305, SipHash |
 | Network formats | Encrypted transport (BIP324), `addrv2` (BIP155) |
