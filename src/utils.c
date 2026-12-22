@@ -40,7 +40,7 @@
 #include <btc/random.h>
 #include <btc/utils.h>
 
-#ifdef WIN32
+#ifdef _WIN32
 
 #ifdef _MSC_VER
 #pragma warning(disable:4786)
@@ -67,7 +67,7 @@
 #include <io.h> /* for _commit */
 #include <shlobj.h>
 
-#else /* WIN32 */
+#else /* _WIN32 */
 
 #include <unistd.h>
 
@@ -258,7 +258,7 @@ void btc_get_default_datadir(cstring *path_out)
     // Windows >= Vista: C:\Users\Username\AppData\Roaming\Bitcoin
     // Mac: ~/Library/Application Support/Bitcoin
     // Unix: ~/.bitcoin
-#ifdef WIN32
+#ifdef _WIN32
     // Windows
     char* homedrive = getenv("HOMEDRIVE");
     char* homepath = getenv("HOMEPATH");
@@ -289,7 +289,7 @@ void btc_file_commit(FILE *file)
     if (!file)
         return;
     fflush(file); // harmless if redundantly called
-#ifdef WIN32
+#ifdef _WIN32
     HANDLE hFile = (HANDLE)_get_osfhandle(_fileno(file));
     FlushFileBuffers(hFile);
 #else

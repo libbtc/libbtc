@@ -31,7 +31,7 @@
 
 #include <btc/memory.h>
 
-#ifdef WIN32
+#ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
 #else
@@ -75,7 +75,7 @@ void btc_random_init_internal(void) {}
 bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)update_seed; //unused
-#ifdef WIN32
+#ifdef _WIN32
     HCRYPTPROV hProvider;
     if (!CryptAcquireContextW(&hProvider, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
         return false;
