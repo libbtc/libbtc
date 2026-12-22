@@ -1,0 +1,257 @@
+/**********************************************************************
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
+
+/* Fuzz target for keys and signatures. The first byte of the input selects a
+   test, the rest is its data. libFuzzer learns quickly which values exist. */
+
+#include <btc/base58.h>
+#include <btc/bip32.h>
+#include <btc/chainparams.h>
+#include <btc/ecc.h>
+#include <btc/ecc_key.h>
+
+#include <string.h>
+
+#include "fuzz.h"
+
+static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+#define CHAINS (sizeof(chains) / sizeof(chains[0]))
+
+static int is_zero(const void* data, size_t size)
+{
+    const uint8_t* p = data;
+    for (size_t i = 0; i < size; i++)
+        if (p[i])
+            return false;
+    return true;
+}
+
+static int same_node(const btc_hdnode* a, const btc_hdnode* b)
+{
+    return a->depth == b->depth && a->fingerprint == b->fingerprint && a->child_num == b->child_num &&
+           memcmp(a->chain_code, b->chain_code, sizeof(a->chain_code)) == 0 &&
+           memcmp(a->private_key, b->private_key, sizeof(a->private_key)) == 0 &&
+           memcmp(a->public_key, b->public_key, sizeof(a->public_key)) == 0;
+}
+
+/* extended keys (xpub, xprv) and private keys in the wallet import format */
+static void check_key_string(const char* str)
+{
+    for (size_t i = 0; i < CHAINS; i++) {
+        btc_hdnode node;
+        char again[128];
+        if (btc_hdnode_deserialize(str, chains[i], &node)) {
+            /* the prefix decides whether it is a private or a public key */
+            const btc_bool private = btc_hdnode_has_privkey(&node);
+            FUZZ_CHECK(private ? btc_hdnode_serialize_private(&node, chains[i], again, sizeof(again)) :
+                                 btc_hdnode_serialize_public(&node, chains[i], again, sizeof(again)));
+            FUZZ_CHECK(strcmp(str, again) == 0);
+            FUZZ_CHECK(btc_ecc_verify_pubkey(node.public_key, true));
+            FUZZ_CHECK(!private || btc_ecc_verify_privatekey(node.private_key));
+            FUZZ_CHECK(btc_hdnode_get_p2pkh_address(&node, chains[i], again, sizeof(again)));
+        } else {
+            FUZZ_CHECK(is_zero(&node, sizeof(node)));
+        }
+
+        btc_key key;
+        btc_privkey_init(&key);
+        if (btc_privkey_decode_wif(str, chains[i], &key)) {
+            size_t len = sizeof(again);
+            FUZZ_CHECK(btc_privkey_is_valid(&key));
+            FUZZ_CHECK(btc_privkey_encode_wif(&key, chains[i], again, &len) && strcmp(str, again) == 0);
+        } else {
+            FUZZ_CHECK(is_zero(&key, sizeof(key)));
+        }
+    }
+}
+
+/* the same with a valid checksum, which a fuzzer can't guess */
+static void check_key_payload(const uint8_t* data, size_t size)
+{
+    char str[256];
+    if (size > 0 && size <= 128) {
+        FUZZ_CHECK(btc_base58_encode_check(data, (int)size, str, sizeof(str)) > 0);
+        check_key_string(str);
+    }
+}
+
+/* derives the same path with the private and with the public key */
+static void check_keypath(const char* path)
+{
+    static const uint8_t seed[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    btc_hdnode master, private, public;
+    size_t levels = 0;
+    for (const char* p = path; *p; p++)
+        levels += *p == '/';
+    if (levels > 6)
+        return; /* only slow */
+
+    FUZZ_CHECK(btc_hdnode_from_seed(seed, sizeof(seed), &master));
+    const btc_bool private_ok = btc_hd_generate_key(&private, path, master.private_key, master.chain_code, false);
+    const btc_bool public_ok = btc_hd_generate_key(&public, path, master.public_key, master.chain_code, true);
+    /* hardened keys can't be derived from a public key, everything else can */
+    const int hardened = strpbrk(path, "phH'") != NULL;
+    FUZZ_CHECK(public_ok ? private_ok && !hardened : !private_ok || hardened);
+    FUZZ_CHECK(private_ok || is_zero(&private, sizeof(private)));
+    FUZZ_CHECK(public_ok || is_zero(&public, sizeof(public)));
+    if (private_ok)
+        FUZZ_CHECK(path[0] == 'm' && private.depth <= levels);
+    if (public_ok) {
+        memset(private.private_key, 0, sizeof(private.private_key));
+        FUZZ_CHECK(same_node(&private, &public));
+    }
+}
+
+/* one derivation step of an arbitrary key: private key, chain code, index */
+static void check_derive(const uint8_t* data, size_t size)
+{
+    btc_hdnode private, public, before;
+    if (size < 68)
+        return;
+    memset(&private, 0, sizeof(private));
+    memcpy(private.private_key, data, 32);
+    memcpy(private.chain_code, data + 32, 32);
+    const uint32_t index = (uint32_t)data[64] << 24 | (uint32_t)data[65] << 16 | (uint32_t)data[66] << 8 | data[67];
+
+    if (!btc_hdnode_fill_public_key(&private)) {
+        FUZZ_CHECK(!btc_ecc_verify_privatekey(data));
+        before = private;
+        FUZZ_CHECK(!btc_hdnode_private_ckd(&private, index));
+        FUZZ_CHECK(same_node(&private, &before));
+        return;
+    }
+    before = public = private;
+    memset(public.private_key, 0, sizeof(public.private_key));
+
+    const btc_bool ok = btc_hdnode_private_ckd(&private, index);
+    FUZZ_CHECK(ok || same_node(&private, &before));
+    if (index & 0x80000000) {
+        FUZZ_CHECK(!btc_hdnode_public_ckd(&public, index));
+    } else {
+        FUZZ_CHECK(btc_hdnode_public_ckd(&public, index) == ok);
+        memset(private.private_key, 0, sizeof(private.private_key));
+        FUZZ_CHECK(!ok || same_node(&private, &public));
+    }
+}
+
+static void check_pubkey(const uint8_t* data, size_t size)
+{
+    btc_pubkey pubkey;
+    char str[BTC_ADDRESS_MAX_SIZE], hex[131];
+    size_t hexlen = sizeof(hex);
+    if (size != BTC_ECKEY_COMPRESSED_LENGTH && size != BTC_ECKEY_UNCOMPRESSED_LENGTH)
+        return;
+    btc_pubkey_init(&pubkey);
+    memcpy(pubkey.pubkey, data, size);
+    pubkey.compressed = size == BTC_ECKEY_COMPRESSED_LENGTH;
+
+    const btc_bool valid = btc_pubkey_is_valid(&pubkey);
+    FUZZ_CHECK(!valid || btc_pubkey_get_length(data[0]) == size);
+    FUZZ_CHECK(btc_pubkey_get_hex(&pubkey, hex, &hexlen) && hexlen == 2 * size && strlen(hex) == hexlen);
+    /* addresses need the right format, SegWit addresses a compressed key */
+    const int format = btc_pubkey_get_length(data[0]) == size;
+    FUZZ_CHECK((btc_pubkey_getaddr_p2pkh(&pubkey, chains[0], str) != 0) == format);
+    FUZZ_CHECK((btc_pubkey_getaddr_p2wpkh(&pubkey, chains[0], str) != 0) == (format && pubkey.compressed));
+    FUZZ_CHECK((btc_pubkey_getaddr_p2sh_p2wpkh(&pubkey, chains[0], str) != 0) == (format && pubkey.compressed));
+}
+
+/* private key, hash and tweak: sign, verify, recover */
+static void check_sign(const uint8_t* data, size_t size)
+{
+    btc_key key;
+    btc_pubkey pubkey, recovered;
+    uint256 hash;
+    uint8_t der[74], compact[64], again[64];
+    size_t derlen = sizeof(der), len = sizeof(compact);
+    int recid = -1;
+    if (size < 64)
+        return;
+    memcpy(key.privkey, data, 32);
+    memcpy(hash, data + 32, 32);
+
+    const btc_bool valid = btc_privkey_is_valid(&key);
+    FUZZ_CHECK(btc_pubkey_from_key(&key, &pubkey) == valid);
+    FUZZ_CHECK(btc_key_sign_hash(&key, hash, der, &derlen) == valid);
+    if (!valid)
+        return;
+    FUZZ_CHECK(derlen <= 72 && btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
+    FUZZ_CHECK(btc_key_sign_hash_compact_recoverable(&key, hash, compact, &len, &recid) && len == sizeof(compact));
+    FUZZ_CHECK(btc_ecc_der_to_compact(der, derlen, again) && memcmp(compact, again, sizeof(compact)) == 0);
+    FUZZ_CHECK(btc_key_sign_recover_pubkey(compact, hash, recid, &recovered));
+    FUZZ_CHECK(recovered.compressed && memcmp(recovered.pubkey, pubkey.pubkey, BTC_ECKEY_COMPRESSED_LENGTH) == 0);
+    hash[0] ^= 1;
+    FUZZ_CHECK(!btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
+}
+
+/* an arbitrary DER signature */
+static void check_der(const uint8_t* data, size_t size)
+{
+    uint8_t compact[64], again[64], der[72], in[128];
+    size_t derlen = sizeof(der);
+    if (size > sizeof(in))
+        return;
+    memcpy(in, data, size);
+    if (!btc_ecc_der_to_compact(in, size, compact))
+        return;
+    /* the normalized form doesn't change any more */
+    FUZZ_CHECK(btc_ecc_compact_to_der_normalized(compact, der, &derlen) && derlen <= sizeof(der));
+    FUZZ_CHECK(btc_ecc_der_to_compact(der, derlen, compact));
+    uint8_t der2[72];
+    size_t derlen2 = sizeof(der2);
+    FUZZ_CHECK(btc_ecc_compact_to_der_normalized(compact, der2, &derlen2));
+    FUZZ_CHECK(derlen == derlen2 && memcmp(der, der2, derlen) == 0);
+    FUZZ_CHECK(btc_ecc_der_to_compact(der2, derlen2, again) && memcmp(compact, again, sizeof(compact)) == 0);
+}
+
+/* hash, compact signature, recovery id: whatever gets recovered has to fit */
+static void check_recover(const uint8_t* data, size_t size)
+{
+    btc_pubkey pubkey;
+    uint256 hash;
+    uint8_t compact[64], der[72];
+    size_t derlen = sizeof(der);
+    if (size < 97)
+        return;
+    memcpy(hash, data, 32);
+    memcpy(compact, data + 32, 64);
+    if (!btc_key_sign_recover_pubkey(compact, hash, (int)data[96] - 4, &pubkey))
+        return;
+    FUZZ_CHECK(data[96] >= 4 && data[96] < 8);
+    FUZZ_CHECK(btc_pubkey_is_valid(&pubkey));
+    FUZZ_CHECK(btc_ecc_compact_to_der_normalized(compact, der, &derlen));
+    FUZZ_CHECK(btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
+}
+
+int LLVMFuzzerInitialize(int* argc, char*** argv)
+{
+    (void)argc;
+    (void)argv;
+    FUZZ_CHECK(btc_ecc_start());
+    return 0;
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+{
+    char str[513];
+    if (size < 1 || size > sizeof(str))
+        return 0;
+    const uint8_t test = *data++;
+    size--;
+    memcpy(str, data, size);
+    str[size] = 0;
+
+    switch (test) {
+    case 0: check_key_string(str); break;
+    case 1: check_key_payload(data, size); break;
+    case 2: check_keypath(str); break;
+    case 3: check_derive(data, size); break;
+    case 4: check_pubkey(data, size); break;
+    case 5: check_sign(data, size); break;
+    case 6: check_der(data, size); break;
+    case 7: check_recover(data, size); break;
+    }
+    return 0;
+}

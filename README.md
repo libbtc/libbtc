@@ -109,6 +109,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |
 | `RANDOM_DEVICE`     | `/dev/urandom`   | Device to read random data from                                     |
 | `WITH_BENCH`        | `OFF`            | Build `bench_btc`, which measures speed and memory, see [doc/benchmarks.md](doc/benchmarks.md) |
+| `WITH_FUZZ`         | `OFF`            | Build the fuzz targets, see [doc/fuzzing.md](doc/fuzzing.md)        |
 | `WITH_SHA256_HW`    | `ON`             | Use the SHA256 instructions of arm64 and x86_64 CPUs, detected at runtime |
 | `WITH_FORTIFY`      | `ON`             | Use `_FORTIFY_SOURCE` in optimized builds (not on Windows)          |
 

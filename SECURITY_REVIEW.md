@@ -54,7 +54,7 @@ All on macOS arm64 with Apple clang 21. **Linux/glibc, Windows, GCC and big-endi
 * 45 unit test functions pass in the default build and under ASan/UBSan, where the original suite aborted. `tooltests.py` passes with the default build. 11 of them are new ([test/security_tests.c](test/security_tests.c)) and 4 are logdb tests that were never run before.
 * Official test vectors were added: BIP143, BIP350 addresses and BIP32 vector 5 (invalid keys).
 * 19 proof-of-concept cases, most of them for the additional findings, were run before and after the fixes. The in-scope cases of [Appendix A](#appendix-a--proof-of-concept-results) are covered by the new unit tests.
-* A mutation fuzzer ran for 60 to 90 seconds per target and seed under ASan/UBSan (transactions, scripts, keys and addresses, P2P messages, logdb) without a finding. Parsed transactions had to serialize to the identical bytes, and both logdb backends were compared with a simple model. This is a smoke test, not a replacement for coverage-guided fuzzing in CI.
+* A mutation fuzzer ran for 60 to 90 seconds per target and seed under ASan/UBSan (transactions, scripts, keys and addresses, P2P messages, logdb) without a finding. Parsed transactions had to serialize to the identical bytes, and both logdb backends were compared with a simple model. This is a smoke test, not a replacement for coverage-guided fuzzing in CI. *(Added later, see 0.7.)*
 * `leaks` reports no leaks for the unit tests and the fuzz targets.
 * Builds without wallet, tools and/or networking compile (5 combinations). The unit tests also pass in the three without networking.
 
@@ -88,6 +88,10 @@ The networking and wallet code, which contains all open critical and high findin
 `src/logdb` was removed. Nothing used it any more: the wallet writes its own file, and `headersdb.h` only included the headers. It also didn't provide the crash safety it was meant for: a file with one incomplete record at the end was refused as a whole, and nothing was synced to disk.
 
 The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document, but the files and tests they link to only exist in the git history and in [liblogdb](https://github.com/liblogdb/liblogdb). The planned replacement for the wallet is SQLite.
+
+### 0.7 Fuzz targets
+
+Five libFuzzer targets cover transactions, scripts, addresses, keys and the P2P message parsers (`protocol.c`), with a short run in CI. 57 million runs under ASan/UBSan had no finding. To check the targets themselves, ten deliberate mistakes were built into the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). The message handlers in `net.c` and `netspv.c` and the wallet, which contain all open critical and high findings, are not covered.
 
 ---
 
@@ -593,7 +597,7 @@ Found while fixing the core library, all of them are fixed. ✔ means that the p
 3. **Rebuild the SPV security model.** Verify proof-of-work and difficulty, select by cumulative work, enforce checkpoints and minimum chain work, verify merkle roots (and later BIP157/158 filters), accept only solicited data from the peer it was requested from, require the handshake first, maintain a peer manager with diverse sources and several DNS seeds, and use a misbehaviour score.
 4. **Redesign key storage.** Use an authenticated and encrypted wallet file with mode 0600, framed records, no secrets in logs, BIP44/84 hardened accounts, a persisted next index, and secrets wiped with `memzero` / `btc_mem_zero`.
 5. **Add compiler and runtime hardening in CMake.** *(Partly done, see 0.2.)* Enable `-Wall -Wextra -Wformat=2 -Wconversion -Wvla -Werror=implicit-function-declaration -Wmissing-prototypes`, `-D_FORTIFY_SOURCE=3`, `-fstack-protector-strong`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, PIE and RELRO/now. Include each `.c` file's own header so prototype mismatches like M-13 fail to compile.
-6. **Run sanitizers and fuzzers in CI.** *(The test suite passes under ASan/UBSan now; CI jobs and libFuzzer harnesses are open.)* Run the test suite under ASan/UBSan (it fails today; see §2). Add libFuzzer harnesses for `btc_tx_deserialize`, `btc_block_header_deserialize`, `btc_p2p_msg_version_deser`, `read_cb` (via a bufferevent pair), `btc_script_get_ops`/`copy_without_op_codeseperator`, `btc_hdnode_deserialize`, `btc_base58_decode_check`, `segwit_addr_decode`, `logdb_load` and `btc_wallet_load`. Most findings in this report would have been found by such harnesses within minutes.
+6. **Run sanitizers and fuzzers in CI.** *(Done, except for `read_cb` and `btc_wallet_load`, see 0.7.)* Run the test suite under ASan/UBSan (it fails today; see §2). Add libFuzzer harnesses for `btc_tx_deserialize`, `btc_block_header_deserialize`, `btc_p2p_msg_version_deser`, `read_cb` (via a bufferevent pair), `btc_script_get_ops`/`copy_without_op_codeseperator`, `btc_hdnode_deserialize`, `btc_base58_decode_check`, `segwit_addr_decode`, `logdb_load` and `btc_wallet_load`. Most findings in this report would have been found by such harnesses within minutes.
 7. **Make the API safer.** *(Partly done, see 0.1 and 0.2.)* Every function that writes into a caller buffer should take its size and return an error or the length written. Make `void` functions that can fail (`btc_ecc_get_pubkey`, `btc_hdnode_serialize_*`, `btc_privkey_encode_wif`) return status. Validate key ranges and curve points at every boundary.
 8. **Use one allocator.** *(Done in the core and logdb, except for the red-black tree nodes.)* Route everything, including logdb and every vector element destructor, through `btc_malloc`/`btc_free`. Stop depending on libc `tsearch` internals.
 

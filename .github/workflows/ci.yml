@@ -66,7 +66,8 @@ jobs:
             os: ubuntu-latest
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
+            tests: 7 # with the 5 fuzz targets, only the inputs in fuzz/corpus
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -158,3 +159,54 @@ jobs:
         env:
           VALGRIND_TOOLTESTS: 1
         run: python3 ../tooltests.py
+
+  # A short run to find new mistakes early. It starts with the inputs in
+  # fuzz/corpus, see doc/fuzzing.md for how to run it longer.
+  fuzz:
+    name: Fuzzing, ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [tx, script, address, key, p2p]
+
+    env:
+      CC: clang
+      CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libevent-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DWITH_FUZZ=ON -DWITH_NET=ON -DWITH_TOOLS=OFF -DBUILD_TESTING=OFF
+
+      # without it, the targets would only run the inputs once
+      - name: Check that libFuzzer is used
+        run: grep 'HAVE_LIBFUZZER:INTERNAL=1' build/CMakeCache.txt
+
+      - name: Build
+        run: cmake --build build -j 4 --target fuzz_${{ matrix.target }}
+
+      - name: Fuzz
+        run: |
+          mkdir new
+          build/fuzz_${{ matrix.target }} -max_total_time=120 -timeout=10 -use_value_profile=1 -print_final_stats=1 \
+            new fuzz/corpus/${{ matrix.target }}
+
+      - name: Keep the input of a crash
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-${{ matrix.target }}
+          path: |
+            crash-*
+            leak-*
+            timeout-*
+            oom-*
+          if-no-files-found: ignore

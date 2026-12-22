@@ -15,6 +15,8 @@ OPTION(WITH_TOOLS "build the command line tools" ON)
 OPTION(WITH_NET "build libbtc_net, the P2P and SPV client (experimental, needs libevent)" OFF)
 OPTION(WITH_WALLET "build libbtc_wallet (experimental, not for real funds)" OFF)
 OPTION(WITH_BENCH "build bench_btc, which measures speed and memory" OFF)
+OPTION(WITH_FUZZ "build the fuzz targets, see doc/fuzzing.md" OFF)
+SET(LIB_FUZZING_ENGINE "" CACHE STRING "library or flag of a fuzzing engine, empty: libFuzzer of clang if available")
 OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
 SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
 
@@ -80,6 +82,7 @@ MESSAGE(STATUS "  WITH_NET           = ${WITH_NET}")
 MESSAGE(STATUS "  WITH_WALLET        = ${WITH_WALLET}")
 MESSAGE(STATUS "  WITH_TOOLS         = ${WITH_TOOLS}")
 MESSAGE(STATUS "  WITH_BENCH         = ${WITH_BENCH}")
+MESSAGE(STATUS "  WITH_FUZZ          = ${WITH_FUZZ}")
 MESSAGE(STATUS "  BUILD_TESTING      = ${BUILD_TESTING}")
 MESSAGE(STATUS "")
 
@@ -119,6 +122,32 @@ IF(APPLE)
 ELSEIF(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     ADD_COMPILE_OPTIONS(-ffunction-sections -fdata-sections)
     ADD_LINK_OPTIONS(-Wl,--gc-sections)
+ENDIF()
+
+# An engine for coverage-guided fuzzing. All of the code has to be compiled with
+# instrumentation. Without an engine, the targets only run given inputs.
+IF(WITH_FUZZ)
+    CHECK_C_COMPILER_FLAG(-fsanitize=fuzzer-no-link HAVE_FUZZER_INSTRUMENTATION)
+    IF(NOT LIB_FUZZING_ENGINE AND HAVE_FUZZER_INSTRUMENTATION)
+        SET(CMAKE_REQUIRED_FLAGS "-fsanitize=fuzzer") # compiler and linker
+        CHECK_C_SOURCE_COMPILES("
+            #include <stddef.h>
+            #include <stdint.h>
+            int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) { (void)data; (void)size; return 0; }
+            " HAVE_LIBFUZZER)
+        UNSET(CMAKE_REQUIRED_FLAGS)
+        IF(HAVE_LIBFUZZER)
+            SET(LIB_FUZZING_ENGINE -fsanitize=fuzzer) # hides the cache entry
+        ENDIF()
+    ENDIF()
+    IF(LIB_FUZZING_ENGINE AND HAVE_FUZZER_INSTRUMENTATION)
+        ADD_COMPILE_OPTIONS(-fsanitize=fuzzer-no-link)
+    ENDIF()
+    IF(LIB_FUZZING_ENGINE)
+        MESSAGE(STATUS "Fuzzing engine: ${LIB_FUZZING_ENGINE}")
+    ELSE()
+        MESSAGE(STATUS "Fuzzing engine: none, only for replaying inputs")
+    ENDIF()
 ENDIF()
 
 CHECK_C_SOURCE_COMPILES("int main(void) { return __builtin_expect(0, 0); }" HAVE_BUILTIN_EXPECT)
@@ -361,6 +390,32 @@ IF(WITH_BENCH)
         # only checks that the benchmarks work
         ADD_TEST(NAME bench_quick COMMAND bench_btc --quick)
         ADD_TEST(NAME size_sign COMMAND size_sign)
+    ENDIF()
+ENDIF()
+
+# ---- fuzzing ----
+
+IF(WITH_FUZZ)
+    SET(FUZZ_TARGETS tx script address key)
+    IF(WITH_NET)
+        LIST(APPEND FUZZ_TARGETS p2p)
+    ENDIF()
+    FOREACH(FUZZ_TARGET ${FUZZ_TARGETS})
+        ADD_EXECUTABLE(fuzz_${FUZZ_TARGET} fuzz/fuzz_${FUZZ_TARGET}.c)
+        IF(LIB_FUZZING_ENGINE)
+            TARGET_LINK_LIBRARIES(fuzz_${FUZZ_TARGET} PRIVATE ${LIB_FUZZING_ENGINE})
+        ELSE()
+            TARGET_SOURCES(fuzz_${FUZZ_TARGET} PRIVATE fuzz/standalone.c)
+        ENDIF()
+        TARGET_LINK_LIBRARIES(fuzz_${FUZZ_TARGET} PRIVATE btc)
+        IF(USE_TESTS)
+            # regression test: only the inputs that are part of the repository
+            ADD_TEST(NAME fuzz_${FUZZ_TARGET}
+                COMMAND fuzz_${FUZZ_TARGET} -runs=0 ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${FUZZ_TARGET})
+        ENDIF()
+    ENDFOREACH()
+    IF(WITH_NET)
+        TARGET_LINK_LIBRARIES(fuzz_p2p PRIVATE btc_net)
     ENDIF()
 ENDIF()
 

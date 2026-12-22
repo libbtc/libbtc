@@ -1,0 +1,2 @@
+# the inputs for the fuzz targets are binary, never convert line endings
+fuzz/corpus/** binary

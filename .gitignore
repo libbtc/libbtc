@@ -32,6 +32,11 @@ livetest-data/
 bench_btc
 bench_wally
 size_sign
+/fuzz_*
+/crash-*
+/leak-*
+/timeout-*
+/oom-*
 
 # misc
 *.db

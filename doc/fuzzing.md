@@ -1,0 +1,199 @@
+# Fuzzing
+
+libbtc reads data that somebody else controls: transactions, scripts, addresses, keys and network messages. A fuzzer generates millions of such inputs, most of them broken in some way, and checks that nothing bad happens. This document explains how it works in this project, how to run it, and what it doesn't cover.
+
+## Quick start
+
+With clang on Linux, which includes libFuzzer:
+
+```
+CC=clang CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" \
+    cmake -S . -B build-fuzz -DWITH_FUZZ=ON -DWITH_NET=ON
+cmake --build build-fuzz -j
+mkdir new
+build-fuzz/fuzz_tx -max_total_time=600 -use_value_profile=1 new fuzz/corpus/tx
+```
+
+The fuzzer reads the known inputs from both directories and writes new interesting ones to the first one (`new`). It ends after 10 minutes, or as soon as it finds a problem.
+
+| Target | Input | Needs |
+|---|---|---|
+| `fuzz_tx` | A serialized transaction | |
+| `fuzz_script` | A script | |
+| `fuzz_address` | An address as text, and binary data that gets encoded | |
+| `fuzz_key` | Extended keys, WIF, derivation paths, public keys, signatures. The first byte selects the test | |
+| `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
+
+If the configure step says `Fuzzing engine: none, only for replaying inputs`, your compiler doesn't have libFuzzer. See [Without libFuzzer](#without-libfuzzer).
+
+## How it works
+
+### Coverage-guided fuzzing
+
+Random bytes are rejected by the first check of a parser. The code behind it would never be tested. libFuzzer solves this with feedback: the compiler adds a counter to every branch (`-fsanitize=fuzzer-no-link`). libFuzzer changes a known input a little and runs it. If a new branch was reached, the changed input is kept and becomes the base for further changes. Step by step, the inputs get deeper into the code.
+
+`-use_value_profile=1` additionally observes comparisons. An input that matches 3 of 4 expected bytes counts as progress, although it takes the same branch as one that matches none.
+
+### What is a bug?
+
+A fuzzer only notices a crash. Something has to turn a mistake into a crash:
+
+1. **Sanitizers** do it for memory errors and undefined behaviour. Without them, reading one byte too many usually has no visible effect.
+2. **`FUZZ_CHECK`** does it for wrong results. This is where most of the work in [fuzz/](../fuzz/) is. A wallet library that never crashes but calculates a wrong hash is worthless.
+
+What is the right result for an input nobody has seen before? There are three ways to know something about it:
+
+| Method | Example |
+|---|---|
+| **Round trip:** convert there and back | A parsed transaction has to be serialized to exactly the same bytes. A decoded address has to be encoded to the same text |
+| **Two ways to the same result** | A child key derived from the private key and one derived from the public key have to fit together. A public key recovered from a signature has to verify it |
+| **A second implementation** | `fuzz_tx` contains the signature hash again, written directly from BIP143 and the original rules. `fuzz_script` contains the classification of scripts again, as a comparison of bytes |
+
+The second implementations are slower or simpler than the ones in the library, and share no code with them where it matters. They will be most useful when the library gets faster versions of these functions: the fuzzers compare the new code with them for millions of transactions.
+
+### Checksums
+
+An address ends with a checksum. The chance to guess it is 1 to 4 billion, so a fuzzer that only changes the text of an address would never get behind this check. Therefore `fuzz_address` and `fuzz_key` also use the input as *data*, add the right checksum, and pass on the result. This is how an extended key with an invalid public key gets tested.
+
+`fuzz_p2p` ignores the checksum in the message header for the same reason.
+
+### Seeds and corpus
+
+A *seed* is an input made by hand. It shows the fuzzer a format that would take long to guess. The *corpus* is the collection of all inputs that reach something different.
+
+[fuzz/corpus/](../fuzz/corpus/) contains both:
+
+* Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
+* Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
+
+The inputs that were found are reduced to the smallest set that still reaches every branch. That leaves 301 files with 28 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+
+## Regression tests
+
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes less than a second. Combined with a sanitizer build, this is a normal unit test with 301 unusual inputs.
+
+Every input that ever caused a crash belongs into this directory, with a name that says what was wrong.
+
+## In CI
+
+* The job with ASan and UBSan runs the regression tests.
+* Five jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
+
+If a job fails, the input is attached to it as an artifact.
+
+## When it finds something
+
+The fuzzer writes the input to a file, for example `crash-da39a3ee...`, and prints where the problem is.
+
+```
+build-fuzz/fuzz_tx crash-da39a3ee...                           # repeat it
+build-fuzz/fuzz_tx -minimize_crash=1 -runs=100000 crash-da...  # make the input smaller
+```
+
+1. Find out which one is wrong: the library, or the check in the fuzz target.
+2. If the library is wrong in a way that others could exploit, don't publish the input before the fix.
+3. Fix it, and add a unit test that explains the case.
+4. Add the input to `fuzz/corpus/`, to `make_seeds.py` if it can be written down in a readable form.
+
+## Without libFuzzer
+
+GCC, Apple's clang and some packages of clang don't have it. The targets are then linked with [standalone.c](../fuzz/standalone.c), a small driver with the same command line:
+
+```
+build-fuzz/fuzz_tx fuzz/corpus/tx                          # run all inputs once
+build-fuzz/fuzz_tx -runs=1000000 -seed=7 fuzz/corpus/tx    # and a million random changes of them
+```
+
+It knows nothing about coverage, so it doesn't get better over time. But it works with every compiler. It is useful to check another compiler, CPU or operating system. If something crashes, the input is written to `crash-input`.
+
+**macOS:** the LLVM of Homebrew includes libFuzzer (`brew install llvm`, then use its `clang`; not tested by us). libFuzzer can also be compiled from the source code of LLVM, and used with Apple's clang. This is how the local runs for this document were made:
+
+```
+git clone --depth 1 --branch llvmorg-23.1.8 https://github.com/llvm/llvm-project
+(cd llvm-project/compiler-rt/lib/fuzzer && CXX=clang ./build.sh)
+CC=clang CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
+    cmake -S . -B build-fuzz -DWITH_FUZZ=ON -DWITH_NET=ON \
+    -DLIB_FUZZING_ENGINE="$PWD/llvm-project/compiler-rt/lib/fuzzer/libFuzzer.a;-lc++"
+```
+
+**Other engines:** `LIB_FUZZING_ENGINE` takes the library or the flag of every engine that calls `LLVMFuzzerTestOneInput`, for example honggfuzz or AFL++. Set the instrumentation it needs with `CC` and `CFLAGS`. Only libFuzzer was tested.
+
+## Results
+
+### Do the fuzzers find bugs?
+
+A fuzzer that never reports anything is either proof of good code, or broken. To find out, ten mistakes were built into a copy of the library, one at a time. Each one is a mistake that somebody could really make.
+
+*Replay* means that the input in `fuzz/corpus` alone finds the mistake. libFuzzer ran three times for up to 60 seconds with different random numbers, and without the four seeds that were added because of this test (Apple M4 Max).
+
+| Target | Mistake | Replay | libFuzzer |
+|---|---|---|---|
+| `script` | A push operation may be longer than the script | yes | 0.1 s |
+| `tx` | BIP143: the sequences are hashed with `ANYONECANPAY` | yes | 0.1 s |
+| `tx` | Original algorithm: wrong sequence of the inputs in front of the signed one | yes | 0.1 s |
+| `tx` | A length may be written with more bytes than necessary | yes | 0.1 to 9.6 s |
+| `address` | Bech32 is accepted where Bech32m is required | yes | 0.1 s |
+| `address` | The buffer of the Base58 encoder is too small | yes | 0.1 s |
+| `key` | An extended key may have additional bytes | yes | 0.1 s |
+| `key` | The index 2^31 is accepted in a path, and becomes a hardened one | yes | 0.1 s |
+| `p2p` | An IPv6 address is taken for an IPv4 address | yes | 0.1 s |
+| `p2p` | The user agent may be longer than the buffer for it | yes | **only in 1 of 3 runs** |
+
+The first version of the seeds missed four of them in a replay, so they got a seed. The last row is the most instructive one. To find it, the fuzzer has to write a length above 1024, and also provide that many bytes. Nothing on the way there looks like progress. **Limits need a seed on both sides.** The fuzzer doesn't find them reliably.
+
+### What was found in libbtc
+
+| Where | Runs | Findings |
+|---|---|---|
+| macOS arm64, libFuzzer with ASan and UBSan, 3 processes per target for 500 seconds | 57 million | none |
+| Linux x86_64, GCC 12 with ASan and UBSan, standalone driver | 5 million | none |
+
+Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
+
+### Coverage
+
+Lines that are executed by the 301 inputs:
+
+| File | Lines | File | Lines |
+|---|---|---|---|
+| `segwit_addr.c` | 97% | `bip32.c` | 86% |
+| `base58.c` | 97% | `protocol.c` | 85% |
+| `script.c` | 89% | `serialize.c` | 77% |
+| `tx.c` | 87% | `ecc_libsecp256k1.c` | 77% |
+| `block.c` | 85% | `ecc_key.c` | 75% |
+
+What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
+
+To repeat the measurement with clang:
+
+```
+CC=clang CFLAGS="-O0 -g -fprofile-instr-generate -fcoverage-mapping" \
+    cmake -S . -B build-cov -DWITH_FUZZ=ON -DWITH_NET=ON -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-cov -j
+LLVM_PROFILE_FILE=tx.profraw build-cov/fuzz_tx -runs=0 fuzz/corpus/tx
+llvm-profdata merge -o tx.profdata tx.profraw
+llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c
+```
+
+## What is not covered
+
+* **The message handlers of the network client** (`net.c`, `netspv.c`). `fuzz_p2p` tests the functions that parse messages, not the code that calls them. The security review lists known problems there (H-8, H-9, H-10), so a fuzzer would only find them again. They get their own target when they are rewritten.
+* **The wallet.** It is going to be rewritten as well.
+* **libsecp256k1.** It has its own tests and is only used through its public functions.
+* **Timing.** Whether the time of an operation depends on a secret can't be seen with this method.
+* **32-bit and big-endian CPUs.** Nobody has run the targets there yet.
+
+## Adding a target
+
+1. Write `fuzz/fuzz_<name>.c` with `LLVMFuzzerInitialize` and `LLVMFuzzerTestOneInput`. Use the format of real data as input, without additional bytes for the fuzzer if possible. Then real data can be used as seeds.
+2. Think about what has to be true for every input, and check it with `FUZZ_CHECK`. Without such a check, a target finds memory errors only.
+3. The same input must always do the same: no time, no random numbers, no state that is left behind.
+4. Limit the size of the input if the code is slower than linear.
+5. Add the name to `FUZZ_TARGETS` in [CMakeLists.txt](../CMakeLists.txt) and to the job in [ci.yml](../.github/workflows/ci.yml), and seeds to [make_seeds.py](../fuzz/make_seeds.py).
+6. Build a mistake into the library and look if the target finds it.
+
+To add what a long run has found, reduced to the inputs that reach new branches:
+
+```
+build-fuzz/fuzz_tx -use_counters=0 -set_cover_merge=1 fuzz/corpus/tx new
+```
