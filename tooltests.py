@@ -103,7 +103,13 @@ def test_sign_segwit():
     prevouts = "625000000:2103c9f4836b9a4f77fc0d81f7bcb01b7f1b35916864b9476c241ce9fc198bd25432ac,600000000:00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
     sighash = "hash: " + reverse_hex("c37af31116d1b27caf68aae9e3ac82f1477929014d5b917657d0eb49478cb670")
     check_output("bitcointool", "-c sign -i 1 -x %s --prevouts %s" % (unsigned, prevouts), [sighash])
-    check_output("bitcointool", "-c sign -i 1 -x %s -s 00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1 -a 600000000" % unsigned, [sighash])
+    script = "-c sign -i 1 -x %s -s " % unsigned
+    check_output("bitcointool", script + "00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1 -a 600000000", [sighash])
+    check_output("bitcointool", script + "00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1", ["!!!Warning: the amount is part of the hash and is missing, 0 is used (use -a or --prevouts)"])
+    check_error("bitcointool", script + "001", "Invalid script hex")
+    check_error("bitcointool", script + "4c", "Creating the signature hash failed") # malformed
+    check_error("bitcointool", script + "51 -h 4" + key, "No signature created") # undefined hash type
+    check_error("bitcointool", "-c sign -s 51 -x " + "00" * (50 * 1024 + 1), "tx too large")
 
 # the transaction of BIP341, with Taproot and other inputs
 def test_sign_taproot():
