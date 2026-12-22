@@ -190,7 +190,7 @@ The unit tests use the official vectors for all parts of Taproot that libbtc has
 | Bitcoin Core | `script_assets_test.json`: 2,230 valid and invalid spends of Taproot outputs, and 771 spends of other outputs, which must not be taken for Taproot |
 | Bitcoin Core | 3 spends from the main network, the hashes of script trees, descriptors, addresses and private keys from the other tests |
 
-BIP342 has no vectors of its own, the spends of Bitcoin Core cover it.
+BIP342 has no vectors of its own, but many of the spends of Bitcoin Core use its rules.
 
 All spends of `script_assets_test.json` together are 6.7 MB of C code. The repository only has the smallest ones of each kind (237 spends, without two kinds that are too large), and CI also runs the tests with all of them. To do that yourself:
 
@@ -210,7 +210,7 @@ What these tests can't check:
 
 #### Taproot with Bitcoin Core
 
-libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with all types of inputs together. It has to refuse 10 wrong ones.
+libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with P2TR, P2WPKH, P2SH-P2WPKH and P2PKH inputs together. It has to refuse 10 wrong ones.
 
 ```
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build

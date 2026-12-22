@@ -8,9 +8,9 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 * The core library has **1.39 MB** of code and constants, or **150 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **105 KB**.
 * 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
-* The `small` profile is almost 10 times smaller. On a desktop CPU, verifying takes 43% and signing 53% longer.
-* An ECDSA signature needs about 2.1 KB of stack, verifying one about 5.2 KB. Signing a transaction with one input takes 2.8 KB of stack and 1.0 KB of heap for SegWit, and 5.8 KB and 0.8 KB for Taproot, because Schnorr signatures are verified before they are used.
-* Compared with libwally-core, elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58, and slower at reading and writing transactions and at legacy inputs: it allocates too much memory in too many small pieces. A Taproot signature takes longer too, because libbtc calculates the public key more often than necessary.
+* The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 43% and signing 53% longer.
+* An ECDSA signature needs about 2.1 KB of stack, verifying one about 5.2 KB. Signing a transaction with one input takes 2.8 KB of stack and 1.0 KB of heap for SegWit, and 5.8 KB and 0.8 KB for Taproot. Tweaking the key and verifying the new signature need as much stack there as verifying an ECDSA signature.
+* Compared with libwally-core, elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58, and slower at reading and writing transactions and at the hash for legacy inputs: it allocates too much memory in too many small pieces. Signing a complete transaction takes longer in most cases: 5% to 11% for SegWit and 12% to 38% for legacy inputs, and 31% to 53% for Taproot, where libbtc calculates the public key more often than necessary. libbtc is only faster for 100 SegWit inputs without a cache.
 
 The numbers are from 2026-12-21, libbtc 0.1 (development version) with libsecp256k1 v0.8.0.
 
@@ -325,13 +325,13 @@ The operations are the same, the APIs are not. This is what to keep in mind:
 | `btc_tx_sign_input`: without the copy | 3,218 | 44,688 | 1,915 |
 | `btc_tx_sign_input_prevouts` with the cache | 2,942 | 44,688 | 1,915 |
 
-Without the cache, the hash is still 3.1 µs instead of 0.4 µs for each of these inputs, and the difference grows with the size of the transaction.
+So the cache saves about 2.8 µs for each of these inputs, and the difference grows with the size of the transaction.
 
 **Too many small allocations.** Parsing a transaction with two inputs takes 29 allocations. For legacy inputs, `btc_tx_sighash` still copies the whole transaction for each input, so signing 100 of them takes 54,315 allocations. On a small device this also fragments the heap.
 
-**Signing a Taproot input calculates too many public keys.** `sign_tx_taproot_1in` takes 95 µs on Ryzen, libwally needs 73 µs. The public key of the internal key is calculated twice, and the one of the output key also twice: to compare it with the spent output, and again for the signature. One calculation takes 11 µs. The functions for the single steps would have to pass on the key pair to avoid that.
+**Signing a Taproot input calculates too many public keys.** `sign_tx_taproot_1in` takes 95 µs on Ryzen, libwally needs 73 µs. libbtc calculates the internal public key twice. It calculates the output key three times: while tweaking, to compare it with the spent output, and again for the signature. libwally calculates the first one once and the second one twice. Each of the two additional calculations takes 11 µs. The functions for the single steps would have to pass on the key pair to avoid that.
 
-**`btc_script_classify` is 20 to 40 times slower than necessary.** It first splits the script into a list of operations and then compares the list with patterns. libwally compares the bytes, without any allocation. It is a matter of 121 ns, but a scan of the block chain calls it for every output.
+**`btc_script_classify` is 14 to 52 times slower than necessary.** It first splits the script into a list of operations and then compares the list with patterns. libwally compares the bytes, without any allocation. It is a matter of 121 ns, but a scan of the block chain calls it for every output.
 
 **`btc_hd_generate_key` does unnecessary work.** It derives the public key of the master key first, even if only the private key of the child is needed. That is one more multiplication for every call, which explains the difference in `bip32_path_5_levels` (69.8 instead of about 59 µs).
 

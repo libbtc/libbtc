@@ -51,7 +51,7 @@ jobs:
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
-          # with all Taproot spends of Bitcoin Core, the repository only has one of each kind
+          # with all Taproot spends of Bitcoin Core, the repository only has the smallest ones of each kind
           - name: Linux, clang, all Taproot vectors
             os: ubuntu-latest
             cc: clang

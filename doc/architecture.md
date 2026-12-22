@@ -147,7 +147,7 @@ btc_bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
 * If a Taproot output has scripts, use `btc_tx_sign_taproot_key` with their Merkle root. The application has to know it, because the output doesn't show it.
 * The cache is used for Taproot and for SegWit version 0. It can be `NULL` too. Then each signature calculates the shared hashes again, which is slow for a transaction with many inputs. After a change of the transaction or of the spent outputs, the cache has to be initialized again. Signatures don't count as a change.
 * If the key doesn't belong to the output, both functions return `BTC_SIGN_NO_KEY_MATCH` and don't sign. `btc_tx_sign_input` returns the same result, but signs anyway.
-* The address and amount of a spent output have to come from a source that you trust, for example your own node. With a wrong value, the signature is invalid.
+* The scripts and amounts of the spent outputs have to come from a source that you trust, for example your own node. **A wrong amount can cost money.** A Taproot signature commits to all of them, so it is invalid if one is wrong. The other types don't have this protection: a P2WPKH or P2SH-P2WPKH signature only commits to the amount of its own input, and a P2PKH signature to no amount at all. If an output is worth more than you were told, such a signature can still be valid, and the difference is lost as a fee.
 
 ### Scripts
 

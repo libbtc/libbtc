@@ -71,7 +71,7 @@ The inputs that were found are reduced to the smallest set that still reaches ev
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes less than a second. Combined with a sanitizer build, this is a normal unit test with 333 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 333 unusual inputs.
 
 Every input that ever caused a crash belongs into this directory, with a name that says what was wrong.
 
@@ -154,7 +154,7 @@ The first version of the seeds missed four of them in a replay, so they got a se
 | The same, `fuzz_tx`, after spending with a script was added | 0.3 million | none |
 | macOS arm64, all six targets with the finished Taproot code, 3 processes per target for 500 seconds | 135 million | none |
 
-In the last run, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because it creates and verifies several signatures for each input.
+In the last run, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
