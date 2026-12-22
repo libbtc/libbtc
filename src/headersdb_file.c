@@ -177,6 +177,10 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
                     btc_block_header_hash(&chainheader->header, (uint8_t *)&chainheader->hash);
                     chainheader->prev = NULL;
                     db->chaintip = chainheader;
+                    if (db->use_binary_tree) {
+                        /* the tree owns the headers (see btc_headers_db_free) */
+                        tsearch(chainheader, &db->tree_root, btc_header_compare);
+                    }
                     firstblock = false;
                 }
                 else {
@@ -353,4 +357,8 @@ void btc_headersdb_set_checkpoint_start(btc_headers_db* db, uint256 hash, uint32
     db->chainbottom->height = height;
     memcpy(db->chainbottom->hash, hash, sizeof(uint256));
     db->chaintip = db->chainbottom;
+    if (db->use_binary_tree) {
+        /* the tree owns the headers (see btc_headers_db_free) */
+        tsearch(db->chainbottom, &db->tree_root, btc_header_compare);
+    }
 }

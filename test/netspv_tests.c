@@ -42,7 +42,13 @@ void test_netspv()
 
     test_peer_free(peer);
     btc_spv_client_free(client);
-    unlink("headers.db");
-
     u_assert_int_eq(height, start_height + TEST_PEER_HEADERS);
+
+    /* a new client continues with the stored headers */
+    client = btc_spv_client_new(&btc_chainparams_main, true, false);
+    u_assert_int_eq(btc_spv_client_load(client, "headers.db"), true);
+    const uint32_t loaded_height = client->headers_db->getchaintip(client->headers_db_ctx)->height;
+    btc_spv_client_free(client);
+    unlink("headers.db");
+    u_assert_int_eq(loaded_height, start_height + TEST_PEER_HEADERS);
 }
