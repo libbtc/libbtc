@@ -66,14 +66,15 @@ Facts
 | Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
 | Tests | The unit tests execute 93% of the lines and 85% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST and RFC 4231, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](#test-vectors-for-taproot) | [test/](test/) |
 | Fuzzing | Six targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
-| CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
+| Portability | C99 without compiler extensions. Linux, macOS, Windows (MinGW), the BSDs and WebAssembly, 32 and 64 bit, little and big endian | [doc/architecture.md](doc/architecture.md#platforms) |
+| CI | Linux (also 32 bit and big endian), macOS, Windows, FreeBSD and WebAssembly. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
 
-Known limits: libbtc ends the process if it runs out of memory, unless you provide your own allocator. It has not been measured on a microcontroller or tested on a big-endian CPU yet.
+Known limits: libbtc ends the process if it runs out of memory, unless you provide your own allocator. It has not been used on a microcontroller yet, see [Platforms](doc/architecture.md#platforms).
 
 Documentation
 -------------
 
-* [doc/architecture.md](doc/architecture.md): the parts, how to link them, what they need from the system, and what changed for existing users
+* [doc/architecture.md](doc/architecture.md): the parts, how to link them, what they need from the system, the supported platforms, and what changed for existing users
 * [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
 * [doc/fuzzing.md](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
 * [SECURITY_REVIEW.md](SECURITY_REVIEW.md): the findings of a review, and their status
@@ -107,6 +108,16 @@ sudo apt-get install build-essential cmake libevent-dev
 ```
 doas pkg_add cmake libevent
 ```
+
+#### FreeBSD
+
+```
+pkg install cmake libevent
+```
+
+#### WebAssembly
+
+See [Platforms](doc/architecture.md#platforms).
 
 #### Other systems
 

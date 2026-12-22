@@ -11,14 +11,14 @@
 The core library has been fixed in the working tree on top of `92c44b2` (not committed yet). The findings below keep their original text, so **line numbers refer to commit `92c44b2`**, not to the fixed code.
 
 **In scope:** keys, BIP32, base58/bech32, scripts, transactions, signing, serialization, RNG, memory helpers, AES, logdb, the P2P message codec (`protocol.c`), `bitcointool`, option parsing of `bitcoin-send-tx`, CMake and tests.
-**Out of scope for now (research code):** the wallet (`wallet.c`) and the SPV/network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`). These files are unchanged. **Do not rely on the wallet or the SPV client for real funds: both critical findings and six high findings are still open there.**
+**Out of scope for now (research code):** the wallet (`wallet.c`) and the SPV/network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`). These files are unchanged, except for the byte order and two parts of L-15. **Do not rely on the wallet or the SPV client for real funds: both critical findings and six high findings are still open there.**
 
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
 | Critical | 2 | 0 | 0 | 2 | 0 |
 | High | 12 | 5 | 0 | 6 | 1 |
 | Medium | 22 | 15 | 2 | 5 | 0 |
-| Low / Info | 25 | 14 | 7 | 4 | 0 |
+| Low / Info | 25 | 15 | 7 | 3 | 0 |
 
 While fixing, 22 more issues were found (7 medium, 15 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -542,7 +542,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-12 | ✅ Fixed |  |
 | L-13 | ✅ Fixed | script code fixed; the hash functions no longer depend on the byte order of the host |
 | L-14 | ✅ Fixed |  |
-| L-15 | ⏸ Deferred | SPV client |
+| L-15 | 🟡 Partly fixed | `return -1` and the version check are fixed, also the same version check in `wallet.c`; the rest is deferred (SPV client) |
 | L-16 | ⏸ Deferred | SPV client |
 | L-17 | ⏸ Deferred | network client |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |

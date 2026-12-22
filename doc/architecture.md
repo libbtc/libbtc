@@ -70,6 +70,67 @@ comm -23 undefined defined
 
 **Known gap: the core ends the process when it runs out of memory.** The default allocator in [memory.c](../src/memory.c) prints a message and calls `exit`. This is safe (a failed allocation is never used), but a library shouldn't make that decision. A custom allocator can handle the situation in its own way, for example with `longjmp` or a reset of the device. It must not return `NULL`, because many functions can't report that. Changing this means that every function that allocates needs a way to report an error. It is tracked as L-8 in the security review.
 
+## Platforms
+
+libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). The public headers also work in C11, C17, C23 and C++11 or newer.
+
+| Platform | Status |
+|---|---|
+| Linux, x86_64 | Everything is tested in CI |
+| Linux, 32 bit and big endian (s390x) | The core and the wallet are tested in CI |
+| macOS, arm64 | Everything is tested in CI |
+| Windows, MinGW-w64 | The core and the wallet are tested in CI. Networking isn't supported. Nobody has tested Visual Studio |
+| FreeBSD | The core and the wallet are tested in CI |
+| WebAssembly (WASI) | The core is tested in CI, see below |
+| NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |
+| Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open` and `read`, and [utils.c](../src/utils.c) needs files, `getenv` and `<search.h>`, even if the application provides its own random numbers and allocator |
+
+### Rules for portable code
+
+* **Byte order:** everything that leaves the process, such as hashes, transactions, messages and files, has a fixed byte order. Use `ser_u32` and similar functions, or `write_le32` and `read_le32` of [crypto_common.h](../src/crypto_common.h). They work with shifts, so they don't need to know the byte order of the CPU. Never copy an integer with `memcpy` or `&value`. This works on your computer and fails on another one.
+* **Functions of the system:** Linux hides everything that isn't part of C99. A file that needs POSIX functions starts with `#define _DEFAULT_SOURCE 1`, before the first `#include`. Without it, constants like `O_CLOEXEC` can be missing without an error.
+* **Windows:** check `_WIN32`. `WIN32` is missing in strict C99.
+* **Booleans:** use `bool` and don't compare with `true`.
+
+### WebAssembly
+
+With the [WASI SDK](https://github.com/WebAssembly/wasi-sdk) and Node.js, from the root directory of libbtc:
+
+```
+cmake -S . -B build-wasm -DWITH_TOOLS=OFF \
+  -DCMAKE_TOOLCHAIN_FILE=/path/to/wasi-sdk/share/cmake/wasi-sdk-p1.cmake \
+  -DCMAKE_CROSSCOMPILING_EMULATOR="node;--no-warnings;$PWD/test/run_wasi.mjs"
+cmake --build build-wasm -j
+ctest --test-dir build-wasm --output-on-failure
+```
+
+A browser has no `/dev/urandom`. Without random numbers, `btc_ecc_start` returns `false`. So the application has to provide them **before** it calls `btc_ecc_start`:
+
+```c
+#define _DEFAULT_SOURCE 1 /* for getentropy with -std=c99 */
+#include <unistd.h>
+
+static void random_init(void) {}
+
+static bool random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
+    (void)update_seed;
+    while (len > 0) {
+        const uint32_t part = len < 256 ? len : 256; /* the limit of getentropy */
+        if (getentropy(buf, part) != 0)
+            return false;
+        buf += part;
+        len -= part;
+    }
+    return true;
+}
+
+const btc_rnd_mapper mapper = {random_init, random_bytes};
+btc_rnd_set_mapper(mapper);
+if (!btc_ecc_start())
+    return false;
+```
+
 ## Using the libraries
 
 With pkg-config. The networking and wallet packages pull in the core:
@@ -205,6 +266,7 @@ These changes break the API or the build of an application. They are collected f
 | `WITH_LOGDB` | Removed |
 | `btc_bool`, a `uint8_t` | `bool` of `<stdbool.h>`. Replace the name, and compile the application again, because parameters are passed differently. A pointer to an `uint8_t` isn't accepted any more. Callbacks, such as those of `btc_rnd_mapper`, must return `bool` |
 | `btc.h` defined `true` and `false` | They come from `<stdbool.h>` |
+| `btc_tx_new()` and other functions without parameters accepted any arguments | The compiler reports an error |
 | `<btc/portable_endian.h>` (`htole32`, `be64toh`, ...), which `serialize.h` included | Removed. On Windows, `serialize.h` doesn't include `winsock2.h` any more either. Use the functions of your system, or shifts like in [crypto_common.h](../src/crypto_common.h) |
 | `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
 | `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
