@@ -442,6 +442,7 @@ IF(USE_TESTS)
         test/security_tests.c
         test/serialize_tests.c
         test/sha2_tests.c
+        test/taproot_tests.c
         test/tool_tests.c
         test/tx_tests.c
         test/unittester.c

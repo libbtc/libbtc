@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 libbtc developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Writes the official test vectors for Taproot as C tables.
+
+Usage: test/make_taproot_vectors.py [--all] [output file]
+
+The default output file is test/taproot_vectors.h. The vectors are downloaded
+from fixed commits and compared with the SHA256 hashes below:
+
+  BIP340  Schnorr signatures
+  BIP341  output keys, script trees, signature hashes and a signed transaction
+  BIP86   addresses of an HD wallet
+  Core    spends from script_assets_test.json, the only ones with a script path
+
+Core's file has more than 2,000 cases, and most of them need a script
+interpreter. Usable without one are spends without annex, with the key path or
+with a script of the form <x-only key> OP_CHECKSIG. From these, the table has one
+valid spend for each path and hash type, and one invalid spend for each path and
+kind of error. --all writes all of them, for a local run.
+"""
+
+import csv, hashlib, io, json, os, re, sys, urllib.request
+
+BIPS = "https://raw.githubusercontent.com/bitcoin/bips/"
+QA_ASSETS = "https://raw.githubusercontent.com/bitcoin-core/qa-assets/"
+SOURCES = {
+    "bip340": (BIPS + "200f9b26fe0a2f235a2af8b30c4be9f12f6bc9cb/bip-0340/test-vectors.csv",
+               "34c9d1d9c3a88d524bc80778540dc43f8306ec249a7485293063c376db851c2d"),
+    "bip341": (BIPS + "e35a46ecf3031c21dc7f7fdb694986789a3a8144/bip-0341/wallet-test-vectors.json",
+               "403e19fb81dd1f31e745699216308f61fb403774b2aafa87b631b8f7c042d37f"),
+    "bip86": (BIPS + "e35a46ecf3031c21dc7f7fdb694986789a3a8144/bip-0086.mediawiki",
+              "6c320915809261f2af90508b2268e25a5a663b582de458735e701eaf99caef0a"),
+    "core": (QA_ASSETS + "b33d85102d169b54d966ea315ad81a636680aefa/unit_test_data/script_assets_test.json",
+             "cd789a58ec45916e1721cdd14e82ca4c93100959f1cef4e229b22e3bf539f095"),
+}
+
+HEADER = """\
+/* Written by test/make_taproot_vectors.py, don't edit.
+
+   Official test vectors for Taproot. Everything is hexadecimal in the byte order
+   of the source, apart from addresses, extended keys and comments. "" stands for
+   "none". Spent outputs are serialized like in a transaction (amount, length of
+   the script, script), one after the other. Sources:
+
+%s */
+
+#ifndef __LIBBTC_TEST_TAPROOT_VECTORS_H__
+#define __LIBBTC_TEST_TAPROOT_VECTORS_H__
+
+#include <stdint.h>
+
+#define TAPROOT_MAX_LEAVES 3
+
+struct bip340_vector {
+    const char* private_key; /* "" if the vector is only for verifying */
+    const char* xonly;
+    const char* aux_rand;
+    const char* msg;
+    const char* sig;
+    int valid;
+    const char* comment;
+};
+
+/* the leaves of a script tree in depth-first order */
+struct bip341_leaf {
+    int depth;
+    int version;
+    const char* script;
+    const char* leaf_hash;
+    const char* control_block;
+};
+
+struct bip341_output {
+    const char* internal_key;
+    const char* merkle_root;
+    const char* tweak;
+    const char* output_key;
+    const char* script;
+    const char* address;
+    int leaf_count;
+    struct bip341_leaf leaves[TAPROOT_MAX_LEAVES];
+};
+
+/* the transaction whose inputs are in bip341_inputs */
+struct bip341_transaction {
+    const char* unsigned_tx;
+    const char* spent_outputs;
+    const char* hash_prevouts;
+    const char* hash_amounts;
+    const char* hash_script_pubkeys;
+    const char* hash_sequences;
+    const char* hash_outputs;
+    const char* signed_tx;
+};
+
+struct bip341_input {
+    int index;
+    const char* private_key;
+    const char* merkle_root;
+    int hashtype;
+    const char* internal_key;
+    const char* tweak;
+    const char* tweaked_private_key;
+    const char* sigmsg; /* starts with the epoch, 00 */
+    const char* sighash;
+    const char* witness;
+};
+
+struct bip86_address {
+    const char* path;
+    const char* internal_key;
+    const char* output_key;
+    const char* script;
+    const char* address;
+};
+
+enum core_spend_result {
+    CORE_SPEND_VALID,
+    CORE_SPEND_BAD_SIGNATURE,
+    CORE_SPEND_BAD_CONTROL_BLOCK, /* the signature can be valid */
+};
+
+struct core_spend {
+    const char* comment;
+    enum core_spend_result result;
+    const char* tx;
+    const char* spent_outputs;
+    int index;
+    const char* sig;
+    const char* script; /* "" for the key path */
+    const char* control_block;
+};
+"""
+
+
+def sha256(data):
+    return hashlib.sha256(data).digest()
+
+
+def tagged_hash(tag, data):
+    return sha256(sha256(tag.encode()) * 2 + data)
+
+
+def download(name):
+    url, expected = SOURCES[name]
+    with urllib.request.urlopen(url, timeout=60) as response:
+        data = response.read()
+    if sha256(data).hex() != expected:
+        sys.exit("wrong SHA256 of " + url)
+    return data.decode()
+
+
+def c_value(value):
+    """a C literal: numbers and names of constants as they are, strings in quotes, structs in braces"""
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return value if value.startswith("CORE_SPEND_") else json.dumps(value)
+    if isinstance(value, dict):
+        return "{" + ", ".join(".%s = %s" % (k, c_value(v)) for k, v in value.items()) + "}"
+    return "{" + ", ".join(c_value(v) for v in value) + "}"
+
+
+def c_struct(fields, indent):
+    return "".join("%s.%s = %s,\n" % (indent, k, c_value(v)) for k, v in fields.items())
+
+
+def c_table(struct, name, rows):
+    return "\nstatic const struct %s %s[] = {\n%s};\n" % (
+        struct, name, "".join("    {\n" + c_struct(row, " " * 8) + "    },\n" for row in rows))
+
+
+def bip340(text):
+    return [{
+        "private_key": row["secret key"].lower(),
+        "xonly": row["public key"].lower(),
+        "aux_rand": row["aux_rand"].lower(),
+        "msg": row["message"].lower(),
+        "sig": row["signature"].lower(),
+        "valid": ["FALSE", "TRUE"].index(row["verification result"]),
+        "comment": row["comment"],
+    } for row in csv.DictReader(io.StringIO(text))]
+
+
+def compact_size(n):
+    assert n < 253
+    return bytes([n])
+
+
+def flatten(tree, depth=0):
+    """the leaves of a script tree with their depths, and the hash of the tree"""
+    if tree is None:
+        return [], b""
+    if isinstance(tree, dict):
+        script = bytes.fromhex(tree["script"])
+        leaf = tagged_hash("TapLeaf", bytes([tree["leafVersion"]]) + compact_size(len(script)) + script)
+        return [(tree["id"], depth, tree["leafVersion"], tree["script"], leaf)], leaf
+    (left, left_hash), (right, right_hash) = (flatten(branch, depth + 1) for branch in tree)
+    return left + right, tagged_hash("TapBranch", b"".join(sorted([left_hash, right_hash])))
+
+
+def bip341_outputs(vectors):
+    rows = []
+    for v in vectors["scriptPubKey"]:
+        steps, expected = v["intermediary"], v["expected"]
+        leaves, root = flatten(v["given"]["scriptTree"])
+        # makes sure that the leaves have the same order as the lists in the file
+        assert [leaf[0] for leaf in leaves] == list(range(len(leaves)))
+        assert [leaf[4].hex() for leaf in leaves] == steps.get("leafHashes", [])
+        assert root.hex() == (steps["merkleRoot"] or "")
+        rows.append({
+            "internal_key": v["given"]["internalPubkey"],
+            "merkle_root": root.hex(),
+            "tweak": steps["tweak"],
+            "output_key": steps["tweakedPubkey"],
+            "script": expected["scriptPubKey"],
+            "address": expected["bip350Address"],
+            "leaf_count": len(leaves),
+        })
+        if leaves:
+            blocks = expected["scriptPathControlBlocks"]
+            assert len(blocks) == len(leaves)
+            rows[-1]["leaves"] = [{
+                "depth": depth, "version": version, "script": script, "leaf_hash": leaf.hex(), "control_block": block,
+            } for (_, depth, version, script, leaf), block in zip(leaves, blocks)]
+    return rows
+
+
+def bip341_transaction(v):
+    steps = v["intermediary"]
+    outputs = b""
+    for spent in v["given"]["utxosSpent"]:
+        script = bytes.fromhex(spent["scriptPubKey"])
+        outputs += spent["amountSats"].to_bytes(8, "little") + compact_size(len(script)) + script
+    return {
+        "unsigned_tx": v["given"]["rawUnsignedTx"],
+        "spent_outputs": outputs.hex(),
+        "hash_prevouts": steps["hashPrevouts"],
+        "hash_amounts": steps["hashAmounts"],
+        "hash_script_pubkeys": steps["hashScriptPubkeys"],
+        "hash_sequences": steps["hashSequences"],
+        "hash_outputs": steps["hashOutputs"],
+        "signed_tx": v["auxiliary"]["fullySignedTx"],
+    }
+
+
+def bip341_inputs(v):
+    rows = []
+    for spend in v["inputSpending"]:
+        given, steps = spend["given"], spend["intermediary"]
+        assert len(spend["expected"]["witness"]) == 1
+        rows.append({
+            "index": given["txinIndex"],
+            "private_key": given["internalPrivkey"],
+            "merkle_root": given["merkleRoot"] or "",
+            "hashtype": given["hashType"],
+            "internal_key": steps["internalPubkey"],
+            "tweak": steps["tweak"],
+            "tweaked_private_key": steps["tweakedPrivkey"],
+            "sigmsg": steps["sigMsg"],
+            "sighash": steps["sigHash"],
+            "witness": spend["expected"]["witness"][0],
+        })
+    return rows
+
+
+def bip86(text):
+    """returns the root key, the account keys and the addresses"""
+    text = text[text.index("==Test vectors=="):]
+    keys = re.search(r"^rootpriv = (\w+)$.*?^xprv = (\w+)$.*?^xpub = (\w+)$", text, re.M | re.S).groups()
+    rows = []
+    for section in re.split(r"^// ", text, flags=re.M)[2:]:
+        values = dict(re.findall(r"^(\w+) += (\w+)$", section, re.M))
+        rows.append({
+            "path": re.search(r" = (m/[0-9'/]+)$", section, re.M).group(1),
+            "internal_key": values["internal_key"],
+            "output_key": values["output_key"],
+            "script": values["scriptPubKey"],
+            "address": values["address"],
+        })
+    assert len(rows) == 3
+    return keys, rows
+
+
+def core_spends(cases, write_all):
+    found = []
+    for case in cases:
+        spent = bytes.fromhex(case["prevouts"][case["index"]])
+        if "TAPROOT" not in case["flags"].split(",") or spent[8:11] != b"\x22\x51\x20":
+            continue
+        for result in ("success", "failure"):
+            if result not in case or case[result]["scriptSig"]:
+                continue
+            witness = [bytes.fromhex(item) for item in case[result]["witness"]]
+            if len(witness) == 1:
+                script = control = b""
+            elif len(witness) == 3 and witness[2][:1] and witness[2][0] & 0xfe == 0xc0 \
+                    and len(witness[1]) == 34 and witness[1][0] == 0x20 and witness[1][33] == 0xac:
+                script, control = witness[1:]
+            else:
+                continue
+            # hash types are part of some comments: keypath_unk_hashtype_6e
+            kind = re.sub(r"_[0-9a-f]{1,2}$", "", case["comment"])
+            if result == "success":
+                value = "CORE_SPEND_VALID"
+                kind = witness[0][64] if len(witness[0]) == 65 else 0
+            elif kind.startswith("spendpath/"):
+                value = "CORE_SPEND_BAD_CONTROL_BLOCK"
+            else:
+                value = "CORE_SPEND_BAD_SIGNATURE"
+            found.append(((value, bool(script), kind), len(case["prevouts"]) == 1, {
+                "comment": case["comment"],
+                "result": value,
+                "tx": case["tx"],
+                "spent_outputs": "".join(case["prevouts"]),
+                "index": case["index"],
+                "sig": witness[0].hex(),
+                "script": script.hex(),
+                "control_block": control.hex(),
+            }))
+    if write_all:
+        return [row for _, _, row in found]
+    # a transaction with several inputs tests more, a small one keeps the file small
+    chosen = {}
+    for group, single_input, row in sorted(found, key=lambda f: (f[1], len(f[2]["tx"]) + len(f[2]["spent_outputs"]))):
+        chosen.setdefault(group, row)
+    return [chosen[group] for group in sorted(chosen, key=lambda g: (g[0] != "CORE_SPEND_VALID", g[1], str(g[2])))]
+
+
+def main():
+    args = sys.argv[1:]
+    write_all = "--all" in args
+    args = [arg for arg in args if arg != "--all"]
+    if len(args) > 1 or any(arg.startswith("-") for arg in args):
+        sys.exit(__doc__)
+    path = args[0] if args else os.path.join(os.path.dirname(os.path.abspath(__file__)), "taproot_vectors.h")
+
+    wallet = json.loads(download("bip341"))
+    assert len(wallet["keyPathSpending"]) == 1
+    signing = wallet["keyPathSpending"][0]
+    (root_key, account_xprv, account_xpub), addresses = bip86(download("bip86"))
+
+    out = HEADER % "\n".join("   " + url for url, _ in SOURCES.values())
+    out += c_table("bip340_vector", "bip340_vectors", bip340(download("bip340")))
+    out += c_table("bip341_output", "bip341_outputs", bip341_outputs(wallet))
+    out += "\nstatic const struct bip341_transaction bip341_transaction = {\n%s};\n" \
+        % c_struct(bip341_transaction(signing), " " * 4)
+    out += c_table("bip341_input", "bip341_inputs", bip341_inputs(signing))
+    out += "\nstatic const char bip86_root_key[] = %s;\n" % c_value(root_key)
+    out += "static const char bip86_account_xprv[] = %s;\n" % c_value(account_xprv)
+    out += "static const char bip86_account_xpub[] = %s;\n" % c_value(account_xpub)
+    out += c_table("bip86_address", "bip86_addresses", addresses)
+    out += c_table("core_spend", "core_spends", core_spends(json.loads(download("core")), write_all))
+    out += "\n#endif // __LIBBTC_TEST_TAPROOT_VECTORS_H__\n"
+    with open(path, "w", newline="\n") as f:
+        f.write(out)
+
+
+if __name__ == "__main__":
+    main()
