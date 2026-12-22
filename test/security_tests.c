@@ -432,7 +432,8 @@ void test_sec_serialize(void)
     }
 
     /* the buffer has to be large enough for the raw data */
-    FILE* f = tmpfile();
+    static const char* path = "varlen_test.db"; /* WebAssembly (WASI) has no tmpfile */
+    FILE* f = fopen(path, "w+b");
     u_assert_int_eq(f != NULL, true);
     fwrite("\xfe\x00\x00\x01\x00", 5, 1, f);
     rewind(f);
@@ -445,6 +446,7 @@ void test_sec_serialize(void)
     u_assert_int_eq(deser_varlen_file(&v, f, raw, &rawlen), true);
     u_assert_int_eq(v == 0x10000 && rawlen == 5, true);
     fclose(f);
+    remove(path);
 
     char str[4];
     struct const_buffer buf = {"\x05hello", 6};
