@@ -77,6 +77,25 @@ jobs:
             valgrind: true
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
+          - name: Linux, 32 bit
+            os: ubuntu-latest
+            cc: gcc
+            cflags: -m32
+            no_libevent: true
+            packages: gcc-multilib
+            cmake_args: -DWITH_WALLET=ON
+
+          # Finds code that depends on the byte order of the CPU. The programs are
+          # linked statically, and Linux starts them with QEMU.
+          - name: Linux, big endian (s390x)
+            os: ubuntu-latest
+            cc: s390x-linux-gnu-gcc
+            no_libevent: true
+            packages: gcc-s390x-linux-gnu qemu-user-static
+            cmake_args: >-
+              -DWITH_WALLET=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
+              -DCMAKE_EXE_LINKER_FLAGS=-static
+
           - name: macOS, clang
             os: macos-latest
             cc: clang
@@ -114,7 +133,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ${{ !matrix.no_libevent && 'libevent-dev' || '' }} ${{ matrix.valgrind && 'valgrind' || '' }}
+          sudo apt-get install -y cmake ${{ !matrix.no_libevent && 'libevent-dev' || '' }} ${{ matrix.valgrind && 'valgrind' || '' }} ${{ matrix.packages }}
 
       - name: Install packages (macOS)
         if: runner.os == 'macOS'
@@ -165,6 +184,89 @@ jobs:
         env:
           VALGRIND_TOOLTESTS: 1
         run: python3 ../tooltests.py
+
+  # An application can use any of these standards. The library itself is C99.
+  headers:
+    name: Public headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libevent-dev
+
+      - name: Compile each header on its own
+        run: |
+          for std in c99 c11 c17 c2x c++11 c++20; do
+            case $std in c++*) language=c++ ;; *) language=c ;; esac
+            for header in include/btc/*.h; do
+              echo "$std $header"
+              echo "#include <btc/$(basename "$header")>" |
+                gcc -x $language -std=$std -pedantic-errors -Iinclude -fsyntax-only -
+            done
+          done
+
+  freebsd:
+    name: FreeBSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test in a virtual machine
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: "15.1"
+          usesh: true
+          copyback: false
+          prepare: pkg install -y cmake python3
+          run: |
+            set -e
+            cmake -S . -B build -DWITH_WALLET=ON
+            cmake --build build -j 4
+            ctest --test-dir build -N | grep 'Total Tests:' | grep -w 2
+            ctest --test-dir build -V -j 2 --timeout 900
+
+  webassembly:
+    name: WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      SDK: wasi-sdk-35.0-x86_64-linux
+      SDK_SHA256: 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Get the WASI SDK
+        run: |
+          curl -fsSL --retry 3 -o sdk.tar.gz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/$SDK.tar.gz"
+          echo "$SDK_SHA256  sdk.tar.gz" | sha256sum --check
+          tar -xzf sdk.tar.gz
+
+      # without the tools: tooltests.py can't start WebAssembly programs
+      - name: Build
+        run: |
+          cmake -S . -B build -DWITH_TOOLS=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/$SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="node;--no-warnings;$PWD/test/run_wasi.mjs"
+          cmake --build build -j 4
+
+      - name: Check that the test is enabled
+        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 1
+
+      - name: Tests
+        run: ctest --test-dir build -V --timeout 600
 
   # Bitcoin Core has to accept and mine the Taproot transactions that libbtc creates
   regtest:
