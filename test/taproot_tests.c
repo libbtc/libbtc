@@ -127,44 +127,10 @@ static int spend_is_complete(const char* tx_hex, const char* outputs_hex, int in
     return ret;
 }
 
-/* The hash of two branches of a script tree. libbtc can't create script trees yet, but
-   with btc_tapleaf_hash and btc_tagged_hash everything is there to check the output keys.
-   out can be a or b. */
-static void tapbranch_hash(const uint8_t* a, const uint8_t* b, uint8_t* out)
+static void free_leaves(btc_tapleaf* leaves, int count)
 {
-    uint8_t data[64];
-    const int swap = memcmp(a, b, 32) > 0;
-    memcpy(data, swap ? b : a, 32);
-    memcpy(data + 32, swap ? a : b, 32);
-    btc_tagged_hash("TapBranch", data, sizeof(data), out);
-}
-
-/* a tree under construction: the hashes that wait for their right side */
-struct tree {
-    size_t len;
-    int depth[TAPROOT_MAX_LEAVES];
-    uint256 hash[TAPROOT_MAX_LEAVES];
-};
-
-/* The leaves are added in depth-first order. After the last one, the tree has
-   one hash with depth 0, the Merkle root. */
-static void tree_add(struct tree* tree, int depth, const uint8_t* hash)
-{
-    uint256 node;
-    memcpy(node, hash, 32);
-    while (tree->len && tree->depth[tree->len - 1] == depth) {
-        tree->len--;
-        tapbranch_hash(tree->hash[tree->len], node, node);
-        depth--;
-    }
-    tree->depth[tree->len] = depth;
-    memcpy(tree->hash[tree->len], node, 32);
-    tree->len++;
-}
-
-static const uint8_t* tree_root(const struct tree* tree)
-{
-    return tree->len == 1 && tree->depth[0] == 0 ? tree->hash[0] : NULL;
+    while (count-- > 0)
+        cstr_free((cstring*)leaves[count].script, true);
 }
 
 /* the check of BIP341: does the output key commit to the script? */
@@ -181,7 +147,7 @@ static int control_block_fits(const uint8_t* output_key, const char* control_hex
         size_t pos;
         btc_tapleaf_hash(block[0] & 0xfe, script, hash);
         for (pos = 33; pos < control->len; pos += 32)
-            tapbranch_hash(hash, block + pos, hash);
+            btc_tapbranch_hash(hash, block + pos, hash);
         ret = btc_taproot_tweak_pubkey(block + 1, hash, key, &parity) &&
               parity == (block[0] & 1) && !memcmp(key, output_key, 32);
         cstr_free(script, true);
@@ -876,29 +842,32 @@ void test_taproot_tweaked_signature()
 void test_taproot_commitment()
 {
     uint8_t output_key[32], expected[32], hash[32];
-    int fit_count = 0, bad_count = 0, other_version_count = 0;
+    int fit_count = 0, bad_count = 0, other_version_count = 0, root_count = 0;
     size_t i;
     int j;
 
     for (i = 0; i < COUNT(bip341_outputs); i++) {
-        struct tree tree = {0};
+        btc_tapleaf leaves[TAPROOT_MAX_LEAVES];
         u_assert_int_eq(bytes_from_hex(output_key, 32, bip341_outputs[i].output_key), 1);
         for (j = 0; j < bip341_outputs[i].leaf_count; j++) {
             const struct bip341_leaf* leaf = &bip341_outputs[i].leaves[j];
             cstring* script = cstr_from_hex(leaf->script);
+            leaves[j] = (btc_tapleaf){(uint8_t)leaf->depth, (uint8_t)leaf->version, script};
             u_assert_int_eq(btc_tapleaf_hash((uint8_t)leaf->version, script, hash), true);
-            cstr_free(script, true);
             u_assert_int_eq(bytes_from_hex(expected, 32, leaf->leaf_hash), 1);
             u_assert_mem_eq(hash, expected, 32);
-            tree_add(&tree, leaf->depth, hash);
             u_assert_int_eq(control_block_fits(output_key, leaf->control_block, leaf->script), 1);
         }
         if (j) {
-            u_assert_int_eq(tree_root(&tree) != NULL, 1);
+            u_assert_int_eq(btc_taproot_merkle_root(leaves, j, hash), true);
             u_assert_int_eq(bytes_from_hex(expected, 32, bip341_outputs[i].merkle_root), 1);
-            u_assert_mem_eq(tree_root(&tree), expected, 32);
+            u_assert_mem_eq(hash, expected, 32);
+            root_count++;
         }
+        free_leaves(leaves, j);
     }
+
+    u_assert_int_eq(root_count, 6);
 
     /* spends with any script, also of leaf versions without a meaning so far */
     for (i = 0; i < COUNT(taproot_spends); i++) {
@@ -926,28 +895,23 @@ void test_taproot_commitment()
 /* keys and script trees in PSBTs */
 void test_taproot_psbt_keys()
 {
-    uint8_t internal_key[32], root[32], key[32], hash[32];
+    uint8_t internal_key[32], root[32], key[32];
     int j, count[3] = {0, 0, 0};
     size_t i;
     for (i = 0; i < COUNT(psbt_keys); i++) {
         const struct psbt_key* row = &psbt_keys[i];
         const btc_bool has_root = bytes_from_hex(root, 32, row->merkle_root);
-        struct tree tree = {0};
-        const uint8_t* merkle_root = has_root ? root : NULL;
-        for (j = 0; j < row->leaf_count; j++) {
-            cstring* script = cstr_from_hex(row->leaves[j].script);
-            const btc_bool ok = btc_tapleaf_hash((uint8_t)row->leaves[j].version, script, hash);
-            cstr_free(script, true);
-            u_assert_int_eq(ok, true);
-            tree_add(&tree, row->leaves[j].depth, hash);
-        }
+        btc_tapleaf leaves[TAPROOT_MAX_LEAVES];
+        for (j = 0; j < row->leaf_count; j++)
+            leaves[j] = (btc_tapleaf){(uint8_t)row->leaves[j].depth, (uint8_t)row->leaves[j].version, cstr_from_hex(row->leaves[j].script)};
         if (row->leaf_count) {
             u_assert_int_eq(has_root, false);
-            merkle_root = tree_root(&tree);
-            u_assert_int_eq(merkle_root != NULL, 1);
+            const btc_bool ok = btc_taproot_merkle_root(leaves, j, root);
+            free_leaves(leaves, j);
+            u_assert_int_eq(ok, true);
         }
         u_assert_int_eq(bytes_from_hex(internal_key, 32, row->internal_key), 1);
-        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, merkle_root, key, NULL), true);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, has_root || row->leaf_count ? root : NULL, key, NULL), true);
         cstring* script = cstr_new_sz(34);
         btc_script_build_witnessprogram(script, 1, key, 32);
         const int same = cstr_is_hex(script, row->script);
@@ -982,8 +946,11 @@ void test_taproot_core_tree_hashes()
     utils_uint256_sethex((char*)"8ad69ec7cf41c2a4001fd1f738bf1e505ce2277acdcaa63fe4765192497f47a7", a);
     utils_uint256_sethex((char*)"f224a923cd0021ab202ab139cc56802ddb92dcfc172b9212261a539df79a112a", b);
     utils_uint256_sethex((char*)"a64c5b7b943315f9b805d7a7296bedfcfd08919270a1f7a1466e98f8693d8cd9", expected);
-    tapbranch_hash(a, b, hash);
+    btc_tapbranch_hash(a, b, hash);
     u_assert_mem_eq(hash, expected, 32);
+    /* the order doesn't matter, and the result can overwrite an input */
+    btc_tapbranch_hash(b, a, a);
+    u_assert_mem_eq(a, expected, 32);
 }
 
 /* the x-only key of a key in a descriptor, see struct descriptor_leaf */
@@ -1083,20 +1050,17 @@ static cstring* descriptor_leaf_script(const struct descriptor_leaf* leaf, int i
 static int descriptor_is_correct(const struct descriptor* desc, int index)
 {
     uint8_t key[32];
-    struct tree tree = {0};
+    uint256 root;
+    btc_tapleaf leaves[TAPROOT_MAX_LEAVES];
     int i;
 
-    for (i = 0; i < desc->leaf_count; i++) {
-        uint256 hash;
-        cstring* script = descriptor_leaf_script(&desc->leaves[i], index);
-        if (!script)
-            return 0;
-        btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash);
-        cstr_free(script, true);
-        tree_add(&tree, desc->leaves[i].depth, hash);
-    }
-    if (!descriptor_key(desc->key, index, key) || !tree_root(&tree) != !desc->leaf_count ||
-        (!desc->raw && !btc_taproot_tweak_pubkey(key, tree_root(&tree), key, NULL)))
+    /* a leaf without a script is refused by btc_taproot_merkle_root */
+    for (i = 0; i < desc->leaf_count; i++)
+        leaves[i] = (btc_tapleaf){(uint8_t)desc->leaves[i].depth, BTC_TAPSCRIPT_LEAF_VERSION, descriptor_leaf_script(&desc->leaves[i], index)};
+    const btc_bool has_root = btc_taproot_merkle_root(leaves, i, root);
+    free_leaves(leaves, i);
+    if (!descriptor_key(desc->key, index, key) || !has_root != !desc->leaf_count ||
+        (!desc->raw && !btc_taproot_tweak_pubkey(key, has_root ? root : NULL, key, NULL)))
         return 0;
 
     cstring* built = cstr_new_sz(34);
@@ -1143,26 +1107,23 @@ void test_taproot_core_trees()
     static const struct descriptor_leaf leaf_2 = {.type = "pk", .keys = {"f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"}};
     char address[BTC_ADDRESS_MAX_SIZE];
     uint8_t key[32];
-    uint256 hash;
-    struct tree tree = {0};
+    uint256 hash, node;
     cstring* script;
 
     script = descriptor_leaf_script(&leaf_2, 0);
     u_assert_int_eq(script != NULL, 1);
     u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash), true);
     cstr_free(script, true);
-    tree_add(&tree, 2, hash);
-    u_assert_int_eq(bytes_from_hex(hash, 32, hidden), 1);
-    tree_add(&tree, 2, hash);
-    u_assert_int_eq(tree_root(&tree) == NULL, 1); /* not complete */
+    u_assert_int_eq(bytes_from_hex(node, 32, hidden), 1);
+    btc_tapbranch_hash(hash, node, node);
     script = descriptor_leaf_script(&leaf_1, 0);
     u_assert_int_eq(script != NULL, 1);
     u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash), true);
     cstr_free(script, true);
-    tree_add(&tree, 1, hash);
+    btc_tapbranch_hash(node, hash, node);
 
     u_assert_int_eq(bytes_from_hex(key, 32, "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"), 1);
-    u_assert_int_eq(btc_taproot_tweak_pubkey(key, tree_root(&tree), key, NULL), true);
+    u_assert_int_eq(btc_taproot_tweak_pubkey(key, node, key, NULL), true);
     u_assert_int_eq(btc_p2tr_addr_from_output_key(key, &btc_chainparams_main, address), true);
     u_assert_str_eq(address, "bc1pj6gaw944fy0xpmzzu45ugqde4rz7mqj5kj0tg8kmr5f0pjq8vnaqgynnge");
 
@@ -1174,6 +1135,122 @@ void test_taproot_core_trees()
     u_assert_int_eq(btc_taproot_tweak_pubkey(key, hash, key, NULL), true);
     u_assert_int_eq(btc_p2tr_addr_from_output_key(key, &btc_chainparams_regtest, address), true);
     u_assert_str_eq(address, "bcrt1p9yfmy5h72durp7zrhlw9lf7jpwjgvwdg0jr0lqmmjtgg83266lqsekaqka");
+}
+
+/* 1 if a tree with these depths has a Merkle root, and -1 if an error doesn't clear it */
+static int depths_are_valid(const uint8_t* depths, size_t count)
+{
+    static const char script_data[] = {OP_1};
+    btc_tapleaf leaves[256];
+    uint256 root;
+    size_t i;
+    cstring* script = cstr_new_buf(script_data, sizeof(script_data));
+    for (i = 0; i < count; i++)
+        leaves[i] = (btc_tapleaf){depths[i], BTC_TAPSCRIPT_LEAF_VERSION, script};
+    memset(root, 0xff, sizeof(root));
+    const btc_bool ok = btc_taproot_merkle_root(leaves, count, root);
+    cstr_free(script, true);
+    return ok ? !is_zero(root, 32) : is_zero(root, 32) ? 0 : -1;
+}
+
+/* the depths in script_standard_tests.cpp of Bitcoin Core */
+void test_taproot_tree_depths()
+{
+    /* all lists with up to 3 depths from 0 to 2, only these are valid */
+    static const uint8_t valid[][4] = {{1, 0}, {2, 1, 1}, {3, 1, 2, 2}, {3, 2, 2, 1}}; /* with the length in front */
+    uint8_t depths[256];
+    size_t count, i, j;
+    int code, k, valid_count = 0;
+    for (count = 1; count <= 3; count++) {
+        for (code = 0; code < (count == 1 ? 3 : count == 2 ? 9 : 27); code++) {
+            int expected = 0, rest = code;
+            for (i = 0; i < count; i++, rest /= 3)
+                depths[i] = (uint8_t)(rest % 3);
+            for (j = 0; j < COUNT(valid); j++)
+                expected |= valid[j][0] == count && !memcmp(valid[j] + 1, depths, count);
+            u_assert_int_eq(depths_are_valid(depths, count), expected);
+            valid_count += expected;
+        }
+    }
+    u_assert_int_eq(valid_count, 4);
+
+    /* in Bitcoin Core, no leaves are valid too. Here, a Merkle root needs a script */
+    u_assert_int_eq(depths_are_valid(depths, 0), 0);
+
+    /* a complicated one: 2,2,2, 3 to 12, 3 times 14, 15 to 28, 7 times 31, 32 to 127, 2 times 128 */
+    count = 0;
+    depths[count++] = 2;
+    depths[count++] = 2;
+    for (k = 2; k <= 12; k++)
+        depths[count++] = (uint8_t)k;
+    for (k = 0; k < 3; k++)
+        depths[count++] = 14;
+    for (k = 15; k <= 28; k++)
+        depths[count++] = (uint8_t)k;
+    for (k = 0; k < 7; k++)
+        depths[count++] = 31;
+    for (k = 32; k <= 128; k++)
+        depths[count++] = (uint8_t)k;
+    depths[count++] = 128;
+    u_assert_int_eq(depths_are_valid(depths, count), 1);
+    u_assert_int_eq(depths_are_valid(depths, count - 1), 0);
+    u_assert_int_eq(depths_are_valid(depths + 1, count - 1), 0);
+
+    /* the deepest trees: the deepest pair on the left and on the right side */
+    for (i = 0; i < 129; i++)
+        depths[i] = (uint8_t)(i ? 129 - i : 128);
+    u_assert_int_eq(depths_are_valid(depths, 129), 1);
+    for (i = 0; i < 129; i++)
+        depths[i] = (uint8_t)(i < 128 ? i + 1 : 128);
+    u_assert_int_eq(depths_are_valid(depths, 129), 1);
+    /* one more */
+    for (i = 0; i < 130; i++)
+        depths[i] = (uint8_t)(i ? 130 - i : 129);
+    u_assert_int_eq(depths_are_valid(depths, 130), 0);
+    for (i = 0; i < 130; i++)
+        depths[i] = (uint8_t)(i < 129 ? i + 1 : 129);
+    u_assert_int_eq(depths_are_valid(depths, 130), 0);
+    /* 256 scripts, each with depth 8 */
+    memset(depths, 8, sizeof(depths));
+    u_assert_int_eq(depths_are_valid(depths, 256), 1);
+    u_assert_int_eq(depths_are_valid(depths, 255), 0);
+    /* more unfinished nodes than a tree can have, they must not be collected */
+    for (i = 0; i < 256; i++)
+        depths[i] = (uint8_t)(2 - i % 2);
+    u_assert_int_eq(depths_are_valid(depths, 256), 0);
+}
+
+/* leaves that are not valid, and the internal key without a private key */
+void test_taproot_tree_errors()
+{
+    uint8_t point[65], hash[32];
+    uint256 root;
+    int versions = 0, version;
+    cstring* script = cstr_new_sz(1);
+    btc_tapleaf leaves[2] = {{1, BTC_TAPSCRIPT_LEAF_VERSION, script}, {1, BTC_TAPSCRIPT_LEAF_VERSION, script}};
+
+    u_assert_int_eq(btc_taproot_merkle_root(leaves, 2, root), true); /* an empty script is valid */
+    for (version = 0; version < 256; version++) {
+        leaves[1].leaf_version = (uint8_t)version;
+        const btc_bool ok = btc_taproot_merkle_root(leaves, 2, root);
+        u_assert_int_eq(ok, version % 2 == 0 && version != 0x50);
+        u_assert_int_eq(is_zero(root, 32), !ok);
+        versions += ok;
+    }
+    u_assert_int_eq(versions, 127);
+    leaves[1] = leaves[0];
+    leaves[0].script = NULL;
+    u_assert_int_eq(btc_taproot_merkle_root(leaves, 2, root), false);
+    u_assert_int_eq(btc_taproot_merkle_root(NULL, 2, root), false);
+    u_assert_int_eq(btc_taproot_merkle_root(NULL, 0, root), false);
+    cstr_free(script, true);
+
+    /* BIP341: H is the point with SHA256 of the uncompressed point G as X */
+    u_assert_int_eq(bytes_from_hex(point, 65, "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+                                              "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"), 1);
+    btc_hash_sngl_sha256(point, sizeof(point), hash);
+    u_assert_mem_eq(btc_taproot_unspendable_key, hash, 32);
+    u_assert_int_eq(btc_ecc_verify_xonly_pubkey(btc_taproot_unspendable_key), true);
 }
 
 static const btc_chainparams* chain_by_name(const char* name)

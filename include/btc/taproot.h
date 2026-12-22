@@ -35,6 +35,37 @@ LIBBTC_API btc_bool btc_taproot_tweak_privkey(const uint8_t* private_key, const 
 //!returns false (and a zeroed hash) for the versions that BIP341 doesn't allow: odd numbers and 0x50
 LIBBTC_API btc_bool btc_tapleaf_hash(uint8_t leaf_version, const cstring* script, uint256 hash);
 
+//!get the hash (TapBranch) of two nodes of a script tree. Their order doesn't matter, and hash can be one of them
+LIBBTC_API void btc_tapbranch_hash(const uint256 a, const uint256 b, uint256 hash);
+
+//!the maximal depth of a script in a tree
+#define BTC_TAPROOT_MAX_DEPTH 128
+
+/* A script tree is a list of its scripts from left to right, each with its depth: the
+   number of branches between the script and the root. A single script has the depth 0.
+   For example, the depths 1, 2, 2 are this tree:
+
+         root
+        /    \
+       A     /\
+            B  C
+
+   A script with a low depth is cheaper to use, so the most likely one should be at the top. */
+typedef struct btc_tapleaf_ {
+    uint8_t depth;
+    uint8_t leaf_version; /* BTC_TAPSCRIPT_LEAF_VERSION */
+    const cstring* script;
+} btc_tapleaf;
+
+//!get the Merkle root of a script tree, for btc_taproot_tweak_pubkey and btc_tx_sign_taproot_key
+//!returns false (and a zeroed root) if there are no leaves, if the depths are not those of a complete tree,
+//!or if a leaf is not valid, see btc_tapleaf_hash. Needs about 4 KB of stack
+LIBBTC_API btc_bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t count, uint256 root);
+
+//!the internal key (x-only, 32 bytes) for outputs that can only be spent with a script. It is the point H of BIP341.
+//!Nobody knows its private key. With this key, everybody who sees a spend knows that there is only the script tree
+LIBBTC_API extern const uint8_t btc_taproot_unspendable_key[32];
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_TAPROOT_H__
