@@ -96,6 +96,8 @@ extern void test_taproot_commitment();
 extern void test_taproot_descriptors();
 extern void test_taproot_core_trees();
 extern void test_taproot_sighash_cache();
+extern void test_taproot_sighash();
+extern void test_taproot_core_key_spends();
 extern void test_core_key_io();
 extern void test_core_addresses();
 extern void test_tool();
@@ -187,6 +189,8 @@ int main()
     u_run_test(test_taproot_descriptors);
     u_run_test(test_taproot_core_trees);
     u_run_test(test_taproot_sighash_cache);
+    u_run_test(test_taproot_sighash);
+    u_run_test(test_taproot_core_key_spends);
     u_run_test(test_core_key_io);
     u_run_test(test_core_addresses);
 

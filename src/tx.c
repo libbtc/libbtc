@@ -728,6 +728,71 @@ btc_bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const btc_tx* tx
     return true;
 }
 
+/* returns the output key (32 bytes) of a P2TR output, or NULL */
+static const uint8_t* taproot_output_key(const btc_tx_out* tx_out)
+{
+    const cstring* script = tx_out ? tx_out->script_pubkey : NULL;
+    if (!script || script->len != 34 || (uint8_t)script->str[0] != OP_1 || script->str[1] != 32)
+        return NULL;
+    return (const uint8_t*)script->str + 2;
+}
+
+btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash)
+{
+    const int base_type = hashtype & ~SIGHASH_ANYONECANPAY;
+    const btc_bool anyone_can_pay = hashtype != base_type;
+    btc_tx_sighash_cache own_cache;
+    btc_sha256_ctx ctx;
+
+    btc_hash_clear(hash);
+    if (hashtype != SIGHASH_DEFAULT && base_type != SIGHASH_ALL && base_type != SIGHASH_NONE && base_type != SIGHASH_SINGLE)
+        return false;
+    if (!cache) {
+        if (!btc_tx_sighash_cache_init(&own_cache, tx, spent_outputs))
+            return false;
+        cache = &own_cache;
+    }
+    /* with a cache, only the parts that are used here are checked, to not check all outputs for each input */
+    if (!tx || !tx->vin || !tx->vout || !spent_outputs || spent_outputs->len != tx->vin->len || index >= tx->vin->len)
+        return false;
+    const btc_tx_in* tx_in = vector_idx(tx->vin, index);
+    const btc_tx_out* spent = vector_idx(spent_outputs, index);
+    if (!taproot_output_key(spent) || (base_type == SIGHASH_SINGLE && index >= tx->vout->len))
+        return false;
+
+    btc_sha256_init_tagged(&ctx, "TapSighash");
+    btc_sha256_update_le(&ctx, 0, 1); /* epoch */
+    btc_sha256_update_le(&ctx, (uint64_t)hashtype, 1);
+    btc_sha256_update_le(&ctx, (uint32_t)tx->version, 4);
+    btc_sha256_update_le(&ctx, tx->locktime, 4);
+    if (!anyone_can_pay) {
+        btc_sha256_update(&ctx, cache->prevouts, sizeof(cache->prevouts));
+        btc_sha256_update(&ctx, cache->amounts, sizeof(cache->amounts));
+        btc_sha256_update(&ctx, cache->script_pubkeys, sizeof(cache->script_pubkeys));
+        btc_sha256_update(&ctx, cache->sequences, sizeof(cache->sequences));
+    }
+    if (base_type == SIGHASH_DEFAULT || base_type == SIGHASH_ALL)
+        btc_sha256_update(&ctx, cache->outputs, sizeof(cache->outputs));
+    btc_sha256_update_le(&ctx, 0, 1); /* spend type: key path, no annex */
+    if (anyone_can_pay) {
+        sha256_update_outpoint(&ctx, tx_in);
+        sha256_update_output(&ctx, spent);
+        btc_sha256_update_le(&ctx, tx_in->sequence, 4);
+    } else {
+        btc_sha256_update_le(&ctx, index, 4);
+    }
+    if (base_type == SIGHASH_SINGLE) {
+        btc_sha256_ctx single;
+        uint256 single_hash;
+        btc_sha256_init(&single);
+        sha256_update_output(&single, vector_idx(tx->vout, index));
+        btc_sha256_final(&single, single_hash);
+        btc_sha256_update(&ctx, single_hash, sizeof(single_hash));
+    }
+    btc_sha256_final(&ctx, hash);
+    return true;
+}
+
 btc_bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen)
 {
     if (datalen > 80 || amount < 0)

@@ -111,6 +111,13 @@ typedef struct btc_tx_sighash_cache_ {
 //!returns false (and a zeroed cache) if the number of outputs is wrong or if an output has no script
 LIBBTC_API btc_bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const btc_tx* tx, const vector* spent_outputs);
 
+//!the hash that is signed to spend a Taproot output (BIP341) with its key
+//!cache may be NULL, then it is calculated here
+//!fails for an undefined hashtype, for SIGHASH_SINGLE without an output at the same index, if the spent output
+//!of this input isn't P2TR, and if there isn't exactly one spent output for each input
+//!returns false (and a zeroed hash) if it fails
+LIBBTC_API btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash);
+
 //!add an output for a P2PKH, P2SH or segwit (all witness versions) address
 //!returns true if, and only if, the output has been added
 LIBBTC_API btc_bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);

@@ -13,16 +13,18 @@
 #include <btc/hash.h>
 #include <btc/script.h>
 #include <btc/serialize.h>
+#include <btc/sha2.h>
 #include <btc/tx.h>
+#include <btc/vector.h>
 
 #include <string.h>
 
 #include "fuzz.h"
 
-/* A second implementation of the signature hash, written from BIP143 and from
-   the description of the original algorithm. It writes the hashed data directly
+/* A second implementation of the signature hashes, written from BIP143, BIP341 and
+   from the description of the original algorithm. It writes the hashed data directly
    instead of changing a copy of the transaction, so that it doesn't share the
-   mistakes of btc_tx_sighash. */
+   mistakes of btc_tx_sighash and btc_tx_sighash_taproot. */
 static void hash_and_free(cstring* s, uint256 out)
 {
     btc_hash((const uint8_t*)s->str, s->len, out);
@@ -142,6 +144,126 @@ static void check_sighash(const btc_tx* tx, cstring* script, unsigned int index)
     }
 }
 
+static void sha256_and_free(cstring* s, uint256 out)
+{
+    btc_sha256_raw((const uint8_t*)s->str, s->len, out);
+    cstr_free(s, true);
+}
+
+/* SigMsg and the tagged hash as in BIP341, returns false if there is no valid hash */
+static int reference_sighash_taproot(const btc_tx* tx, const vector* spent, size_t index, int hashtype, uint256 out)
+{
+    const btc_tx_in* in = vector_idx(tx->vin, index);
+    const btc_tx_out* spent_out = vector_idx(spent, index);
+    const int type = hashtype & 3, anyone = hashtype & 0x80;
+    const uint8_t epoch = 0, hashtype_byte = (uint8_t)hashtype, spend_type = 0;
+    uint256 tag, part;
+    size_t i;
+
+    if ((hashtype & ~0x83) || hashtype == 0x80 || (type == 3 && index >= tx->vout->len))
+        return false;
+    if (btc_script_classify(spent_out->script_pubkey, NULL) != BTC_TX_WITNESS_V1_TAPROOT)
+        return false;
+
+    cstring* s = cstr_new_sz(0);
+    btc_sha256_raw((const uint8_t*)"TapSighash", 10, tag);
+    ser_u256(s, tag);
+    ser_u256(s, tag);
+    ser_bytes(s, &epoch, 1);
+    ser_bytes(s, &hashtype_byte, 1);
+    ser_s32(s, tx->version);
+    ser_u32(s, tx->locktime);
+    if (!anyone) {
+        cstring* parts[4];
+        for (i = 0; i < 4; i++)
+            parts[i] = cstr_new_sz(0);
+        for (i = 0; i < tx->vin->len; i++) {
+            const btc_tx_out* spent_i = vector_idx(spent, i);
+            append_outpoint(parts[0], vector_idx(tx->vin, i));
+            ser_s64(parts[1], spent_i->value);
+            ser_varstr(parts[2], spent_i->script_pubkey);
+            ser_u32(parts[3], ((btc_tx_in*)vector_idx(tx->vin, i))->sequence);
+        }
+        for (i = 0; i < 4; i++) {
+            sha256_and_free(parts[i], part);
+            ser_u256(s, part);
+        }
+    }
+    if (type < 2) {
+        cstring* outputs = cstr_new_sz(0);
+        for (i = 0; i < tx->vout->len; i++)
+            append_output(outputs, vector_idx(tx->vout, i));
+        sha256_and_free(outputs, part);
+        ser_u256(s, part);
+    }
+    ser_bytes(s, &spend_type, 1);
+    if (anyone) {
+        append_outpoint(s, in);
+        append_output(s, spent_out);
+        ser_u32(s, in->sequence);
+    } else {
+        ser_u32(s, (uint32_t)index);
+    }
+    if (type == 3) {
+        cstring* output = cstr_new_sz(0);
+        append_output(output, vector_idx(tx->vout, index));
+        sha256_and_free(output, part);
+        ser_u256(s, part);
+    }
+    sha256_and_free(s, out);
+    return true;
+}
+
+static void free_tx_out(void* tx_out)
+{
+    btc_tx_out_free((btc_tx_out*)tx_out);
+}
+
+/* One spent output for each input: the scripts are those of the outputs, or P2TR
+   with this key. The input at index always gets P2TR. */
+static vector* make_spent_outputs(const btc_tx* tx, size_t index, const uint8_t* output_key)
+{
+    vector* spent = vector_new(tx->vin->len, free_tx_out);
+    for (size_t i = 0; i < tx->vin->len; i++) {
+        const btc_tx_out* out = i < tx->vout->len ? vector_idx(tx->vout, i) : NULL;
+        btc_tx_out* spent_out = btc_tx_out_new();
+        spent_out->value = (int64_t)(tx->locktime * (uint64_t)100000007 + i);
+        if (i != index && out && out->script_pubkey) {
+            spent_out->script_pubkey = cstr_new_cstr(out->script_pubkey);
+        } else {
+            spent_out->script_pubkey = cstr_new_sz(34);
+            btc_script_build_witnessprogram(spent_out->script_pubkey, 1, output_key, 32);
+        }
+        vector_add(spent, spent_out);
+    }
+    return spent;
+}
+
+static void check_sighash_taproot(const btc_tx* tx, size_t index)
+{
+    /* the last one is arbitrary */
+    const int hashtypes[] = {0, 1, 2, 3, 0x81, 0x82, 0x83, (int)tx->locktime};
+    const btc_tx_in* in = vector_idx(tx->vin, index);
+    vector* spent = make_spent_outputs(tx, index, in->prevout.hash);
+    btc_tx_sighash_cache cache;
+    FUZZ_CHECK(btc_tx_sighash_cache_init(&cache, tx, spent));
+
+    for (size_t i = 0; i < sizeof(hashtypes) / sizeof(hashtypes[0]); i++) {
+        /* the last input can have any script */
+        for (size_t j = index;; j = tx->vin->len - 1) {
+            uint256 hash, cached, expected = {0};
+            const int ok = reference_sighash_taproot(tx, spent, j, hashtypes[i], expected);
+            FUZZ_CHECK((btc_tx_sighash_taproot(tx, spent, NULL, j, hashtypes[i], hash) != 0) == ok);
+            FUZZ_CHECK((btc_tx_sighash_taproot(tx, spent, &cache, j, hashtypes[i], cached) != 0) == ok);
+            FUZZ_CHECK(memcmp(hash, expected, sizeof(hash)) == 0);
+            FUZZ_CHECK(memcmp(cached, expected, sizeof(cached)) == 0);
+            if (j == tx->vin->len - 1)
+                break;
+        }
+    }
+    vector_free(spent, true);
+}
+
 /* signs one input and verifies the signature */
 static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
 {
@@ -223,6 +345,7 @@ static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
         cstring* script = tx->vout->len > 0 ? ((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey :
                                               ((btc_tx_in*)vector_idx(tx->vin, 0))->script_sig;
         check_sighash(tx, script, index);
+        check_sighash_taproot(tx, index);
         /* an input that doesn't exist */
         FUZZ_CHECK(!btc_tx_sighash(tx, script, tx->vin->len, SIGHASH_ALL, 0, SIGVERSION_BASE, hash));
         check_sign(copy, script, index);

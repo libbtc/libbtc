@@ -43,6 +43,7 @@ enum btc_sig_version
 
 /** Signature hash types/flags */
 enum {
+    SIGHASH_DEFAULT = 0, //only for Taproot, the same as SIGHASH_ALL, but the signature is one byte shorter
     SIGHASH_ALL = 1,
     SIGHASH_NONE = 2,
     SIGHASH_SINGLE = 3,

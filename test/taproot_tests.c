@@ -1361,3 +1361,143 @@ void test_taproot_sighash_cache()
         btc_tx_free(tx);
     }
 }
+
+/* 1 if the function fails with and without cache, and the hash is zeroed */
+static int sighash_is_refused(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype)
+{
+    uint256 hash, hash_cached;
+    memset(hash, 0xab, sizeof(hash));
+    memset(hash_cached, 0xab, sizeof(hash_cached));
+    return !btc_tx_sighash_taproot(tx, spent_outputs, NULL, index, hashtype, hash) && is_zero(hash, sizeof(hash)) &&
+           !btc_tx_sighash_taproot(tx, spent_outputs, cache, index, hashtype, hash_cached) && is_zero(hash_cached, sizeof(hash_cached));
+}
+
+void test_taproot_sighash()
+{
+    static const int valid_types[] = {0, 1, 2, 3, 0x81, 0x82, 0x83};
+    btc_tx_sighash_cache cache;
+    uint256 hash, expected;
+    vector* spent;
+    size_t i, j;
+    int hashtype, seen = 0;
+    btc_tx* tx = bip341_tx(&spent);
+    u_assert_int_eq(tx != NULL, 1);
+    u_assert_int_eq(btc_tx_sighash_cache_init(&cache, tx, spent), true);
+
+    for (i = 0; i < COUNT(bip341_inputs); i++) {
+        const struct bip341_input* in = &bip341_inputs[i];
+        for (j = 0; j < COUNT(valid_types); j++)
+            seen |= (in->hashtype == valid_types[j]) << j;
+        u_assert_int_eq(bytes_from_hex(expected, 32, in->sighash), 1);
+        u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, &cache, in->index, in->hashtype, hash), true);
+        u_assert_mem_eq(hash, expected, 32);
+        u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, NULL, in->index, in->hashtype, hash), true);
+        u_assert_mem_eq(hash, expected, 32);
+    }
+
+    u_assert_int_eq(seen, 0x7f); /* the table has every type */
+
+    /* input 0 is P2TR and has an output with the same index */
+    for (hashtype = -300; hashtype < 600; hashtype++) {
+        int valid = 0;
+        for (i = 0; i < COUNT(valid_types); i++)
+            valid |= hashtype == valid_types[i];
+        if (valid) {
+            u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, &cache, 0, hashtype, hash), true);
+        } else {
+            u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 0, hashtype), 1);
+        }
+    }
+
+    /* 2 outputs, so input 3 has none for SIGHASH_SINGLE. Input 2 is P2PKH, input 5 P2WPKH, input 9 doesn't exist */
+    u_assert_int_eq(tx->vout->len, 2);
+    u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, &cache, 1, SIGHASH_SINGLE, hash), true);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 3, SIGHASH_SINGLE), 1);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 3, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY), 1);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 2, SIGHASH_ALL), 1);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 5, SIGHASH_ALL), 1);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 9, SIGHASH_ALL), 1);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, SIZE_MAX, SIGHASH_ALL), 1);
+
+    u_assert_int_eq(sighash_is_refused(NULL, spent, &cache, 0, SIGHASH_ALL), 1);
+    u_assert_int_eq(sighash_is_refused(tx, NULL, &cache, 0, SIGHASH_ALL), 1);
+    btc_tx incomplete = *tx;
+    incomplete.vin = NULL;
+    u_assert_int_eq(sighash_is_refused(&incomplete, spent, &cache, 0, SIGHASH_ALL), 1);
+    incomplete.vin = tx->vin;
+    incomplete.vout = NULL;
+    u_assert_int_eq(sighash_is_refused(&incomplete, spent, &cache, 0, SIGHASH_ALL), 1);
+
+    /* scripts that are almost P2TR, no script, no output, and one output that is missing */
+    btc_tx_out* spent_out = vector_idx(spent, 8);
+    cstring* script = spent_out->script_pubkey;
+    script->str[0] = OP_2;
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 8, SIGHASH_ALL), 1);
+    script->str[0] = OP_1;
+    script->str[1] = 31;
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 8, SIGHASH_ALL), 1);
+    script->str[1] = 32;
+    u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, &cache, 8, SIGHASH_ALL, hash), true);
+    cstr_append_c(script, 0);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 8, SIGHASH_ALL), 1);
+    spent_out->script_pubkey = NULL;
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 8, SIGHASH_ALL), 1);
+    spent_out->script_pubkey = script;
+    vector_resize(spent, 8);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 0, SIGHASH_ALL), 1);
+    vector_add(spent, NULL);
+    u_assert_int_eq(sighash_is_refused(tx, spent, &cache, 8, SIGHASH_ALL), 1);
+
+    vector_free(spent, true);
+    btc_tx_free(tx);
+}
+
+/* 1 if the signature is valid, checked with the hash of libbtc */
+static int core_spend_is_valid(const struct core_spend* spend)
+{
+    btc_tx* tx = tx_from_hex(spend->tx);
+    vector* spent = outputs_from_hex(spend->spent_outputs);
+    cstring* sig = cstr_from_hex(spend->sig);
+    btc_tx_sighash_cache cache;
+    uint256 hash, hash_cached;
+    int ret = 0;
+
+    /* 64 bytes, or 65 with a hash type that isn't SIGHASH_DEFAULT */
+    if (tx && spent && btc_tx_sighash_cache_init(&cache, tx, spent) &&
+        (sig->len == 64 || (sig->len == 65 && sig->str[64] != SIGHASH_DEFAULT))) {
+        const int hashtype = sig->len == 65 ? (uint8_t)sig->str[64] : SIGHASH_DEFAULT;
+        const btc_tx_out* out = vector_idx(spent, spend->index);
+        const btc_bool has_hash = btc_tx_sighash_taproot(tx, spent, NULL, spend->index, hashtype, hash);
+        if (btc_tx_sighash_taproot(tx, spent, &cache, spend->index, hashtype, hash_cached) != has_hash || memcmp(hash, hash_cached, 32))
+            ret = -1;
+        else
+            ret = has_hash && btc_ecc_schnorr_verify((const uint8_t*)out->script_pubkey->str + 2, hash, (const uint8_t*)sig->str);
+    }
+    cstr_free(sig, true);
+    if (spent)
+        vector_free(spent, true);
+    if (tx)
+        btc_tx_free(tx);
+    return ret;
+}
+
+/* signatures of Bitcoin Core for spends with the key */
+void test_taproot_core_key_spends()
+{
+    int valid_count = 0, invalid_count = 0;
+    size_t i;
+    for (i = 0; i < COUNT(core_spends); i++) {
+        const struct core_spend* spend = &core_spends[i];
+        if (spend->script[0])
+            continue;
+        const int valid = core_spend_is_valid(spend);
+        if (valid != (spend->result == CORE_SPEND_VALID)) {
+            printf("core_spends[%d], %s\n", (int)i, spend->comment);
+            u_assert_int_eq(0, 1);
+        }
+        valid_count += valid;
+        invalid_count += !valid;
+    }
+    u_assert_int_eq(valid_count >= 7, 1); /* one for each hash type */
+    u_assert_int_eq(invalid_count > 0, 1);
+}
