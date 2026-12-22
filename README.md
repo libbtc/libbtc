@@ -22,6 +22,7 @@ Features
 
 * Private and public keys, WIF
 * ECDSA signing and verification, including recoverable signatures, with libsecp256k1
+* Schnorr signatures and x-only public keys (BIP340), tagged hashes
 * BIP32 hierarchical deterministic keys
 * Addresses: P2PKH, P2SH-P2WPKH and P2WPKH from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
 * Transactions: create, parse, serialize, and calculate the signature hash (original and SegWit version 0)
@@ -36,7 +37,7 @@ A complete library for the same purpose would also have these parts. The list co
 
 | Area | Missing |
 |---|---|
-| Taproot | Schnorr signatures (BIP340), key tweaking, the Taproot signature hash (BIP341), Tapscript (BIP342), P2TR addresses from a key (BIP86). Only paying to Taproot addresses works |
+| Taproot | Key tweaking, the Taproot signature hash (BIP341), Tapscript (BIP342), P2TR addresses from a key (BIP86). Only paying to Taproot addresses works |
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
 | ECDSA signing | Verifying each new signature as a protection against hardware faults, smaller signatures (low R), a protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
@@ -47,11 +48,11 @@ A complete library for the same purpose would also have these parts. The list co
 | Addresses and scripts | Address from a script, functions for P2WSH addresses, recognizing P2TR, `OP_RETURN` and P2A outputs |
 | Transactions | `wtxid`, weight and virtual size, reuse of the common hashes when a transaction has many inputs |
 | Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
-| Cryptography | Tagged hashes, ECDH, PBKDF2, scrypt, HKDF, ChaCha20-Poly1305, SipHash |
+| Cryptography | ECDH, PBKDF2, scrypt, HKDF, ChaCha20-Poly1305, SipHash |
 | Network formats | Encrypted transport (BIP324), `addrv2` (BIP155) |
 | Networks | Signet, testnet4 |
 
-libsecp256k1 in `src/secp256k1` already contains Schnorr signatures, MuSig2, ECDH and the key exchange of BIP324, but libbtc doesn't enable these modules yet.
+libsecp256k1 in `src/secp256k1` already contains MuSig2, ECDH and the key exchange of BIP324, but libbtc doesn't enable these modules yet.
 
 Not planned: a full node, a mempool or a script interpreter.
 
@@ -63,7 +64,7 @@ Facts
 | Size | 1.37 MB of code and tables, or 135 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 2.6 KB of stack and 2.2 KB of heap | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
-| Tests | The unit tests execute 91% of the lines and 80% of the branches of the core. They include the official vectors of BIP32, BIP143, BIP350, NIST and RFC 4231 | [test/](test/) |
+| Tests | The unit tests execute 91% of the lines and 80% of the branches of the core. They include the official vectors of BIP32, BIP143, BIP340, BIP350, NIST and RFC 4231 | [test/](test/) |
 | Fuzzing | Five targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
 | CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
 

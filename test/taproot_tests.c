@@ -8,8 +8,10 @@
 
 #include <btc/chainparams.h>
 #include <btc/cstr.h>
+#include <btc/ecc.h>
 #include <btc/hash.h>
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
 #include <btc/tx.h>
@@ -40,6 +42,23 @@ static int cstr_is_hex(const cstring* s, const char* hex)
     int ret = cstr_equal(s, expected);
     cstr_free(expected, true);
     return ret;
+}
+
+/* 1 if hex has exactly len bytes, which are then in out */
+static int bytes_from_hex(uint8_t* out, size_t len, const char* hex)
+{
+    int outlen = 0;
+    if (strlen(hex) != 2 * len)
+        return 0;
+    utils_hex_to_bin(hex, out, strlen(hex), &outlen);
+    return outlen == (int)len;
+}
+
+static int is_zero(const uint8_t* data, size_t len)
+{
+    while (len && data[len - 1] == 0)
+        len--;
+    return len == 0;
 }
 
 /* returns NULL if hex isn't exactly one transaction */
@@ -179,4 +198,135 @@ void test_taproot_tagged_hash()
         u_assert_int_eq(same, 1);
         u_assert_mem_eq(hash_parts, hash, sizeof(hash));
     }
+}
+
+void test_schnorr_bip340()
+{
+    uint8_t key[32], xonly[32], expected_xonly[32], aux[32], sig[64], expected_sig[64];
+    uint256 msg;
+    int signed_count = 0, verified_count = 0;
+    size_t i;
+
+    for (i = 0; i < COUNT(bip340_vectors); i++) {
+        /* 15 to 18 have messages of other lengths. Bitcoin only signs hashes, so
+           libbtc can't do it. The tests of libsecp256k1 have them. */
+        if (!bytes_from_hex(msg, 32, bip340_vectors[i].msg)) {
+            u_assert_int_eq(i >= 15, 1);
+            continue;
+        }
+        u_assert_int_eq(bytes_from_hex(expected_xonly, 32, bip340_vectors[i].xonly), 1);
+        u_assert_int_eq(bytes_from_hex(expected_sig, 64, bip340_vectors[i].sig), 1);
+        u_assert_int_eq(btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig), bip340_vectors[i].valid);
+        /* 5: not on the curve, 14: larger than the field size */
+        u_assert_int_eq(btc_ecc_verify_xonly_pubkey(expected_xonly), i != 5 && i != 14);
+        verified_count++;
+
+        if (!bip340_vectors[i].private_key[0])
+            continue;
+        u_assert_int_eq(bytes_from_hex(key, 32, bip340_vectors[i].private_key), 1);
+        u_assert_int_eq(bytes_from_hex(aux, 32, bip340_vectors[i].aux_rand), 1);
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, xonly, NULL), true);
+        u_assert_mem_eq(xonly, expected_xonly, 32);
+        u_assert_int_eq(btc_ecc_schnorr_sign(key, msg, aux, sig), true);
+        u_assert_mem_eq(sig, expected_sig, 64);
+        if (is_zero(aux, 32)) {
+            u_assert_int_eq(btc_ecc_schnorr_sign(key, msg, NULL, sig), true);
+            u_assert_mem_eq(sig, expected_sig, 64);
+        }
+        signed_count++;
+    }
+    u_assert_int_eq(verified_count, 15);
+    u_assert_int_eq(signed_count, 4);
+}
+
+void test_schnorr_keys()
+{
+    static const char* invalid_keys[] = {
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141", /* the group order */
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    };
+    uint8_t key[32], xonly[32], aux[32], sig[64], sig_other_aux[64], pubkey[33];
+    uint256 msg;
+    int parity, seen[2] = {0, 0};
+    size_t i, len;
+
+    for (i = 0; i < 100; i++) {
+        do {
+            u_assert_int_eq(btc_random_bytes(key, 32, 0), true);
+        } while (!btc_ecc_verify_privatekey(key));
+        u_assert_int_eq(btc_random_bytes(msg, 32, 0), true);
+        u_assert_int_eq(btc_random_bytes(aux, 32, 0), true);
+
+        /* the same point as the compressed public key: 02 or 03, then X */
+        len = sizeof(pubkey);
+        u_assert_int_eq(btc_ecc_get_pubkey(key, pubkey, &len, true), true);
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, xonly, &parity), true);
+        u_assert_mem_eq(xonly, pubkey + 1, 32);
+        u_assert_int_eq(parity, pubkey[0] - 2);
+        u_assert_int_eq(btc_ecc_verify_xonly_pubkey(xonly), true);
+        seen[parity] = 1;
+
+        u_assert_int_eq(btc_ecc_schnorr_sign(key, msg, aux, sig), true);
+        u_assert_int_eq(btc_ecc_schnorr_verify(xonly, msg, sig), true);
+        u_assert_int_eq(btc_ecc_schnorr_sign(key, msg, NULL, sig_other_aux), true);
+        u_assert_int_eq(btc_ecc_schnorr_verify(xonly, msg, sig_other_aux), true);
+        u_assert_int_eq(memcmp(sig, sig_other_aux, 64) != 0, 1);
+
+        /* one changed bit in the signature, the hash or the key */
+        sig[i % 64] ^= 1 << (i % 8);
+        u_assert_int_eq(btc_ecc_schnorr_verify(xonly, msg, sig), false);
+        sig[i % 64] ^= 1 << (i % 8);
+        msg[i % 32] ^= 1 << (i % 8);
+        u_assert_int_eq(btc_ecc_schnorr_verify(xonly, msg, sig), false);
+        msg[i % 32] ^= 1 << (i % 8);
+        xonly[i % 32] ^= 1 << (i % 8);
+        u_assert_int_eq(btc_ecc_schnorr_verify(xonly, msg, sig), false);
+    }
+    /* not both: a chance of 1 in 2^99 */
+    u_assert_int_eq(seen[0] && seen[1], 1);
+
+    for (i = 0; i < COUNT(invalid_keys); i++) {
+        u_assert_int_eq(bytes_from_hex(key, 32, invalid_keys[i]), 1);
+        memset(xonly, 0xab, sizeof(xonly));
+        memset(sig, 0xab, sizeof(sig));
+        parity = 1;
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, xonly, &parity), false);
+        u_assert_int_eq(is_zero(xonly, sizeof(xonly)) && parity == 0, 1);
+        u_assert_int_eq(btc_ecc_schnorr_sign(key, msg, aux, sig), false);
+        u_assert_int_eq(is_zero(sig, sizeof(sig)), 1);
+    }
+}
+
+/* before btc_ecc_start, creating a key or a signature fails, it doesn't abort. Verifying works. */
+void test_schnorr_without_context()
+{
+    uint8_t key[32], xonly[32], sig[64], expected_xonly[32], expected_sig[64];
+    uint256 msg;
+    int parity = 1;
+
+    u_assert_int_eq(bytes_from_hex(key, 32, bip340_vectors[1].private_key), 1);
+    u_assert_int_eq(bytes_from_hex(expected_xonly, 32, bip340_vectors[1].xonly), 1);
+    u_assert_int_eq(bytes_from_hex(msg, 32, bip340_vectors[1].msg), 1);
+    u_assert_int_eq(bytes_from_hex(expected_sig, 64, bip340_vectors[1].sig), 1);
+    memset(xonly, 0xab, sizeof(xonly));
+    memset(sig, 0xab, sizeof(sig));
+
+    btc_ecc_stop();
+    btc_bool got_key = btc_ecc_get_xonly_pubkey(key, xonly, &parity);
+    btc_bool got_sig = btc_ecc_schnorr_sign(key, msg, NULL, sig);
+    btc_bool key_valid = btc_ecc_verify_xonly_pubkey(expected_xonly);
+    btc_bool sig_valid = btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig);
+    msg[0] ^= 1;
+    btc_bool other_msg_valid = btc_ecc_schnorr_verify(expected_xonly, msg, expected_sig);
+    btc_bool started = btc_ecc_start();
+
+    u_assert_int_eq(started, true);
+    u_assert_int_eq(got_key, false);
+    u_assert_int_eq(is_zero(xonly, sizeof(xonly)) && parity == 0, 1);
+    u_assert_int_eq(got_sig, false);
+    u_assert_int_eq(is_zero(sig, sizeof(sig)), 1);
+    u_assert_int_eq(key_valid, true);
+    u_assert_int_eq(sig_valid, true);
+    u_assert_int_eq(other_msg_valid, false);
 }

@@ -1,5 +1,7 @@
 #include "secp256k1/include/secp256k1.h"
+#include "secp256k1/include/secp256k1_extrakeys.h"
 #include "secp256k1/include/secp256k1_recovery.h"
+#include "secp256k1/include/secp256k1_schnorrsig.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -222,4 +224,55 @@ btc_bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigder_len, uns
         return false;
 
     return secp256k1_ecdsa_signature_serialize_compact(ctx_or_static(), sigcomp_out, &sig);
+}
+
+btc_bool btc_ecc_verify_xonly_pubkey(const uint8_t* xonly)
+{
+    secp256k1_xonly_pubkey pubkey;
+    return secp256k1_xonly_pubkey_parse(ctx_or_static(), &pubkey, xonly);
+}
+
+btc_bool btc_ecc_get_xonly_pubkey(const uint8_t* private_key, uint8_t* xonly, int* parity)
+{
+    secp256k1_pubkey pubkey;
+    secp256k1_xonly_pubkey xonly_pubkey;
+    btc_bool ret;
+
+    /* libsecp256k1 aborts the process if it has to multiply with the static context */
+    ret = secp256k1_ctx &&
+          secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, private_key) &&
+          secp256k1_xonly_pubkey_from_pubkey(secp256k1_ctx, &xonly_pubkey, parity, &pubkey) &&
+          secp256k1_xonly_pubkey_serialize(secp256k1_ctx, xonly, &xonly_pubkey);
+    if (!ret) {
+        memset(xonly, 0, 32);
+        if (parity)
+            *parity = 0;
+    }
+    return ret;
+}
+
+btc_bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, const uint8_t* aux_rand32, uint8_t* sig64)
+{
+    secp256k1_keypair keypair;
+    secp256k1_xonly_pubkey pubkey;
+    btc_bool ret;
+
+    /* A signature with a calculation error can reveal the private key, so BIP340
+       recommends to verify it. libsecp256k1 leaves that to the caller. */
+    ret = secp256k1_ctx &&
+          secp256k1_keypair_create(secp256k1_ctx, &keypair, private_key) &&
+          secp256k1_schnorrsig_sign32(secp256k1_ctx, sig64, hash, &keypair, aux_rand32) &&
+          secp256k1_keypair_xonly_pub(secp256k1_ctx, &pubkey, NULL, &keypair) &&
+          secp256k1_schnorrsig_verify(secp256k1_ctx, sig64, hash, BTC_HASH_LENGTH, &pubkey);
+    btc_mem_zero(&keypair, sizeof(keypair));
+    if (!ret)
+        memset(sig64, 0, 64);
+    return ret;
+}
+
+btc_bool btc_ecc_schnorr_verify(const uint8_t* xonly, const uint256 hash, const uint8_t* sig64)
+{
+    secp256k1_xonly_pubkey pubkey;
+    return secp256k1_xonly_pubkey_parse(ctx_or_static(), &pubkey, xonly) &&
+           secp256k1_schnorrsig_verify(ctx_or_static(), sig64, hash, BTC_HASH_LENGTH, &pubkey);
 }

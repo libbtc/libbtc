@@ -76,6 +76,26 @@ LIBBTC_API btc_bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigd
 //!verify DER signature with public key
 LIBBTC_API btc_bool btc_ecc_verify_sig(const uint8_t* public_key, btc_bool compressed, const uint256 hash, unsigned char* sigder, size_t siglen);
 
+/* X-only public keys and Schnorr signatures (BIP340), for Taproot. An x-only
+   public key is the X coordinate (32 bytes), it stands for the point with the even Y. */
+
+//!verifies a given x-only public key (32 bytes)
+LIBBTC_API btc_bool btc_ecc_verify_xonly_pubkey(const uint8_t* xonly);
+
+//!get x-only public key (32 bytes) from given private key
+//!parity (may be NULL) is 1 if the public key of the private key has an odd Y, otherwise 0
+//!returns false (and a zeroed public key) if the private key is invalid
+LIBBTC_API btc_bool btc_ecc_get_xonly_pubkey(const uint8_t* private_key, uint8_t* xonly, int* parity);
+
+//!create a Schnorr signature (64 bytes) with private key
+//!aux_rand32 should be 32 fresh random bytes, they protect the key against side-channel attacks
+//!NULL is the same as 32 zero bytes: still secure, but without this protection
+//!the signature is verified before it is returned; if anything fails, returns false and a zeroed signature
+LIBBTC_API btc_bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, const uint8_t* aux_rand32, uint8_t* sig64);
+
+//!verify Schnorr signature (64 bytes) with x-only public key
+LIBBTC_API btc_bool btc_ecc_schnorr_verify(const uint8_t* xonly, const uint256 hash, const uint8_t* sig64);
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_ECC_H__
