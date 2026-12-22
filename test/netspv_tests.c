@@ -6,43 +6,43 @@
 #include <event2/event.h>
 #include <unistd.h>
 
-/* Stop after the first headers message (peers send up to MAX_HEADERS_RESULTS =
-   2000 headers per message, starting at the latest checkpoint) instead of
-   syncing the whole chain. */
+#include "p2p_test_peer.h"
 
-void test_spv_sync_completed(btc_spv_client* client) {
-    printf("Sync completed, at height %d\n", client->headers_db->getchaintip(client->headers_db_ctx)->height);
-    event_base_loopbreak(client->nodegroup->event_base);
-}
+/* Syncs the headers of one "headers" message from a local peer */
 
-btc_bool test_spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
+static btc_bool test_spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
     UNUSED(node);
-    if (newtip) {
-        printf("New headers tip height %d\n", newtip->height);
-        printf("Got first headers message, stopping\n");
-        /* leave the event loop once this callback returns; nodes are disconnected in btc_spv_client_free */
-        event_base_loopbreak(client->nodegroup->event_base);
-        /* returning false stops requesting more headers */
-        return false;
-    }
-    return true;
+    UNUSED(newtip);
+    /* leave the event loop once this callback returns; nodes are disconnected in btc_spv_client_free */
+    event_base_loopbreak(client->nodegroup->event_base);
+    /* returning false stops requesting more headers */
+    return false;
 }
 
 void test_netspv()
 {
+    /* the client starts at the latest checkpoint */
+    const size_t checkpoints = sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]);
+    const uint32_t start_height = btc_mainnet_checkpoint_array[checkpoints - 1].height;
+
     unlink("headers.db");
     btc_spv_client* client = btc_spv_client_new(&btc_chainparams_main, true, false);
     client->header_message_processed = test_spv_header_message_processed;
-    client->sync_completed = test_spv_sync_completed;
+    u_assert_int_eq(btc_spv_client_load(client, "headers.db"), true);
 
-    btc_spv_client_load(client, "headers.db");
+    test_peer* peer = test_peer_new(client->nodegroup->event_base, client->chainparams);
+    u_assert_int_eq(peer != NULL, true);
+    btc_spv_client_discover_peers(client, peer->ipport);
 
-    printf("Discover peers...");
-    btc_spv_client_discover_peers(client, NULL);
-    printf("done\n");
-    printf("Start interacting with the p2p network...\n");
+    /* never hang if something goes wrong */
+    struct timeval timeout = {60, 0};
+    event_base_loopexit(client->nodegroup->event_base, &timeout);
     btc_spv_client_runloop(client);
-    u_assert_int_eq(client->headers_db->getchaintip(client->headers_db_ctx)->height > 0, true);
+    const uint32_t height = client->headers_db->getchaintip(client->headers_db_ctx)->height;
+
+    test_peer_free(peer);
     btc_spv_client_free(client);
     unlink("headers.db");
+
+    u_assert_int_eq(height, start_height + TEST_PEER_HEADERS);
 }

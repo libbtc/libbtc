@@ -19,6 +19,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <sys/socket.h>
 #endif
 
@@ -328,7 +329,26 @@ void btc_node_group_free(btc_node_group* group)
 
 void btc_node_group_event_loop(btc_node_group* group)
 {
+#ifndef _WIN32
+    /* writing to a connection that was reset by the peer raises SIGPIPE, which
+       terminates the process by default. Ignore it while the loop is running
+       (the write then fails with EPIPE), but respect a handler of the application */
+    struct sigaction old_action;
+    btc_bool ignore_sigpipe = (sigaction(SIGPIPE, NULL, &old_action) == 0 &&
+                               !(old_action.sa_flags & SA_SIGINFO) && old_action.sa_handler == SIG_DFL);
+    if (ignore_sigpipe) {
+        struct sigaction action = old_action;
+        action.sa_handler = SIG_IGN;
+        sigaction(SIGPIPE, &action, NULL);
+    }
+#endif
+
     event_base_dispatch(group->event_base);
+
+#ifndef _WIN32
+    if (ignore_sigpipe)
+        sigaction(SIGPIPE, &old_action, NULL);
+#endif
 }
 
 void btc_node_group_add_node(btc_node_group* group, btc_node* node)
@@ -370,12 +390,14 @@ btc_bool btc_node_group_connect_next_nodes(btc_node_group* group)
             bufferevent_setcb(node->event_bev, read_cb, write_cb, event_cb, node);
             bufferevent_enable(node->event_bev, EV_READ | EV_WRITE);
             if (bufferevent_socket_connect(node->event_bev, (struct sockaddr*)&node->addr, sizeof(node->addr)) < 0) {
-                /* Error starting connection */
+                /* Error starting connection (e.g. no route), try the next node */
                 if (node->event_bev) {
                     bufferevent_free(node->event_bev);
                     node->event_bev = NULL;
                 }
-                return false;
+                node->state |= NODE_ERRORED | NODE_DISCONNECTED;
+                node->nodegroup->log_write_cb("Error connecting to node %d.\n", node->nodeid);
+                continue;
             }
 
             /* setup periodic timer */

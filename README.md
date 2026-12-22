@@ -107,7 +107,7 @@ cd build
 ctest --output-on-failure
 ```
 
-`ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). Some unit tests connect to the Bitcoin P2P network, so they need internet access and can take a while.
+`ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). The tests don't need internet access, the network tests use a local peer.
 
 ### Install
 

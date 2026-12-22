@@ -335,6 +335,7 @@ IF(WITH_NET)
         TARGET_SOURCES(tests PRIVATE
             test/net_tests.c
             test/netspv_tests.c
+            test/p2p_test_peer.c
             test/protocol_tests.c
         )
     ENDIF()

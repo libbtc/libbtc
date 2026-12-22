@@ -1,202 +1,156 @@
 #include "utest.h"
-#include <stdarg.h>
 #include <btc/block.h>
 #include <btc/net.h>
 #include <btc/utils.h>
 #include <btc/serialize.h>
 #include <btc/tx.h>
 
-static btc_bool timer_cb(btc_node *node, uint64_t *now)
-{
-    if (node->time_started_con + 300 < *now)
-        btc_node_disconnect(node);
+#include <event2/event.h>
 
-    /* return true = run internal timer logic (ping, disconnect-timeout, etc.) */
-    return true;
+#include "p2p_test_peer.h"
+
+/* what happened during the test */
+static struct {
+    int handshakes;
+    int headers;
+    int blocks;
+} net_test;
+
+static void send_message(btc_node *node, const char *command, const void *data, uint32_t len)
+{
+    cstring *p2p_msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, command, data, len);
+    btc_node_send(node, p2p_msg);
+    cstr_free(p2p_msg, true);
 }
 
-static int default_write_log(const char *format, ...)
+/* getheaders and getblocks have the same format */
+static void send_locator_message(btc_node *node, const char *command)
 {
-    va_list args;
-    va_start(args, format);
-    vprintf(format, args);
-    va_end(args);
-    return 1;
-}
-
-btc_bool parse_cmd(struct btc_node_ *node, btc_p2p_msg_hdr *hdr, struct const_buffer *buf)
-{
-    (void)(node);
-    (void)(hdr);
-    (void)(buf);
-    return true;
-}
-
-void postcmd(struct btc_node_ *node, btc_p2p_msg_hdr *hdr, struct const_buffer *buf)
-{
-    if (strcmp(hdr->command, "block") == 0)
-    {
-        btc_block_header header;
-        if (!btc_block_header_deserialize(&header, buf)) return;
-
-        uint32_t vsize;
-        if (!deser_varlen(&vsize, buf)) return;
-
-        for (unsigned int i = 0; i < vsize; i++)
-        {
-            btc_tx *tx = btc_tx_new(); //needs to be on the heep
-            btc_tx_deserialize(buf->p, buf->len, tx, NULL, true);
-
-            btc_tx_free(tx);
-        }
-
-        btc_node_disconnect(node);
-    }
-
-    if (strcmp(hdr->command, "inv") == 0)
-    {
-        // directly create a getdata message
-        cstring *p2p_msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, "getdata", buf->p, buf->len);
-
-        uint32_t vsize;
-        uint8_t hash[36];
-        uint32_t type;
-        if (!deser_varlen(&vsize, buf)) return;
-
-        for (unsigned int i = 0; i < vsize; i++)
-        {
-            if (!deser_u32(&type, buf)) return;
-            if (!deser_u256(hash, buf)) return;
-
-        }
-
-        /* send message */
-        btc_node_send(node, p2p_msg);
-
-        /* cleanup */
-        cstr_free(p2p_msg, true);
-    }
-
-    if (strcmp(hdr->command, "headers") == 0)
-    {
-        /* send getblock command */
-
-        /* request some headers (from the genesis block) */
-        vector *blocklocators = vector_new(1, NULL);
-        uint256 from_hash;
-        utils_uint256_sethex("000000000000000001e67f0781f5e31a62863e6d7a1a1f786c7f666a9954a648", from_hash); // height 428694
-        uint256 stop_hash;
-        utils_uint256_sethex("00000000000000000378be785f464ef19243baba187cb3791ac92a69ca46bb46", stop_hash); // height 428695
-
-        vector_add(blocklocators, from_hash);
-
-        cstring *getheader_msg = cstr_new_sz(256);
-        btc_p2p_msg_getheaders(blocklocators, stop_hash, getheader_msg);
-
-        /* create p2p message */
-        cstring *p2p_msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, "getblocks", getheader_msg->str, getheader_msg->len);
-        cstr_free(getheader_msg, true);
-
-        /* send message */
-        btc_node_send(node, p2p_msg);
-
-        /* cleanup */
-        vector_free(blocklocators, true);
-        cstr_free(p2p_msg, true);
-    }
-}
-
-void node_connection_state_changed(struct btc_node_ *node)
-{
-    (void)(node);
-}
-
-void handshake_done(struct btc_node_ *node)
-{
-    /* make sure only one node is used for header sync */
-    for(size_t i =0;i< node->nodegroup->nodes->len; i++)
-    {
-        btc_node *check_node = vector_idx(node->nodegroup->nodes, i);
-        if ((check_node->state & NODE_HEADERSYNC) == NODE_HEADERSYNC)
-            return;
-    }
-
-    // request some headers (from the genesis block)
     vector *blocklocators = vector_new(1, NULL);
     vector_add(blocklocators, (void *)node->nodegroup->chainparams->genesisblockhash);
 
-    cstring *getheader_msg = cstr_new_sz(256);
-    btc_p2p_msg_getheaders(blocklocators, NULL, getheader_msg);
+    cstring *msg = cstr_new_sz(256);
+    btc_p2p_msg_getheaders(blocklocators, NULL, msg);
+    send_message(node, command, msg->str, msg->len);
 
-    /* create p2p message */
-    cstring *p2p_msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, "getheaders", getheader_msg->str, getheader_msg->len);
-    cstr_free(getheader_msg, true);
-
-    /* send message */
-    node->state |= NODE_HEADERSYNC;
-    btc_node_send(node, p2p_msg);
-
-    /* cleanup */
+    cstr_free(msg, true);
     vector_free(blocklocators, true);
-    cstr_free(p2p_msg, true);
+}
+
+static void handshake_done(btc_node *node)
+{
+    net_test.handshakes++;
+    send_locator_message(node, BTC_MSG_GETHEADERS);
+}
+
+static void postcmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buffer *buf)
+{
+    if (strcmp(hdr->command, BTC_MSG_HEADERS) == 0) {
+        uint32_t count;
+        if (deser_varlen(&count, buf))
+            net_test.headers += count;
+        send_locator_message(node, BTC_MSG_GETBLOCKS);
+    } else if (strcmp(hdr->command, BTC_MSG_INV) == 0) {
+        /* request everything the peer has announced */
+        send_message(node, BTC_MSG_GETDATA, buf->p, hdr->data_len);
+    } else if (strcmp(hdr->command, BTC_MSG_BLOCK) == 0) {
+        btc_block_header header;
+        uint256 hash;
+        uint32_t tx_count;
+        size_t consumed = 0;
+        btc_tx *tx = btc_tx_new();
+        if (btc_block_header_deserialize(&header, buf) &&
+            btc_block_header_hash(&header, hash) &&
+            memcmp(hash, node->nodegroup->chainparams->genesisblockhash, sizeof(hash)) == 0 &&
+            deser_varlen(&tx_count, buf) && tx_count == 1 &&
+            btc_tx_deserialize(buf->p, buf->len, tx, &consumed, true) && consumed == buf->len)
+            net_test.blocks++;
+        btc_tx_free(tx);
+
+        btc_node_disconnect(node);
+        event_base_loopbreak(node->nodegroup->event_base);
+    }
+}
+
+static void add_node(btc_node_group *group, const char *ipport)
+{
+    btc_node *node = btc_node_new();
+    btc_node_set_ipport(node, ipport);
+    btc_node_group_add_node(group, node);
 }
 
 void test_net_basics_plus_download_block()
 {
+    memset(&net_test, 0, sizeof(net_test));
 
-    vector *ips = vector_new(10, free);
-    const btc_dns_seed seed = btc_chainparams_main.dnsseeds[0];
-
-    btc_get_peers_from_dns(seed.domain, ips, btc_chainparams_main.default_port, AF_INET);
-    for (unsigned int i = 0; i<ips->len; i++)
-    {
-        char *ip = (char *)vector_idx(ips, i);
-        printf("dns seed ip %d: %s\n", i, ip);
-    }
-    vector_free(ips, true);
-
-    /* create a invalid node */
-    btc_node *node_wrong = btc_node_new();
-    u_assert_int_eq(btc_node_set_ipport(node_wrong, "0.0.0.1:1"), true);
-
-    /* create a invalid node to will run directly into a timeout */
-    btc_node *node_timeout_direct = btc_node_new();
-    u_assert_int_eq(btc_node_set_ipport(node_timeout_direct, "127.0.0.1:1234"), true);
-
-    /* create a invalid node to will run indirectly into a timeout */
-    btc_node *node_timeout_indirect = btc_node_new();
-    u_assert_int_eq(btc_node_set_ipport(node_timeout_indirect, "8.8.8.8:8333"), true);
-
-    /* create a node */
-    btc_node *node = btc_node_new();
-    u_assert_int_eq(btc_node_set_ipport(node, "138.201.55.219:8333"), true);
-
-    /* create a node group */
-    btc_node_group* group = btc_node_group_new(NULL);
+    btc_node_group *group = btc_node_group_new(NULL);
     group->desired_amount_connected_nodes = 1;
-
-    /* add the node to the group */
-    btc_node_group_add_node(group, node_wrong);
-    btc_node_group_add_node(group, node_timeout_direct);
-    btc_node_group_add_node(group, node_timeout_indirect);
-    btc_node_group_add_node(group, node);
-
-    /* set the timeout callback */
-    group->periodic_timer_cb = timer_cb;
-
-    /* set a individual log print function */
     group->log_write_cb = net_write_log_printf;
-    group->parse_cmd_cb = parse_cmd;
     group->postcmd_cb = postcmd;
-    group->node_connection_state_changed_cb = node_connection_state_changed;
     group->handshake_done_cb = handshake_done;
-    
-    /* connect to the next node */
-    btc_node_group_connect_next_nodes(group);
 
-    /* start the event loop */
+    test_peer *peer = test_peer_new(group->event_base, group->chainparams);
+    u_assert_int_eq(peer != NULL, true);
+
+    /* the working node comes last: nodes that can't be reached must not prevent
+       a connection to the others */
+    add_node(group, "224.0.0.1:1"); /* multicast, fails immediately */
+    add_node(group, "127.0.0.1:1"); /* connection refused */
+    add_node(group, peer->ipport);
+    u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
+
+    /* never hang if something goes wrong */
+    struct timeval timeout = {60, 0};
+    event_base_loopexit(group->event_base, &timeout);
     btc_node_group_event_loop(group);
 
-    /* cleanup */
+    test_peer_free(peer);
     btc_node_group_free(group); //will also free the nodes structures from the heap
+
+    u_assert_int_eq(net_test.handshakes, 1);
+    u_assert_int_eq(net_test.headers, TEST_PEER_HEADERS);
+    u_assert_int_eq(net_test.blocks, 1);
+}
+
+#ifndef _WIN32
+#include <signal.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static void write_to_closed_socket_cb(evutil_socket_t fd, short event, void *ctx)
+{
+    (void)(fd);
+    (void)(event);
+    int fds[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0)
+        return;
+    close(fds[1]);
+    *(btc_bool *)ctx = (write(fds[0], "x", 1) == -1);
+    close(fds[0]);
+}
+#endif
+
+/* a peer that closes the connection must not terminate the process */
+void test_net_sigpipe()
+{
+#ifndef _WIN32
+    /* the default action, the process may have been started with SIGPIPE ignored */
+    struct sigaction action, old_action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = SIG_DFL;
+    sigaction(SIGPIPE, &action, &old_action);
+
+    btc_bool write_failed = false;
+    struct timeval now = {0, 0};
+
+    btc_node_group *group = btc_node_group_new(NULL);
+    event_base_once(group->event_base, -1, EV_TIMEOUT, write_to_closed_socket_cb, &write_failed, &now);
+    btc_node_group_event_loop(group);
+    btc_node_group_free(group);
+
+    /* the event loop has to restore the setting of the application */
+    sigaction(SIGPIPE, &old_action, &action);
+    u_assert_int_eq(write_failed, true);
+    u_assert_int_eq(action.sa_handler == SIG_DFL, true);
+#endif
 }

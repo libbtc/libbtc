@@ -88,6 +88,7 @@ extern void test_tool();
 
 #ifdef WITH_NET
 extern void test_net_basics_plus_download_block();
+extern void test_net_sigpipe();
 extern void test_protocol();
 extern void test_sec_protocol();
 extern void test_netspv();
@@ -179,6 +180,7 @@ int main()
 
     u_run_test(test_protocol);
     u_run_test(test_net_basics_plus_download_block);
+    u_run_test(test_net_sigpipe);
 #endif
 
     btc_ecc_stop();

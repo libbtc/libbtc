@@ -3,7 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-import sys, os
+import hashlib, os, socket, struct, sys, threading
 from subprocess import call
 
 valgrind = "VALGRIND_TOOLTESTS" in os.environ
@@ -31,12 +31,13 @@ commands.append(["-c hdderive -p xpub6MR9tbm8V5pGFTQ9hTATxd4kPgdKKqU75ED8s3rddrS
 commands.append(["-c hdderive", 1]) #missing key
 commands.append(["-c hdderive -p xpub6MR9tbm8V5pGFTQ9hTATxd4kPgdKKqU75ED8s3rddrSknLHgZy1H4Wh596jgoYNH7WNcKEVM1wfKD2pTSdj5Hm7CMJwwyRjHYPQCT2LJXwm", 1]) #missing keypath
 
+tx = "0200000001554fb2f97f8fe299bf01004c70ec1930bc3c51fe162d1f81b18089e4f7cae470000000006a47304402207f5af3a9724be2946741e15b89bd2c989c9c20a0dfb519cb14b4efdaad945dc502206507ec7a3ba91be7794312961294c7a09a7bc693d918ab5a93712ff8576995fc012103caef57fae78ec425f5ff99d805fddd2417f3bfa7c7b0ec3b6b860cf6cc0e1d99ffffffff0100c63e05000000001976a91415e7469e21938db38e943abd7a2c1073c00e0edd88ac00000000"
+
 commands2 = []
-commands2.append(["0200000001554fb2f97f8fe299bf01004c70ec1930bc3c51fe162d1f81b18089e4f7cae470000000006a47304402207f5af3a9724be2946741e15b89bd2c989c9c20a0dfb519cb14b4efdaad945dc502206507ec7a3ba91be7794312961294c7a09a7bc693d918ab5a93712ff8576995fc012103caef57fae78ec425f5ff99d805fddd2417f3bfa7c7b0ec3b6b860cf6cc0e1d99ffffffff0100c63e05000000001976a91415e7469e21938db38e943abd7a2c1073c00e0edd88ac00000000", 0])
 commands2.append(["-v", 1])
 commands2.append(["?", 1])
 commands2.append(["-t -s 10 -d 0200000001554fb2f9", 1])
-commands2.append(["-t -s 5 -i 127.0.0.1:18444 0200000001554fb2f97f8fe299bf01004c70ec1930bc3c51fe162d1f81b18089e4f7cae470000000006a47304402207f5af3a9724be2946741e15b89bd2c989c9c20a0dfb519cb14b4efdaad945dc502206507ec7a3ba91be7794312961294c7a09a7bc693d918ab5a93712ff8576995fc012103caef57fae78ec425f5ff99d805fddd2417f3bfa7c7b0ec3b6b860cf6cc0e1d99ffffffff0100c63e05000000001976a91415e7469e21938db38e943abd7a2c1073c00e0edd88ac00000000", 0])
+commands2.append(["-t -s 5 -i 127.0.0.1:1 " + tx, 0]) #peer not reachable
 
 
 def run_commands(tool, commands):
@@ -51,7 +52,64 @@ def run_commands(tool, commands):
             print("ERROR during %s %s: exit code %d, expected %d" % (tool, args, retcode, expected))
             sys.exit(1)
 
+def recv_exact(conn, length):
+    data = b""
+    while len(data) < length:
+        chunk = conn.recv(length - len(data))
+        if not chunk:
+            raise EOFError("connection closed")
+        data += chunk
+    return data
+
+def checksum(payload):
+    return hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+
+# Minimal mainnet peer, so that the test doesn't need the internet (and doesn't
+# send transactions to real nodes): does the handshake, requests the announced
+# transaction and stores it in received.
+def run_peer(listener, received):
+    magic = bytes.fromhex("f9beb4d9")
+    conn, _ = listener.accept()
+
+    def send(command, payload=b""):
+        conn.sendall(magic + struct.pack("<12sI", command, len(payload)) + checksum(payload) + payload)
+
+    try:
+        while True:
+            hdr_magic, command, length, hdr_checksum = struct.unpack("<4s12sI4s", recv_exact(conn, 24))
+            payload = recv_exact(conn, length)
+            if hdr_magic != magic or hdr_checksum != checksum(payload):
+                raise ValueError("invalid message")
+            command = command.rstrip(b"\0")
+            if command == b"version":
+                # version, services (NODE_NETWORK), time, 2 addresses, nonce, user agent, height, relay
+                send(b"version", struct.pack("<iQq26s26sQBiB", 70015, 1, 0, b"", b"", 0, 0, 0, 1))
+                send(b"verack")
+            elif command == b"inv":
+                send(b"getdata", payload)
+            elif command == b"tx":
+                received.append(payload.hex())
+    except (EOFError, OSError):
+        pass # the tool has disconnected
+    finally:
+        conn.close()
+
+def test_send_tx():
+    received = []
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(60)
+        peer = threading.Thread(target=run_peer, args=(listener, received), daemon=True)
+        peer.start()
+        run_commands("bitcoin-send-tx", [["-i 127.0.0.1:%d %s" % (listener.getsockname()[1], tx), 0]])
+        peer.join(60)
+    if received != [tx]:
+        print("ERROR: the peer didn't receive the transaction (got %s)" % received)
+        sys.exit(1)
+
 run_commands("bitcointool", commands)
 # bitcoin-send-tx only exists in builds with networking
 if "--no-net" not in sys.argv[1:]:
     run_commands("bitcoin-send-tx", commands2)
+    test_send_tx()
