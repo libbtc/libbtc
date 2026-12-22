@@ -44,7 +44,7 @@ jobs:
             no_libevent: true
             cmake_args: -DWITH_BENCH=ON -DLIBBTC_PROFILE=small
             tests: 4
-            size_limits: --max-library 150000 --max-ram 5120 --max-program 115000
+            size_limits: --max-library 155000 --max-ram 5120 --max-program 115000
 
           - name: Linux, gcc
             os: ubuntu-latest

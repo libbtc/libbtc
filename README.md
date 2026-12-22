@@ -22,11 +22,11 @@ Features
 
 * Private and public keys, WIF
 * ECDSA signing and verification, including recoverable signatures, with libsecp256k1
-* Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking for Taproot (BIP341)
+* Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking, script trees and control blocks for Taproot (BIP341)
 * BIP32 hierarchical deterministic keys
 * Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
 * Transactions: create, parse, serialize, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
-* Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
+* Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
 * AES-256-CBC in constant time ([ctaes](https://github.com/bitcoin-core/ctaes))
@@ -37,7 +37,7 @@ A complete library for the same purpose would also have these parts. The list co
 
 | Area | Missing |
 |---|---|
-| Taproot | Script trees and control blocks. libbtc can spend with the key, but to spend with a script, the application has to assemble the witness. `bitcointool` can't sign Taproot inputs yet |
+| Taproot | Functions that build common scripts, for example for multiple signers. The application writes the script itself. `bitcointool` can only spend Taproot outputs without scripts |
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
 | ECDSA signing | Verifying each new signature as a protection against hardware faults, smaller signatures (low R), a protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
@@ -61,11 +61,11 @@ Facts
 
 | | | Details |
 |---|---|---|
-| Size | 1.38 MB of code and tables, or 147 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
+| Size | 1.39 MB of code and tables, or 150 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 2.6 KB of stack and 2.2 KB of heap | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
 | Tests | The unit tests execute 92% of the lines and 83% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST and RFC 4231, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](#test-vectors-for-taproot) | [test/](test/) |
-| Fuzzing | Five targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
+| Fuzzing | Six targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
 | CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
 
 Known limits: libbtc ends the process if it runs out of memory, unless you provide your own allocator. It has not been measured on a microcontroller or tested on a big-endian CPU yet.
@@ -150,7 +150,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
 | `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |
-| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (147 KB), sets the defaults of the next three options |
+| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (150 KB), sets the defaults of the next three options |
 | `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` / `MinSizeRel` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel` |
 | `ECMULT_WINDOW_SIZE` | `15` / `4`      | Size of the table for verifying signatures, 2 (128 bytes) to 15 (1 MiB) |
 | `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |
@@ -315,7 +315,29 @@ The examples assume you are in the `build/` directory.
     > pubkey hex: 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115
     > extended pubkey: xpub6H3W6JmYJXN49h5TfcVjLC3onS6uPeUTTJoVvRC8oG9vsTn2J8LwigLzq5tHbrwAzH9DGo6ThGUdWsqce8dGfwHVBxSbixjDADGGdzF7t2B
 
-This is the example of BIP86. The `p2tr address` is the one to use with this path, the next addresses have the paths `m/86h/0h/0h/0/1`, `m/86h/0h/0h/0/2` and so on. `bitcointool` **can't spend from Taproot addresses yet**. Applications can do it with `btc_tx_sign_taproot_key`, see [doc/architecture.md](doc/architecture.md#taproot), and so can other wallets that support BIP86.
+This is the example of BIP86. The `p2tr address` is the one to use with this path, the next addresses have the paths `m/86h/0h/0h/0/1`, `m/86h/0h/0h/0/2` and so on.
+
+##### Sign an input of a transaction
+
+    ./bitcointool -command sign -txhex 02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000fdffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000 -prevouts 100000:5120a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c -privkey KyRv5iFPHG7iB5E4CqvMzH3WFJVhbfYK4VY7XAedd9Ys69mEsPLQ
+    > script: 5120a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c
+    > script-type: TX_WITNESS_V1_TAPROOT
+    > inputindex: 0
+    > sighashtype: 0
+    > hash: e9bab95b3012e4e2fd7482054d96eb4c3e303332b5399cfc57cc8687c190528d
+    >
+    > Signature created:
+    > signature Schnorr: 8eb218e5e350088734da4b28537d2237570d9124413700a371ed736527d1931b9a1bca47ce36d708afc275775d305c4d8565f1ee384bda4b8a361566b841c423
+    > signed TX: 020000000001010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000fdffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd601408eb218e5e350088734da4b28537d2237570d9124413700a371ed736527d1931b9a1bca47ce36d708afc275775d305c4d8565f1ee384bda4b8a361566b841c42300000000
+
+This spends an output of the Taproot address above. It also works for P2PKH, P2WPKH and P2SH-P2WPKH.
+
+* `-prevouts` has the amount in satoshis and the script of **every** output that the transaction spends, in the order of the inputs: `amount:script,amount:script`. A Taproot signature commits to all of them.
+* The command signs one input, the first one or the one of `-inputindex`. For the next one, use the signed transaction as the new `-txhex`.
+* Without `-privkey`, it only prints the hash. The hash has the byte order of Bitcoin Core, which is the reverse of the one in the BIPs.
+* A Taproot signature contains random data, so it is different each time.
+* An output with scripts can't be spent this way, because the tool can't know them. Applications can do it, see [doc/architecture.md](doc/architecture.md#taproot).
+* **Other users of the computer may see a private key on the command line**, and the shell stores it in its history. Don't do this with keys that matter.
 
 Add `--testnet` or `--regtest` to any command to use that network.
 

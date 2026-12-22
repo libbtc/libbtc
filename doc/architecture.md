@@ -91,7 +91,7 @@ The order matters for static libraries without these tools: `-lbtc_net -lbtc_wal
 
 ## Taproot
 
-libbtc can create Taproot addresses and spend from them with the key. For scripts, it has the signature hash, but **no script trees and control blocks yet**. The application has to provide them.
+libbtc can create Taproot addresses and spend from them, with the key or with a script. The application writes the scripts itself. libbtc doesn't execute them, so it can't tell whether a signature is enough to spend an output.
 
 | Header | Functions |
 |---|---|
@@ -99,11 +99,16 @@ libbtc can create Taproot addresses and spend from them with the key. For script
 | `taproot.h` | `btc_taproot_tweak_pubkey` and `btc_taproot_tweak_privkey`: from the internal key to the output key, with or without a Merkle root |
 | `base58.h` | `btc_p2tr_addr_from_output_key`: the address of an output key |
 | `ecc.h` | X-only public keys, Schnorr signatures (BIP340) and the tweaking of keys |
-| `tx.h` | `btc_tx_sign_taproot_key`: sign an input with the key |
+| `taproot.h` | `btc_taproot_merkle_root` and `btc_taproot_control_block`: from a list of scripts to the Merkle root and to the proof that a script belongs to it |
+| `taproot.h` | `btc_taproot_verify_control_block`: check this proof |
+| `tx.h` | `btc_tx_sign_input_prevouts`: sign an input of any type that needs a single key |
+| `tx.h` | `btc_tx_sign_taproot_key`: sign an input with the key, if the output also has scripts |
+| `tx.h` | `btc_tx_sign_tapscript` and `btc_tx_set_tapscript_witness`: create the signatures for a script, and put the witness together |
 | `tx.h` | `btc_tx_sighash_taproot` and `btc_tx_sighash_tapscript`: the hash to sign, for the key (BIP341) and for a script (BIP342) |
 | `tx.h` | `btc_tx_sighash_cache_init`: the part of these hashes that all inputs share |
 | `taproot.h` | `btc_tapleaf_hash`: the hash of a script, which is part of the signature hash. If there is only one script, it is also the Merkle root |
-| `hash.h` | `btc_tagged_hash`, for example for the hash of two branches (`TapBranch`) |
+| `taproot.h` | `btc_tapbranch_hash`: the hash of two branches, for trees with a part of which only the hash is known |
+| `hash.h` | `btc_tagged_hash`: the hash function of BIP340, for other tags |
 
 The first address of a wallet:
 
@@ -123,7 +128,7 @@ There are two different keys, and they are easy to mix up. The *internal key* be
 
 ### Signing
 
-A Taproot signature commits to the amounts and scripts of **all** outputs that the transaction spends, also for the inputs of other people. So the functions need a vector with one `btc_tx_out` for each input, in the same order. This example signs all inputs of a transaction with the same key:
+A Taproot signature commits to the amounts and scripts of **all** outputs that the transaction spends, also for the inputs of other people. So the functions need a vector with one `btc_tx_out` for each input, in the same order. This example signs all inputs of a transaction with the same key. They can have different types: P2PKH, P2WPKH, P2SH-P2WPKH and P2TR without scripts (BIP86).
 
 ```c
 btc_bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
@@ -132,16 +137,59 @@ btc_bool sign_all(btc_tx* tx, const vector* spent_outputs, const btc_key* key)
     if (!btc_tx_sighash_cache_init(&cache, tx, spent_outputs))
         return false;
     for (size_t i = 0; i < tx->vin->len; i++)
-        if (btc_tx_sign_taproot_key(tx, spent_outputs, &cache, i, key, NULL, SIGHASH_DEFAULT) != BTC_SIGN_OK)
+        if (btc_tx_sign_input_prevouts(tx, spent_outputs, &cache, i, key, SIGHASH_DEFAULT) != BTC_SIGN_OK)
             return false;
     return true;
 }
 ```
 
-* `NULL` in front of the hash type is the Merkle root. It means that the output has no scripts, as in BIP86. Otherwise, the application has to know the Merkle root, because the output doesn't show it.
+* `SIGHASH_DEFAULT` only exists for Taproot. The other types get `SIGHASH_ALL`, which means the same.
+* If a Taproot output has scripts, use `btc_tx_sign_taproot_key` with their Merkle root. The application has to know it, because the output doesn't show it.
 * The cache can be `NULL` too. Then each signature calculates the shared hashes again, which is slow for a transaction with many inputs. After a change of the transaction or of the spent outputs, the cache has to be initialized again. Signatures don't count as a change.
-* If the key doesn't belong to the output, `btc_tx_sign_taproot_key` returns `BTC_SIGN_NO_KEY_MATCH` and doesn't sign. `btc_tx_sign_input` returns the same result, but signs anyway.
+* If the key doesn't belong to the output, both functions return `BTC_SIGN_NO_KEY_MATCH` and don't sign. `btc_tx_sign_input` returns the same result, but signs anyway.
 * The address and amount of a spent output have to come from a source that you trust, for example your own node. With a wrong value, the signature is invalid.
+
+### Scripts
+
+An output can have up to 2^128 scripts in a tree, and only the one that is used becomes public. The tree is a list of the scripts from left to right with their depths. This is a tree with two scripts, and the output for it:
+
+```c
+btc_tapleaf leaves[] = {
+    {1, BTC_TAPSCRIPT_LEAF_VERSION, script_a},
+    {1, BTC_TAPSCRIPT_LEAF_VERSION, script_b},
+};
+uint256 merkle_root;
+uint8_t output_key[32];
+if (!btc_taproot_merkle_root(leaves, 2, merkle_root) ||
+    !btc_taproot_tweak_pubkey(internal_key, merkle_root, output_key, NULL) ||
+    !btc_p2tr_addr_from_output_key(output_key, &btc_chainparams_main, address))
+    return false;
+```
+
+If nobody should be able to spend with the key, use `btc_taproot_unspendable_key` as the internal key.
+
+To spend the output with `script_a`, which is `<x-only public key> OP_CHECKSIG` here:
+
+```c
+uint256 leaf_hash;
+cstring* signature = cstr_new_sz(65);
+cstring* control_block = cstr_new_sz(65);
+vector* stack = vector_new(1, NULL);
+vector_add(stack, signature);
+btc_bool ok = btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script_a, leaf_hash) &&
+              btc_tx_sign_tapscript(tx, spent_outputs, NULL, 0, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR,
+                                    SIGHASH_DEFAULT, signature) == BTC_SIGN_OK &&
+              btc_taproot_control_block(leaves, 2, 0, internal_key, control_block) &&
+              btc_tx_set_tapscript_witness(tx, spent_outputs, 0, stack, script_a, control_block);
+vector_free(stack, true);
+cstr_free(control_block, true);
+cstr_free(signature, true);
+```
+
+* The key in a script isn't tweaked. `btc_tx_sign_tapscript` doesn't check if the script contains it.
+* If a script needs several signatures, each signer calls `btc_tx_sign_tapscript` with an own copy of the transaction. One of them puts all signatures into the stack. The last item is on the top, so the signature for the **first** key in the script comes **last**. Signers of a script with `OP_CHECKSIGADD` who don't sign get an empty item.
+* `btc_tx_set_tapscript_witness` only accepts a control block that belongs to the output. It doesn't check the signatures.
+* `btc_taproot_merkle_root` and `btc_taproot_control_block` need about 4 KB of stack, because a tree can be 128 levels deep.
 
 ## Changes for existing users
 
@@ -158,5 +206,7 @@ These changes break the API or the build of an application. They are collected f
 | `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
 | `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
 | `bitcointool` printed no Taproot address | `pubfrompriv`, `addrfrompub`, `hdprintkey` and `hdderive` print an additional line with it, which matters if a script reads the output |
+| `bitcointool -c sign` always printed the hash of the original algorithm | It prints the hash that gets signed, which is a different one for P2WPKH and P2SH-P2WPKH. Without the private key, the one of P2SH is unknown |
+| `bitcointool -c sign` printed a hash for a Taproot script (`-s`) | It returns an error, use `--prevouts` |
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

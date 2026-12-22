@@ -22,6 +22,7 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_script` | A script | |
 | `fuzz_address` | An address as text, and binary data that gets encoded | |
 | `fuzz_key` | Extended keys, WIF, derivation paths, public keys, ECDSA and Schnorr signatures, key tweaking for Taproot. The first byte selects the test | |
+| `fuzz_taproot` | A Taproot script tree, as a list of scripts with their depths. The same bytes are also used as a control block | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
 
 If the configure step says `Fuzzing engine: none, only for replaying inputs`, your compiler doesn't have libFuzzer. See [Without libFuzzer](#without-libfuzzer).
@@ -47,7 +48,7 @@ What is the right result for an input nobody has seen before? There are three wa
 |---|---|
 | **Round trip:** convert there and back | A parsed transaction has to be serialized to exactly the same bytes. A decoded address has to be encoded to the same text |
 | **Two ways to the same result** | A child key derived from the private key and one derived from the public key have to fit together. A public key recovered from a signature has to verify it |
-| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_script` contains the classification of scripts again, as a comparison of bytes |
+| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_taproot` calculates the Merkle root from the root to the leaves, the library does it from the leaves to the root. `fuzz_script` contains the classification of scripts again, as a comparison of bytes |
 
 The second implementations are slower or simpler than the ones in the library, and share no code with them where it matters. They will be most useful when the library gets faster versions of these functions: the fuzzers compare the new code with them for millions of transactions.
 
@@ -66,18 +67,18 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 305 files with 28 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 333 files with 41 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes less than a second. Combined with a sanitizer build, this is a normal unit test with 305 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes less than a second. Combined with a sanitizer build, this is a normal unit test with 333 unusual inputs.
 
 Every input that ever caused a crash belongs into this directory, with a name that says what was wrong.
 
 ## In CI
 
 * The job with ASan and UBSan runs the regression tests.
-* Five jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
+* Six jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
 
 If a job fails, the input is attached to it as an artifact.
 
@@ -149,21 +150,23 @@ The first version of the seeds missed four of them in a replay, so they got a se
 | Linux x86_64, GCC 12 with ASan and UBSan, standalone driver | 5 million | none |
 | macOS arm64, libFuzzer with ASan and UBSan, after Taproot addresses were added (without `fuzz_p2p`) | 5 million | none |
 | The same, only `fuzz_tx`, while the Taproot signature hash and signing were added | 2 million | none |
+| The same, `fuzz_taproot`, after script trees and control blocks were added | 2.9 million | none |
+| The same, `fuzz_tx`, after spending with a script was added | 0.3 million | none |
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
 ### Coverage
 
-Lines that are executed by the 305 inputs:
+Lines that are executed by the 333 inputs:
 
 | File | Lines | File | Lines |
 |---|---|---|---|
 | `segwit_addr.c` | 97% | `bip32.c` | 86% |
 | `base58.c` | 97% | `protocol.c` | 85% |
 | `script.c` | 89% | `serialize.c` | 79% |
-| `tx.c` | 87% | `ecc_libsecp256k1.c` | 81% |
+| `tx.c` | 88% | `ecc_libsecp256k1.c` | 81% |
 | `block.c` | 85% | `ecc_key.c` | 76% |
-| `taproot.c` | 91% | | |
+| `taproot.c` | 99% | | |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 
