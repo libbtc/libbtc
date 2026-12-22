@@ -6,30 +6,53 @@ libbtc – a fast, clean and small Bitcoin C library
 What is libbtc?
 ---------------
 
-libbtc is a very portable C library for creating and manipulating Bitcoin data structures and for interacting with the peer-to-peer network.
+libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, transactions and signing. Its core needs nothing but a C library. A P2P client and a wallet are available as separate, experimental add-ons for research.
+
+| Part | Status | Dependencies |
+|---|---|---|
+| `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
+| `libbtc_net`, P2P and SPV client | **Experimental.** It trusts its peers: a malicious one can invent payments | [libevent](https://github.com/libevent/libevent) |
+| `libbtc_wallet` | **Experimental, not for real funds.** Balances don't work, keys are stored unencrypted | none |
+| `bitcointool` and other tools | Examples | |
+
+The experimental parts are off by default. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
 
 Features
 --------
 
-* Generating and storing private and public keys
-* ECDSA secp256k1 signing and verification (through [libsecp256k1](https://github.com/bitcoin-core/secp256k1), included as a git subtree)
-* Recoverable signatures (including recovering the public key from a signature)
-* BIP32 hierarchical deterministic key derivation
-* Transaction creation, manipulation, signing and (de)serialization, including P2PKH, P2SH and multisig
-* Address generation (P2PKH, P2SH-P2WPKH, bech32 P2WPKH)
-* Base58Check encoding
-* Native implementations of SHA-256, SHA-512, HMAC-SHA512 and RIPEMD-160, tested against the NIST test vectors
-* Native constant-time AES (256-CBC) implementation, tested against the NIST test vectors
-* Event-based Bitcoin P2P client that connects to multiple nodes from a single thread (requires [libevent](https://github.com/libevent/libevent))
+* Private and public keys, WIF
+* ECDSA signing and verification, including recoverable signatures, with libsecp256k1
+* BIP32 hierarchical deterministic keys
+* Addresses: P2PKH, P2SH-P2WPKH and P2WPKH from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
+* Transactions: create, parse, serialize, and calculate the signature hash (original and SegWit version 0)
+* Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs. For other scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
+* Scripts: parse, build and find out the type
+* SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
+* AES-256-CBC in constant time ([ctaes](https://github.com/bitcoin-core/ctaes))
 
-Why libbtc?
------------
+Not supported yet: creating and spending Taproot outputs, Schnorr signatures, PSBT and descriptors. Not planned: a full node, a mempool or a script interpreter.
 
-* No external dependencies unless you need the P2P network client ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is bundled as a git subtree)
-* The P2P network client depends only on [libevent](https://github.com/libevent/libevent), which is very portable
-* Optimized for microcontrollers and low-memory environments
-* Nearly full test coverage
-* Free of memory leaks (checked with Valgrind in CI)
+Facts
+-----
+
+| | | Details |
+|---|---|---|
+| Size | 1.37 MB of code and tables, or 135 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
+| Memory | Signing a transaction with one input takes about 2.6 KB of stack and 2.2 KB of heap | [doc/benchmarks.md](doc/benchmarks.md) |
+| Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
+| Tests | The unit tests execute 91% of the lines and 80% of the branches of the core. They include the official vectors of BIP32, BIP143, BIP350, NIST and RFC 4231 | [test/](test/) |
+| Fuzzing | Five targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
+| CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
+
+Known limits: libbtc ends the process if it runs out of memory, unless you provide your own allocator. It has not been measured on a microcontroller or tested on a big-endian CPU yet.
+
+Documentation
+-------------
+
+* [doc/architecture.md](doc/architecture.md): the parts, how to link them, what they need from the system, and what changed for existing users
+* [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
+* [doc/fuzzing.md](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
+* [SECURITY_REVIEW.md](SECURITY_REVIEW.md): the findings of a review, and their status
 
 Building
 --------
@@ -128,7 +151,7 @@ cd build
 ctest --output-on-failure
 ```
 
-`ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). The tests don't need internet access, the network tests use a local peer.
+`ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
 
 #### Live network test
 
