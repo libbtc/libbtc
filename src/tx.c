@@ -857,6 +857,12 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
     cstring *witness_set_scriptsig = NULL; //required in order to set the P2SH-P2WPKH scriptSig
     enum btc_tx_out_type type = btc_script_classify(script, script_pushes);
     enum btc_sig_version sig_version = SIGVERSION_BASE;
+    if (type == BTC_TX_WITNESS_V1_TAPROOT) {
+        // needs a Schnorr signature of a different hash, an ECDSA signature is never valid
+        vector_free(script_pushes, true);
+        cstr_free(script_sign, true);
+        return BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
+    }
     if (type == BTC_TX_SCRIPTHASH) {
         // p2sh script, need the redeem script
         // the only one we can create on our own is the p2sh-p2wpkh of the given key

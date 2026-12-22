@@ -184,6 +184,8 @@ enum opcodetype {
     OP_NOP9 = 0xb8,
     OP_NOP10 = 0xb9,
 
+    // only in Tapscript (BIP342)
+    OP_CHECKSIGADD = 0xba,
 
     // template matching params
     OP_SMALLINTEGER = 0xfa,
@@ -204,6 +206,7 @@ enum btc_tx_out_type {
     BTC_TX_MULTISIG,
     BTC_TX_WITNESS_V0_PUBKEYHASH,
     BTC_TX_WITNESS_V0_SCRIPTHASH,
+    BTC_TX_WITNESS_V1_TAPROOT,
 };
 
 typedef struct btc_script_op_ {
@@ -225,7 +228,9 @@ void btc_script_op_free_cb(void* data);
 //!returns false if the script is empty or malformed, ops_out contains the valid operations up to that point
 btc_bool btc_script_get_ops(const cstring* script_in, vector* ops_out);
 
+//!doesn't recognize SegWit and Taproot scripts, btc_script_classify does
 LIBBTC_API enum btc_tx_out_type btc_script_classify_ops(const vector* ops);
+//!data_out (may be NULL) gets the hash or the key(s) in the script, for Taproot it is the output key (32 bytes)
 LIBBTC_API enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out);
 
 LIBBTC_API enum opcodetype btc_encode_op_n(const int n);

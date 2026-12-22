@@ -48,6 +48,11 @@ static enum btc_tx_out_type reference_classify(const uint8_t* p, size_t n, const
         *found_len = n - 2;
         return n == 22 ? BTC_TX_WITNESS_V0_PUBKEYHASH : BTC_TX_WITNESS_V0_SCRIPTHASH;
     }
+    if (n == 34 && p[0] == OP_1 && p[1] == 32) {
+        *found = p + 2;
+        *found_len = 32;
+        return BTC_TX_WITNESS_V1_TAPROOT;
+    }
     if (n > 2 && pubkey_push(p, n) == n - 1 && p[n - 1] == OP_CHECKSIG) {
         *found = p + 1;
         *found_len = n - 2;

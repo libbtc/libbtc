@@ -123,6 +123,7 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result);
 
 //!sign an input of a transaction and apply the signature (replaces an existing one)
 //!script is the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH (others only result in a signature)
+//!Taproot is refused with BTC_SIGN_UNKNOWN_SCRIPT_TYPE, without a signature
 //!sigcompact_out (64 bytes), sigder_out (DER signature + hashtype, at least 73 bytes) and sigder_len may be NULL
 enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len);
 

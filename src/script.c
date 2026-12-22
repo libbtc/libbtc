@@ -298,16 +298,15 @@ enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out
     uint8_t witness_program[40] = {0};
     int witness_program_len = 0;
     if (btc_script_is_witnessprogram(script, &version, witness_program, &witness_program_len)) {
-        if (version == 0 && witness_program_len == 20) {
-            tx_out_type = BTC_TX_WITNESS_V0_PUBKEYHASH;
-            if (data_out) {
-                uint8_t *witness_program_cpy = btc_calloc(1, witness_program_len);
-                memcpy(witness_program_cpy, witness_program, witness_program_len);
-                vector_add(data_out, witness_program_cpy);
-            }
-        }
-        if (version == 0 && witness_program_len == 32) {
-            tx_out_type = BTC_TX_WITNESS_V0_SCRIPTHASH;
+        enum btc_tx_out_type witness_type = BTC_TX_NONSTANDARD;
+        if (version == 0 && witness_program_len == 20)
+            witness_type = BTC_TX_WITNESS_V0_PUBKEYHASH;
+        else if (version == 0 && witness_program_len == 32)
+            witness_type = BTC_TX_WITNESS_V0_SCRIPTHASH;
+        else if (version == 1 && witness_program_len == 32)
+            witness_type = BTC_TX_WITNESS_V1_TAPROOT;
+        if (witness_type != BTC_TX_NONSTANDARD) {
+            tx_out_type = witness_type;
             if (data_out) {
                 uint8_t *witness_program_cpy = btc_calloc(1, witness_program_len);
                 memcpy(witness_program_cpy, witness_program, witness_program_len);
@@ -458,6 +457,9 @@ const char * btc_tx_out_type_to_str(const enum btc_tx_out_type type) {
     }
     else if (type == BTC_TX_WITNESS_V0_SCRIPTHASH) {
         return "TX_WITNESS_V0_SCRIPTHASH";
+    }
+    else if (type == BTC_TX_WITNESS_V1_TAPROOT) {
+        return "TX_WITNESS_V1_TAPROOT";
     }
     else {
         return "TX_NONSTANDARD";

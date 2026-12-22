@@ -12,6 +12,7 @@
 #include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/random.h>
+#include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
 #include <btc/taproot.h>
@@ -497,4 +498,86 @@ void test_taproot_tweak_without_context()
     u_assert_int_eq(is_zero(key_out, 32), 1);
     u_assert_int_eq(tweak_ok, false);
     u_assert_int_eq(is_zero(key, 32), 1);
+}
+
+/* the script is Taproot, and the data in it is the output key */
+static int is_p2tr(const char* script_hex, const char* output_key)
+{
+    cstring* script = cstr_from_hex(script_hex);
+    vector* data = vector_new(1, btc_free);
+    uint8_t key[32];
+    int ret = bytes_from_hex(key, 32, output_key) &&
+              btc_script_classify(script, NULL) == BTC_TX_WITNESS_V1_TAPROOT &&
+              btc_script_classify(script, data) == BTC_TX_WITNESS_V1_TAPROOT &&
+              data->len == 1 && !memcmp(vector_idx(data, 0), key, 32);
+
+    /* and the output key gives the same script */
+    cstring* built = cstr_new_sz(34);
+    ret = ret && btc_script_build_witnessprogram(built, 1, key, 32) && cstr_equal(built, script);
+    cstr_free(built, true);
+    vector_free(data, true);
+    cstr_free(script, true);
+    return ret;
+}
+
+void test_taproot_script_type()
+{
+#define KEY31 "a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5"
+    static const struct {
+        const char* script;
+        enum btc_tx_out_type type;
+    } others[] = {
+        {"511f" KEY31, BTC_TX_NONSTANDARD},               /* 31 bytes */
+        {"5121" KEY31 "c5c5", BTC_TX_NONSTANDARD},        /* 33 bytes */
+        {"0020" KEY31 "c5", BTC_TX_WITNESS_V0_SCRIPTHASH}, /* version 0 */
+        {"5220" KEY31 "c5", BTC_TX_NONSTANDARD},          /* version 2 */
+        {"514c20" KEY31 "c5", BTC_TX_NONSTANDARD},        /* OP_PUSHDATA1 */
+        {"010120" KEY31 "c5", BTC_TX_NONSTANDARD},        /* the version as data */
+        {"5120" KEY31, BTC_TX_NONSTANDARD},               /* one byte is missing */
+        {"5120" KEY31 "c551", BTC_TX_NONSTANDARD},        /* followed by OP_1 */
+    };
+    size_t i;
+
+    for (i = 0; i < COUNT(bip341_outputs); i++)
+        u_assert_int_eq(is_p2tr(bip341_outputs[i].script, bip341_outputs[i].output_key), 1);
+    for (i = 0; i < COUNT(bip86_addresses); i++)
+        u_assert_int_eq(is_p2tr(bip86_addresses[i].script, bip86_addresses[i].output_key), 1);
+
+    for (i = 0; i < COUNT(others); i++) {
+        cstring* script = cstr_from_hex(others[i].script);
+        enum btc_tx_out_type type = btc_script_classify(script, NULL);
+        cstr_free(script, true);
+        u_assert_int_eq(type, others[i].type);
+    }
+
+    u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_WITNESS_V1_TAPROOT), "TX_WITNESS_V1_TAPROOT");
+    /* the older values have to stay the same for existing users */
+    u_assert_int_eq(BTC_TX_WITNESS_V0_SCRIPTHASH, 6);
+    u_assert_int_eq(BTC_TX_WITNESS_V1_TAPROOT, 7);
+    u_assert_int_eq(OP_CHECKSIGADD, 0xba);
+}
+
+/* btc_tx_sign_input creates ECDSA signatures, which are never valid for Taproot */
+void test_taproot_no_ecdsa()
+{
+    btc_tx* tx = tx_from_hex(bip341_transaction.signed_tx);
+    cstring* script = cstr_from_hex(bip341_outputs[0].script);
+    cstring* after = cstr_new_sz(1024);
+    uint8_t compact[64] = {0}, der[73] = {0};
+    int derlen = 0;
+    btc_key key;
+
+    u_assert_int_eq(tx != NULL, 1);
+    btc_bool has_key = bytes_from_hex(key.privkey, 32, bip341_inputs[0].private_key);
+    enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, 1000, &key, 0, SIGHASH_ALL, compact, der, &derlen);
+    btc_tx_serialize(after, tx, true);
+    int unchanged = cstr_is_hex(after, bip341_transaction.signed_tx);
+    btc_tx_free(tx);
+    cstr_free(script, true);
+    cstr_free(after, true);
+
+    u_assert_int_eq(has_key, true);
+    u_assert_int_eq(res, BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+    u_assert_int_eq(unchanged, 1);
+    u_assert_int_eq(derlen == 0 && is_zero(compact, sizeof(compact)) && is_zero(der, sizeof(der)), 1);
 }

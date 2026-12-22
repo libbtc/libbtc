@@ -45,7 +45,7 @@ A complete library for the same purpose would also have these parts. The list co
 | Multiple signers | MuSig2 (BIP327) |
 | Keys and backups | Seed words (BIP39), derived entropy (BIP85), encrypted keys (BIP38), WIF of uncompressed keys (refused on purpose) |
 | Signed messages | "Bitcoin Signed Message" |
-| Addresses and scripts | Address from a script, functions for P2WSH addresses, recognizing P2TR, `OP_RETURN` and P2A outputs |
+| Addresses and scripts | Address from a script, functions for P2WSH addresses, recognizing `OP_RETURN` and P2A outputs |
 | Transactions | `wtxid`, weight and virtual size, reuse of the common hashes when a transaction has many inputs |
 | Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
 | Cryptography | ECDH, PBKDF2, scrypt, HKDF, ChaCha20-Poly1305, SipHash |

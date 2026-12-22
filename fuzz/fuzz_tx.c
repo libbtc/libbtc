@@ -156,7 +156,20 @@ static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
     if (type == BTC_TX_NONSTANDARD)
         return; /* the signature would be the same as for the other unknown types */
 
+    cstring* before = cstr_new_sz(256);
+    btc_tx_serialize(before, tx, true);
     const enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, 1000, &key, (int)index, SIGHASH_ALL, compact, der, &derlen);
+    if (type == BTC_TX_WITNESS_V1_TAPROOT) {
+        /* no ECDSA signature, and the transaction stays the same */
+        cstring* now = cstr_new_sz(256);
+        btc_tx_serialize(now, tx, true);
+        FUZZ_CHECK(res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE && derlen == 0);
+        FUZZ_CHECK(cstr_equal(before, now));
+        cstr_free(now, true);
+        cstr_free(before, true);
+        return;
+    }
+    cstr_free(before, true);
     FUZZ_CHECK(res == BTC_SIGN_OK || res == BTC_SIGN_NO_KEY_MATCH || res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
     FUZZ_CHECK(derlen > 1 && derlen <= (int)sizeof(der) && der[derlen - 1] == SIGHASH_ALL);
 
