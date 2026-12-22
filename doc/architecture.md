@@ -89,6 +89,34 @@ target_link_libraries(app PRIVATE btc)      # or btc_net, btc_wallet
 
 The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core`, users before the libraries they use.
 
+## Taproot
+
+libbtc can create Taproot addresses and Schnorr signatures, but it **can't spend from a Taproot address yet**: the signature hash of BIP341 and script trees are missing.
+
+| Header | Functions |
+|---|---|
+| `ecc_key.h`, `bip32.h` | `btc_pubkey_getaddr_p2tr` and `btc_hdnode_get_p2tr_address`: the address of a key without scripts (BIP86) |
+| `taproot.h` | `btc_taproot_tweak_pubkey` and `btc_taproot_tweak_privkey`: from the internal key to the output key, with or without a Merkle root |
+| `base58.h` | `btc_p2tr_addr_from_output_key`: the address of an output key |
+| `ecc.h` | X-only public keys, Schnorr signatures (BIP340) and the tweaking of keys |
+| `hash.h` | `btc_tagged_hash`, for example for the hash of a script (`TapLeaf`) |
+
+The first address of a wallet:
+
+```c
+btc_hdnode root, node;
+char address[BTC_ADDRESS_MAX_SIZE];
+
+btc_ecc_start();
+if (btc_hdnode_deserialize(xprv, &btc_chainparams_main, &root) &&
+    btc_hd_generate_key(&node, "m/86h/0h/0h/0/0", root.private_key, root.chain_code, false) &&
+    btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, address, sizeof(address)))
+    puts(address);
+btc_ecc_stop();
+```
+
+There are two different keys, and they are easy to mix up. The *internal key* belongs to the owner. The *output key* is in the address, and is the internal key after tweaking. `btc_pubkey_getaddr_p2tr` takes the internal key and tweaks it, `btc_p2tr_addr_from_output_key` takes the output key and doesn't change it.
+
 ## Changes for existing users
 
 These changes break the API or the build of an application. They are collected for version 0.2.
@@ -101,5 +129,8 @@ These changes break the API or the build of an application. They are collected f
 | `safe_malloc` | `btc_malloc`, which can use a custom allocator |
 | `<logdb/*.h>` | Removed, see [liblogdb](https://github.com/liblogdb/liblogdb) |
 | `WITH_LOGDB` | Removed |
+| `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
+| `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
+| `bitcointool` printed no Taproot address | `pubfrompriv`, `addrfrompub`, `hdprintkey` and `hdderive` print an additional line with it, which matters if a script reads the output |
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

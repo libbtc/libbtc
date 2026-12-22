@@ -21,7 +21,7 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_tx` | A serialized transaction | |
 | `fuzz_script` | A script | |
 | `fuzz_address` | An address as text, and binary data that gets encoded | |
-| `fuzz_key` | Extended keys, WIF, derivation paths, public keys, signatures. The first byte selects the test | |
+| `fuzz_key` | Extended keys, WIF, derivation paths, public keys, ECDSA and Schnorr signatures, key tweaking for Taproot. The first byte selects the test | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
 
 If the configure step says `Fuzzing engine: none, only for replaying inputs`, your compiler doesn't have libFuzzer. See [Without libFuzzer](#without-libfuzzer).
@@ -66,11 +66,11 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. That leaves 301 files with 28 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 305 files with 28 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes less than a second. Combined with a sanitizer build, this is a normal unit test with 301 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes less than a second. Combined with a sanitizer build, this is a normal unit test with 305 unusual inputs.
 
 Every input that ever caused a crash belongs into this directory, with a name that says what was wrong.
 
@@ -147,20 +147,22 @@ The first version of the seeds missed four of them in a replay, so they got a se
 |---|---|---|
 | macOS arm64, libFuzzer with ASan and UBSan, 3 processes per target for 500 seconds | 57 million | none |
 | Linux x86_64, GCC 12 with ASan and UBSan, standalone driver | 5 million | none |
+| macOS arm64, libFuzzer with ASan and UBSan, after Taproot addresses were added (without `fuzz_p2p`) | 5 million | none |
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
 ### Coverage
 
-Lines that are executed by the 301 inputs:
+Lines that are executed by the 305 inputs:
 
 | File | Lines | File | Lines |
 |---|---|---|---|
 | `segwit_addr.c` | 97% | `bip32.c` | 86% |
 | `base58.c` | 97% | `protocol.c` | 85% |
 | `script.c` | 89% | `serialize.c` | 77% |
-| `tx.c` | 87% | `ecc_libsecp256k1.c` | 77% |
-| `block.c` | 85% | `ecc_key.c` | 75% |
+| `tx.c` | 87% | `ecc_libsecp256k1.c` | 81% |
+| `block.c` | 85% | `ecc_key.c` | 76% |
+| `taproot.c` | 100% | | |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 

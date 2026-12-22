@@ -61,10 +61,10 @@ Facts
 
 | | | Details |
 |---|---|---|
-| Size | 1.37 MB of code and tables, or 135 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
+| Size | 1.38 MB of code and tables, or 144 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 2.6 KB of stack and 2.2 KB of heap | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
-| Tests | The unit tests execute 91% of the lines and 80% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341 (keys and addresses), BIP350, NIST and RFC 4231 | [test/](test/) |
+| Tests | The unit tests execute 91% of the lines and 81% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341 (keys and addresses), BIP350, BIP386, BIP387, NIST and RFC 4231, and the addresses and private keys of Bitcoin Core's tests | [test/](test/) |
 | Fuzzing | Five targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
 | CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
 
@@ -150,7 +150,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
 | `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |
-| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (135 KB), sets the defaults of the next three options |
+| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (144 KB), sets the defaults of the next three options |
 | `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` / `MinSizeRel` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel` |
 | `ECMULT_WINDOW_SIZE` | `15` / `4`      | Size of the table for verifying signatures, 2 (128 bytes) to 15 (1 MiB) |
 | `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |
@@ -176,6 +176,8 @@ ctest --output-on-failure
 ```
 
 `ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
+
+The vectors for Taproot, addresses and private keys are in `test/taproot_vectors.h`. `test/make_taproot_vectors.py` downloads them from fixed versions of the BIPs and of Bitcoin Core, checks their SHA256 and writes this file. It's only needed to change them.
 
 #### Live network test
 
@@ -271,7 +273,20 @@ The examples assume you are in the `build/` directory.
     > pubkey hex: 0203a85ec401e66a218bf1583112599ee2a1268ebc90d91b7f457c87a50f2b011b
     > extended pubkey: xpub695C7w8tgyFnCeZejvCr59q9W7jCpkkbBbomjX13CwfrLXFVUcPXfsmHGiSfpYds2JuHrXAFEoikMX6725W8VgrVL5x4ojBw9QFAPgtdw1G
 
-The first Taproot address of a wallet (BIP86) is the `p2tr address` of `-keypath m/86h/0h/0h/0/0`. libbtc can't spend from Taproot addresses yet.
+##### Get the first Taproot address of a wallet (BIP86)
+
+    ./bitcointool -command hdderive -keypath m/86h/0h/0h/0/0 -privkey xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
+    > ext key: xprvA449goEeU9okwCzzZaxiy475EQGQzBkc65su82nXEvcwzfSskb2hAt2WymrjyRL6kpbVTGL3cKtp9herYXSjjQ1j4stsXXiRF7kXkCacK3T
+    > privatekey WIF: KyRv5iFPHG7iB5E4CqvMzH3WFJVhbfYK4VY7XAedd9Ys69mEsPLQ
+    > depth: 5
+    > child index: 0
+    > p2pkh address: 1NsJS4DAHLcegD63trZurmkLm23TRAujXd
+    > p2wpkh address: bc1qalwlmdxd2ggue4290ekzxl9tetg56neexr6amw
+    > p2tr address: bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr
+    > pubkey hex: 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115
+    > extended pubkey: xpub6H3W6JmYJXN49h5TfcVjLC3onS6uPeUTTJoVvRC8oG9vsTn2J8LwigLzq5tHbrwAzH9DGo6ThGUdWsqce8dGfwHVBxSbixjDADGGdzF7t2B
+
+This is the example of BIP86. The `p2tr address` is the one to use with this path, the next addresses have the paths `m/86h/0h/0h/0/1`, `m/86h/0h/0h/0/2` and so on. `bitcointool` and libbtc **can't spend from Taproot addresses yet**. Other wallets that support BIP86 can.
 
 Add `--testnet` or `--regtest` to any command to use that network.
 

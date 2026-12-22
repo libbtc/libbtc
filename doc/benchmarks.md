@@ -6,9 +6,9 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.37 MB** of code and constants, or **135 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **104 KB**.
-* 77% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
-* The `small` profile is 10 times smaller. On a desktop CPU, verifying takes 42% and signing 53% longer.
+* The core library has **1.38 MB** of code and constants, or **144 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **104 KB**.
+* 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
+* The `small` profile is almost 10 times smaller. On a desktop CPU, verifying takes 42% and signing 53% longer.
 * Signing needs about 2.6 KB of stack, verifying about 5.2 KB. Signing a transaction with one input needs 2.2 KB of heap.
 * Compared with libwally-core, elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58, and slower at everything that touches transactions: it allocates too much memory in too many small pieces.
 
@@ -85,15 +85,16 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | Part | `fast` | `small` |
 |---|---|---|
 | libsecp256k1, tables | 1,136,640 | 2,560 |
-| libsecp256k1, code | 141,232 | 48,926 |
-| Hashes (SHA256, SHA512, RIPEMD160, HMAC) | 38,983 | 37,187 |
-| Keys and addresses | 22,378 | 20,077 |
-| Transactions, scripts, blocks | 17,478 | 14,991 |
+| libsecp256k1, code | 149,309 | 55,287 |
+| Hashes (SHA256, SHA512, RIPEMD160, HMAC) | 39,164 | 37,362 |
+| Keys and addresses | 24,651 | 21,989 |
+| Transactions, scripts, blocks | 17,532 | 15,014 |
 | Containers, memory, random numbers, utilities | 6,781 | 5,752 |
 | AES | 6,325 | 5,372 |
-| **`libbtc.a`, constant** | **1,369,817** | **134,865** |
-| `libbtc.a`, static RAM | 4,904 | 4,936 |
-| **Program that signs, constant** | **1,327,439** | **103,501** |
+| Taproot | 554 | 574 |
+| **`libbtc.a`, constant** | **1,380,956** | **143,910** |
+| `libbtc.a`, static RAM | 4,912 | 4,944 |
+| **Program that signs, constant** | **1,327,807** | **103,795** |
 | Program that signs, static RAM | 1,056 | 1,088 |
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
@@ -106,18 +107,18 @@ A linker takes whole object files from a static library. One used function in `u
 
 | `bitcointool`, Linux | without | with |
 |---|---|---|
-| `fast` | 1,382,140 | 1,352,067 |
-| `small` | 144,769 | 125,266 |
+| `fast` | 1,396,436 | 1,357,011 |
+| `small` | 156,598 | 129,786 |
 
 ### Other influences
 
 | Variant | `libbtc.a`, constant |
 |---|---|
-| `small` | 134,865 |
-| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 131,597 |
-| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default | 136,805 |
-| `small` with clang 14 instead of GCC 12 | 234,677 |
-| tables of `small`, but `-O3` (`Release`) | 281,172 |
+| `small` | 143,910 |
+| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 141,466 |
+| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default | 145,990 |
+| `small` with clang 14 instead of GCC 12 | 245,439 |
+| tables of `small`, but `-O3` (`Release`) | 297,148 |
 
 The compiler matters as much as the options. In particular, `-Os` of clang still inlines a lot of the field arithmetic of libsecp256k1. Try more than one compiler if you need the smallest result.
 
@@ -295,7 +296,7 @@ The operations are the same, the APIs are not. This is what to keep in mind:
 
 **`small` loses about half of its speed to `-Os`, not to the small tables.** On Ryzen, the small tables alone make verifying 22% slower, together with `-Os` it is 42%. For signing it is 16% and 53%. If there is a bit more space, `-O2` with small tables is a good compromise.
 
-**Hashes are 28% of the small library.** SHA256, SHA512 and RIPEMD160 are unrolled for speed. A compact version could save about 20 KB in the `small` profile (an estimate, not measured).
+**Hashes are 26% of the small library.** SHA256, SHA512 and RIPEMD160 are unrolled for speed. A compact version could save about 20 KB in the `small` profile (an estimate, not measured).
 
 None of this has been changed yet. These numbers are the baseline for the next steps.
 
