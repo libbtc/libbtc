@@ -62,6 +62,7 @@ static struct option long_options[] =
         {"inputindex", required_argument, NULL, 'i'},
         {"sighashtype", required_argument, NULL, 'h'},
         {"amount", required_argument, NULL, 'a'},
+        {"prevouts", required_argument, NULL, 'o'},
         {NULL, 0, NULL, 0}};
 
 static void print_version()
@@ -73,12 +74,14 @@ static void print_usage()
 {
     print_version();
     printf("Usage: bitcointool (-m|-keypath <bip_keypath>) (-k|-pubkey <publickey>) (-p|-privkey <privatekey>) (-t[--testnet]) (-r[--regtest]) -c <command>\n");
-    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p), sign (requires -x TXHEX and -s SCRIPTHEX, optional -p WIF, -i inputindex, -h sighashtype, -a amount in satoshis), comp2der (requires -s 64 byte signature HEX), bip32maintotest (requires -p) \n");
+    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p), sign (requires -x TXHEX and either --prevouts AMOUNT:SCRIPTHEX,... with all spent outputs, or -s SCRIPTHEX and -a amount in satoshis, which isn't enough for Taproot. Optional -p WIF, -i inputindex, -h sighashtype), comp2der (requires -s 64 byte signature HEX), bip32maintotest (requires -p) \n");
     printf("\nExamples: \n");
     printf("Generate a testnet privatekey in WIF/HEX format:\n");
     printf("> bitcointool -c genkey --testnet\n\n");
     printf("> bitcointool -c pubfrompriv -p KzLzeMteBxy8aPPDCeroWdkYPctafGapqBAmWQwdvCkgKniH9zw6\n\n");
 }
+
+#define MAX_AMOUNT 2100000000000000LL /* 21 million bitcoins in satoshis */
 
 static bool showError(const char* er)
 {
@@ -99,6 +102,203 @@ static bool parse_number(const char* str, int64_t min, int64_t max, int64_t* out
     return true;
 }
 
+static void free_tx_out(void* tx_out)
+{
+    btc_tx_out_free((btc_tx_out*)tx_out);
+}
+
+/* hex to a cstring, returns NULL if it is empty or not valid */
+static cstring* parse_hex(const char* hex, size_t len)
+{
+    int outlen = 0;
+    if (len == 0 || len > INT_MAX)
+        return NULL;
+    uint8_t* data = btc_malloc(len / 2 + 1);
+    utils_hex_to_bin(hex, data, (int)len, &outlen);
+    cstring* s = outlen > 0 ? cstr_new_buf(data, outlen) : NULL;
+    btc_free(data);
+    return s;
+}
+
+/* amount:scripthex,amount:scripthex,... to a vector of btc_tx_out, returns NULL if something is wrong */
+static vector* parse_prevouts(const char* str)
+{
+    vector* outputs = vector_new(4, free_tx_out);
+    for (;;) {
+        char amount_str[24] = {0};
+        int64_t amount;
+        const size_t len = strcspn(str, ","), amount_len = strcspn(str, ":,");
+        btc_tx_out* out = btc_tx_out_new();
+        vector_add(outputs, out);
+        if (amount_len >= len || amount_len >= sizeof(amount_str))
+            break;
+        memcpy(amount_str, str, amount_len);
+        out->script_pubkey = parse_hex(str + amount_len + 1, len - amount_len - 1);
+        if (!out->script_pubkey || !parse_number(amount_str, 0, MAX_AMOUNT, &amount))
+            break;
+        out->value = amount;
+        if (str[len] == 0)
+            return outputs;
+        str += len + 1;
+    }
+    vector_free(outputs, true);
+    return NULL;
+}
+
+static void print_hex(const char* name, const void* data, size_t len)
+{
+    char* hex = btc_malloc(len * 2 + 1);
+    utils_bin_to_hex((unsigned char*)data, len, hex);
+    printf("%s: %s\n", name, hex);
+    btc_free(hex);
+}
+
+/* The hash that btc_tx_sign_input signs. P2WPKH signs the script code of BIP143, and P2SH is
+   the P2SH-P2WPKH of the key, so it needs the key. */
+static btc_bool ecdsa_sighash(const btc_tx* tx, const cstring* script, uint64_t amount, const btc_key* key, int index, int sighashtype, uint256 hash)
+{
+    const enum btc_tx_out_type type = btc_script_classify(script, NULL);
+    uint160 hash160;
+    if (type == BTC_TX_WITNESS_V0_PUBKEYHASH) {
+        memcpy(hash160, script->str + 2, sizeof(hash160));
+    } else if (type == BTC_TX_SCRIPTHASH) {
+        btc_pubkey pubkey;
+        btc_pubkey_init(&pubkey);
+        if (!key || !btc_pubkey_from_key(key, &pubkey))
+            return false;
+        btc_pubkey_get_hash160(&pubkey, hash160);
+    } else {
+        return btc_tx_sighash(tx, script, index, sighashtype, amount, SIGVERSION_BASE, hash);
+    }
+    cstring* script_code = cstr_new_sz(25);
+    btc_script_build_p2pkh(script_code, hash160);
+    const btc_bool ok = btc_tx_sighash(tx, script_code, index, sighashtype, amount, SIGVERSION_WITNESS_V0, hash);
+    cstr_free(script_code, true);
+    return ok;
+}
+
+/* spent_outputs is NULL if only the script and the amount of this input are known.
+   Returns an error, or NULL */
+static const char* print_and_sign(btc_tx* tx, const cstring* script, const uint64_t* amount, const vector* spent_outputs, int index, int sighashtype, const btc_key* key)
+{
+    const enum btc_tx_out_type type = btc_script_classify(script, NULL);
+    const btc_bool is_taproot = type == BTC_TX_WITNESS_V1_TAPROOT;
+    const btc_bool is_segwit = type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_SCRIPTHASH;
+    uint256 sighash;
+
+    if (is_taproot && !spent_outputs)
+        return "Taproot signs the amounts and scripts of all inputs (use --prevouts instead of -s and -a)";
+    /* SIGHASH_DEFAULT only exists for Taproot, btc_tx_sign_input_prevouts replaces it with SIGHASH_ALL */
+    if (sighashtype < 0 || (sighashtype == SIGHASH_DEFAULT && spent_outputs))
+        sighashtype = is_taproot ? SIGHASH_DEFAULT : SIGHASH_ALL;
+    const btc_bool hash_ok = is_taproot ? btc_tx_sighash_taproot(tx, spent_outputs, NULL, index, sighashtype, sighash) :
+                                          ecdsa_sighash(tx, script, amount ? *amount : 0, key, index, sighashtype, sighash);
+    if (!hash_ok && !(type == BTC_TX_SCRIPTHASH && !key))
+        return "Creating the signature hash failed (invalid script or sighashtype)";
+
+    print_hex("script", script->str, script->len);
+    printf("script-type: %s\n", btc_tx_out_type_to_str(type));
+    printf("inputindex: %d\n", index);
+    printf("sighashtype: %d\n", sighashtype);
+    if (is_segwit && !amount)
+        printf("!!!Warning: the amount is part of the hash and is missing, 0 is used (use -a or --prevouts)\n");
+    if (hash_ok) {
+        char* hex = utils_uint8_to_hex(sighash, 32);
+        utils_reverse_hex(hex, 64);
+        printf("hash: %s\n", hex);
+    } else {
+        printf("hash: unknown, P2SH needs the private key\n");
+    }
+    if (!key) {
+        printf("No private key provided, signing will not happen\n");
+        return NULL;
+    }
+
+    if (spent_outputs) {
+        const enum btc_tx_sign_result res = btc_tx_sign_input_prevouts(tx, spent_outputs, NULL, index, key, sighashtype);
+        if (res != BTC_SIGN_OK) {
+            printf("!!!Sign error:%s\n", btc_tx_sign_result_to_str(res));
+            return "No signature created";
+        }
+        printf("\nSignature created:\n");
+        if (is_taproot) {
+            const cstring* sig = vector_idx(((btc_tx_in*)vector_idx(tx->vin, index))->witness_stack, 0);
+            print_hex("signature Schnorr", sig->str, sig->len);
+        }
+    } else {
+        uint8_t sigcompact[64] = {0};
+        int sigderlen = 0;
+        uint8_t sigder_plus_hashtype[75] = {0};
+        const enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, amount ? *amount : 0, key, index, sighashtype, sigcompact, sigder_plus_hashtype, &sigderlen);
+        if (res != BTC_SIGN_OK)
+            printf("!!!Sign error:%s\n", btc_tx_sign_result_to_str(res));
+        if (sigderlen == 0) {
+            /* there are results where a signature gets created regardless of the error */
+            return "No signature created";
+        }
+        printf("\nSignature created:\n");
+        print_hex("signature compact", sigcompact, sizeof(sigcompact));
+        print_hex("signature DER (+hashtype)", sigder_plus_hashtype, sigderlen);
+    }
+    cstring* signed_tx = cstr_new_sz(1024);
+    btc_tx_serialize(signed_tx, tx, true);
+    print_hex("signed TX", signed_tx->str, signed_tx->len);
+    cstr_free(signed_tx, true);
+    return NULL;
+}
+
+/* returns false after an error, which is already printed */
+static bool sign_command(const btc_chainparams* chain, const char* txhex, const char* scripthex, const uint64_t* amount, const char* prevouts, int index, int sighashtype, const char* pkey)
+{
+    const char* error = NULL;
+    btc_tx* tx = btc_tx_new();
+    cstring* tx_data = NULL;
+    cstring* script = NULL;
+    vector* spent_outputs = NULL;
+    uint64_t spent_amount = 0;
+    size_t consumed = 0;
+    btc_key key;
+    btc_privkey_init(&key);
+
+    if (!txhex || (!scripthex && !prevouts))
+        error = "Missing tx-hex, or script-hex or prevouts (use -x, and -s or --prevouts)";
+    else if (prevouts && (scripthex || amount))
+        error = "The script and the amount are already in the prevouts (use either --prevouts, or -s and -a)";
+    else if (strlen(txhex) > 1024*100) //don't accept tx larger then 100kb
+        error = "tx too large (max 100kb)";
+    else if (!(tx_data = parse_hex(txhex, strlen(txhex))) ||
+             !btc_tx_deserialize((const unsigned char*)tx_data->str, tx_data->len, tx, &consumed, true) || consumed != tx_data->len)
+        error = "Invalid tx hex";
+    else if ((size_t)index >= tx->vin->len)
+        error = "Inputindex out of range";
+    else if (prevouts && !(spent_outputs = parse_prevouts(prevouts)))
+        error = "Invalid prevouts (use AMOUNT:SCRIPTHEX,AMOUNT:SCRIPTHEX,... with the amounts in satoshis)";
+    else if (spent_outputs && spent_outputs->len != tx->vin->len)
+        error = "Wrong number of prevouts, each input needs one, in the order of the inputs";
+    else if (!spent_outputs && !(script = parse_hex(scripthex, strlen(scripthex))))
+        error = "Invalid script hex";
+    else if (pkey && !btc_privkey_decode_wif(pkey, chain, &key))
+        error = "Invalid wif privkey";
+    if (!error) {
+        const btc_tx_out* spent = spent_outputs ? vector_idx(spent_outputs, index) : NULL;
+        if (spent) {
+            spent_amount = (uint64_t)spent->value;
+            amount = &spent_amount;
+        }
+        error = print_and_sign(tx, spent ? spent->script_pubkey : script, amount, spent_outputs, index, sighashtype, pkey ? &key : NULL);
+    }
+
+    btc_privkey_cleanse(&key);
+    btc_tx_free(tx);
+    cstr_free(tx_data, true);
+    cstr_free(script, true);
+    if (spent_outputs)
+        vector_free(spent_outputs, true);
+    if (error)
+        showError(error);
+    return !error;
+}
+
 int main(int argc, char* argv[])
 {
     int long_index = 0;
@@ -110,13 +310,15 @@ int main(int argc, char* argv[])
     char* txhex     = 0;
     char* scripthex = 0;
     int inputindex  = 0;
-    int sighashtype = 1;
+    int sighashtype = -1; /* not set */
     int64_t number  = 0;
     uint64_t amount = 0;
+    bool has_amount = false;
+    char* prevouts  = 0;
     const btc_chainparams* chain = &btc_chainparams_main;
 
     /* get arguments */
-    while ((opt = getopt_long_only(argc, argv, "h:i:s:x:p:k:a:m:c:trv", long_options, &long_index)) != -1) {
+    while ((opt = getopt_long_only(argc, argv, "h:i:s:x:p:k:a:o:m:c:trv", long_options, &long_index)) != -1) {
         switch (opt) {
         case 'p':
             pkey = optarg;
@@ -159,9 +361,13 @@ int main(int argc, char* argv[])
             sighashtype = (int)number;
             break;
         case 'a':
-            if (!parse_number(optarg, 0, 2100000000000000LL, &number)) /* max 21 million bitcoins */
+            if (!parse_number(optarg, 0, MAX_AMOUNT, &number))
                 return showError("Invalid amount (use satoshis)");
             amount = (uint64_t)number;
+            has_amount = true;
+            break;
+        case 'o':
+            prevouts = optarg;
             break;
         default:
             print_usage();
@@ -339,113 +545,8 @@ int main(int argc, char* argv[])
         }
         btc_mem_zero(newextkey, sizeout);
     } else if (strcmp(cmd, "sign") == 0) {
-        if(!txhex || !scripthex) {
-            return showError("Missing tx-hex or script-hex (use -x, -s)\n");
-        }
-
-        if (strlen(txhex) > 1024*100) { //don't accept tx larger then 100kb
-            return showError("tx too large (max 100kb)\n");
-        }
-
-        //deserialize transaction
-        btc_tx* tx = btc_tx_new();
-        uint8_t* data_bin = btc_malloc(strlen(txhex) / 2 + 1);
-        int outlen = 0;
-        size_t consumed = 0;
-        utils_hex_to_bin(txhex, data_bin, strlen(txhex), &outlen);
-        if (!btc_tx_deserialize(data_bin, outlen, tx, &consumed, true) || consumed != (size_t)outlen) {
-            btc_free(data_bin);
-            btc_tx_free(tx);
-            return showError("Invalid tx hex");
-        }
-        btc_free(data_bin);
-
-        if ((size_t)inputindex >= tx->vin->len) {
-            btc_tx_free(tx);
-            return showError("Inputindex out of range");
-        }
-
-        uint8_t* script_data = btc_malloc(strlen(scripthex) / 2 + 1);
-        utils_hex_to_bin(scripthex, script_data, strlen(scripthex), &outlen);
-        cstring* script = cstr_new_buf(script_data, outlen);
-        btc_free(script_data);
-        if (outlen == 0 && strlen(scripthex) > 0) {
-            btc_tx_free(tx);
-            cstr_free(script, true);
-            return showError("Invalid script hex");
-        }
-
-        uint256 sighash;
-        memset(sighash, 0, sizeof(sighash));
-        if (!btc_tx_sighash(tx, script, inputindex, sighashtype, 0, SIGVERSION_BASE, sighash)) {
-            btc_tx_free(tx);
-            cstr_free(script, true);
-            return showError("Creating the signature hash failed (invalid script or sighashtype)");
-        }
-
-        char *hex = utils_uint8_to_hex(sighash, 32);
-        utils_reverse_hex(hex, 64);
-
-        enum btc_tx_out_type type = btc_script_classify(script, NULL);
-        printf("script: %s\n", scripthex);
-        printf("script-type: %s\n", btc_tx_out_type_to_str(type));
-        printf("inputindex: %d\n", inputindex);
-        printf("sighashtype: %d\n", sighashtype);
-        printf("hash: %s\n", hex);
-
-        // sign
-        btc_bool sign = false;
-        btc_key key;
-        btc_privkey_init(&key);
-        if (!pkey) {
-            printf("No private key provided, signing will not happen\n");
-        }
-        else if (btc_privkey_decode_wif(pkey, chain, &key)) {
-            sign = true;
-        }
-        else {
-            btc_tx_free(tx);
-            cstr_free(script, true);
-            return showError("Invalid wif privkey\n");
-        }
-        if (sign) {
-            uint8_t sigcompact[64] = {0};
-            int sigderlen = 0;
-            uint8_t sigder_plus_hashtype[75] = {0};
-            enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, amount, &key, inputindex, sighashtype, sigcompact, sigder_plus_hashtype, &sigderlen);
-            btc_privkey_cleanse(&key);
-
-            if (res != BTC_SIGN_OK) {
-                printf("!!!Sign error:%s\n", btc_tx_sign_result_to_str(res));
-            }
-            if (sigderlen == 0) {
-                /* there are results where a signature gets created regardless of the error */
-                btc_tx_free(tx);
-                cstr_free(script, true);
-                return showError("No signature created");
-            }
-
-            char sigcompacthex[64*2+1] = {0};
-            utils_bin_to_hex(sigcompact, 64, sigcompacthex);
-
-            char sigderhex[sizeof(sigder_plus_hashtype)*2+1] = {0};
-            utils_bin_to_hex(sigder_plus_hashtype, sigderlen, sigderhex);
-
-            printf("\nSignature created:\n");
-            printf("signature compact: %s\n", sigcompacthex);
-            printf("signature DER (+hashtype): %s\n", sigderhex);
-
-            cstring* signed_tx = cstr_new_sz(1024);
-            btc_tx_serialize(signed_tx, tx, true);
-
-            char* signed_tx_hex = btc_malloc(signed_tx->len*2+1);
-            utils_bin_to_hex((unsigned char *)signed_tx->str, signed_tx->len, signed_tx_hex);
-            printf("signed TX: %s\n", signed_tx_hex);
-            btc_free(signed_tx_hex);
-            cstr_free(signed_tx, true);
-        }
-        cstr_free(script, true);
-        btc_tx_free(tx);
+        if (!sign_command(chain, txhex, scripthex, has_amount ? &amount : NULL, prevouts, inputindex, sighashtype, pkey))
+            return 1;
     }
     else if (strcmp(cmd, "comp2der") == 0) {
         if(!scripthex || strlen(scripthex) != 128) {

@@ -3,7 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-import hashlib, os, socket, struct, sys, threading
+import hashlib, os, re, socket, struct, sys, threading
 from subprocess import PIPE, call, run
 
 valgrind = "VALGRIND_TOOLTESTS" in os.environ
@@ -63,6 +63,121 @@ def check_output(tool, args, lines):
     if result.returncode != 0 or missing:
         print("ERROR during %s %s: exit code %d, missing in the output: %s" % (tool, args, result.returncode, missing))
         sys.exit(1)
+
+# exit code 1, with this error message
+def check_error(tool, args, message):
+    result = run(tool_command(tool) + args.split(), stdout=PIPE, universal_newlines=True)
+    if result.returncode != 1 or "Error: " + message not in result.stdout:
+        print("ERROR during %s %s: exit code %d, wrong error message: %s" % (tool, args, result.returncode, result.stdout))
+        sys.exit(1)
+
+def private_key_wif(key):
+    data = b"\x80" + bytes.fromhex(key) + b"\1"
+    data += checksum(data)
+    number, wif = int.from_bytes(data, "big"), ""
+    while number:
+        number, digit = divmod(number, 58)
+        wif = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"[digit] + wif
+    return wif
+
+# the tool prints hashes like Bitcoin Core, in the reverse order of the BIPs
+def reverse_hex(hash_hex):
+    return bytes.fromhex(hash_hex)[::-1].hex()
+
+# P2WPKH and P2SH-P2WPKH, examples of BIP143. The signatures are always the same
+def test_sign_segwit():
+    unsigned = "0100000001db6b1b20aa0fd7b23880be2ecbd4a98130974cf4748fb66092ac4d3ceb1a54770100000000feffffff02b8b4eb0b000000001976a914a457b684d7f0d539a46a45bbc043f35b59d0d96388ac0008af2f000000001976a914fd270b1ee6abcaea97fea7ad0402e8bd8ad6d77c88ac92040000"
+    signed = "01000000000101db6b1b20aa0fd7b23880be2ecbd4a98130974cf4748fb66092ac4d3ceb1a5477010000001716001479091972186c449eb1ded22b78e40d009bdf0089feffffff02b8b4eb0b000000001976a914a457b684d7f0d539a46a45bbc043f35b59d0d96388ac0008af2f000000001976a914fd270b1ee6abcaea97fea7ad0402e8bd8ad6d77c88ac02473044022047ac8e878352d3ebbde1c94ce3a10d057c24175747116f8288e5d794d12d482f0220217f36a485cae903c713331d877c1f64677e3622ad4010726870540656fe9dcb012103ad1d8e89212f0b92c74d23bb710c00662ad1470198ac48c43f7d6f93a2a2687392040000"
+    script = "a9144733f37cf4db86fbc2efed2500b4f4e49f31202387"
+    key = " -p " + private_key_wif("eb696a065ef48a2192da5b28b694f87544b30fae8327c4510137a922f32c6dcf")
+    sighash = "hash: " + reverse_hex("64f3b0f4dd2bb3aa1ce8566d220cc74dda9df97d8490cc81d89d735c92e59fb6")
+    der = "signature DER (+hashtype): 3044022047ac8e878352d3ebbde1c94ce3a10d057c24175747116f8288e5d794d12d482f0220217f36a485cae903c713331d877c1f64677e3622ad4010726870540656fe9dcb01"
+    prevouts = "-c sign -x %s --prevouts 1000000000:%s" % (unsigned, script)
+    check_output("bitcointool", prevouts + key, [sighash, "sighashtype: 1", "script-type: TX_SCRIPTHASH", "signed TX: " + signed])
+    check_output("bitcointool", prevouts + " -h 1" + key, [sighash, "signed TX: " + signed])
+    check_output("bitcointool", "-c sign -x %s -s %s -a 1000000000%s" % (unsigned, script, key), [sighash, der, "signed TX: " + signed])
+    check_output("bitcointool", prevouts, ["hash: unknown, P2SH needs the private key"])
+    check_error("bitcointool", prevouts + " -p L15mEfW7s13utgsTrziK52z6HC1jEZbp3R9ma7qPfwCphhtJFmjp", "No signature created") # another key
+
+    unsigned = "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57b90ec68a0100000000ffffffff02202cb206000000001976a9148280b37df378db99f66f85c95a783a76ac7a6d5988ac9093510d000000001976a9143bde42dbee7e4dbe6a21b2d50ce2f0167faa815988ac11000000"
+    prevouts = "625000000:2103c9f4836b9a4f77fc0d81f7bcb01b7f1b35916864b9476c241ce9fc198bd25432ac,600000000:00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1"
+    sighash = "hash: " + reverse_hex("c37af31116d1b27caf68aae9e3ac82f1477929014d5b917657d0eb49478cb670")
+    check_output("bitcointool", "-c sign -i 1 -x %s --prevouts %s" % (unsigned, prevouts), [sighash])
+    check_output("bitcointool", "-c sign -i 1 -x %s -s 00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1 -a 600000000" % unsigned, [sighash])
+
+# the transaction of BIP341, with Taproot and other inputs
+def test_sign_taproot():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test", "taproot_vectors.h")) as f:
+        vectors = f.read()
+
+    def value(name, text):
+        return re.search(r'\.%s = "?(\w*)' % name, text).group(1)
+
+    unsigned, outputs = value("unsigned_tx", vectors), bytes.fromhex(value("spent_outputs", vectors))
+    prevouts, pos = [], 0
+    while pos < len(outputs):
+        end = pos + 9 + outputs[pos + 8]
+        prevouts.append("%d:%s" % (struct.unpack_from("<q", outputs, pos)[0], outputs[pos + 9:end].hex()))
+        pos = end
+    sign = "-c sign -x %s --prevouts " % unsigned
+    complete = sign + ",".join(prevouts)
+
+    count = 0
+    inputs = re.search(r"bip341_inputs\[\] = \{\n(.*?)\n\};", vectors, re.S).group(1).split("    },\n")
+    for text in inputs:
+        hashtype = value("hashtype", text)
+        args = "%s -i %s -h %s" % (complete, value("index", text), hashtype)
+        lines = ["hash: " + reverse_hex(value("sighash", text)), "sighashtype: " + hashtype, "script-type: TX_WITNESS_V1_TAPROOT"]
+        check_output("bitcointool", args, lines)
+        args += " -p " + private_key_wif(value("private_key", text))
+        if value("merkle_root", text): # the tool can't know that there are scripts
+            check_error("bitcointool", args, "No signature created")
+            continue
+        check_output("bitcointool", args, lines)
+        result = run(tool_command("bitcointool") + args.split(), stdout=PIPE, universal_newlines=True).stdout
+        signature = re.search("^signature Schnorr: (.*)$", result, re.M).group(1)
+        signed = re.search("^signed TX: (.*)$", result, re.M).group(1)
+        length = 64 if hashtype == "0" else 65
+        # the only witness with one item, the other inputs have none
+        if len(signature) != 2 * length or "01%02x%s" % (length, signature) not in signed or not signed.startswith(unsigned[:8] + "0001" + unsigned[8:10]):
+            print("ERROR: wrong Taproot signature: " + result)
+            sys.exit(1)
+        count += 1
+    if len(inputs) != 7 or count == 0:
+        print("ERROR: %d of %d Taproot inputs were signed" % (count, len(inputs)))
+        sys.exit(1)
+
+    # SIGHASH_DEFAULT is the default, and becomes SIGHASH_ALL for the other types
+    check_output("bitcointool", complete, ["sighashtype: 0"])
+    key = " -p " + private_key_wif("%064x" % 1)
+    check_output("bitcointool", complete + " -i 2" + key, ["sighashtype: 1", "script-type: TX_PUBKEYHASH"])
+    check_output("bitcointool", complete + " -i 2 -h 0" + key, ["sighashtype: 1"])
+    # with its script only, the input can't be signed
+    taproot_script = prevouts[0].split(":")[1]
+    check_error("bitcointool", "-c sign -x %s -s %s -a 1000" % (unsigned, taproot_script), "Taproot signs the amounts")
+
+    hash_error = "Creating the signature hash failed"
+    for hashtype in ("4", "128", "132", "255"):
+        check_error("bitcointool", complete + " -h " + hashtype, hash_error)
+    check_error("bitcointool", complete + " -i 3 -h 3", hash_error) # SIGHASH_SINGLE without an output
+    check_error("bitcointool", complete + " -i 9", "Inputindex out of range")
+    check_error("bitcointool", complete + " -h 256", "Invalid sighashtype")
+
+    count_error, format_error = "Wrong number of prevouts", "Invalid prevouts"
+    check_error("bitcointool", sign + ",".join(prevouts[:-1]), count_error)
+    check_error("bitcointool", complete + "," + prevouts[0], count_error)
+    script = prevouts[0].split(":")[1]
+    for wrong in ("", script, ":" + script, "1000", "1000:", "1000:" + script[:-1], "1000:" + script[:-1] + "x", "0.5:" + script, "-1:" + script,
+                  "1000x:" + script, "2100000000000001:" + script, "9" * 30 + ":" + script, "1000:%s:%s" % (script, script), script + ":1000"):
+        check_error("bitcointool", sign + ",".join([wrong] + prevouts[1:]), format_error)
+        check_error("bitcointool", sign + ",".join(prevouts[:-1] + [wrong]), format_error)
+    check_error("bitcointool", complete + " -s " + script, "The script and the amount are already in the prevouts")
+    check_error("bitcointool", complete + " -a 1000", "The script and the amount are already in the prevouts")
+    check_error("bitcointool", complete[:-2] + "zz", format_error)
+    check_error("bitcointool", "-c sign -x " + unsigned, "Missing tx-hex, or script-hex or prevouts")
+    check_error("bitcointool", "-c sign --prevouts " + prevouts[0], "Missing tx-hex, or script-hex or prevouts")
+    check_error("bitcointool", "-c sign -x %s00 --prevouts %s" % (unsigned, prevouts[0]), "Invalid tx hex")
+    check_error("bitcointool", complete + " -p " + "L" * 52, "Invalid wif privkey")
 
 def recv_exact(conn, length):
     data = b""
@@ -126,6 +241,8 @@ bip86_address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
 check_output("bitcointool", "-c hdderive -m m/86h/0h/0h/0/0 -p xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu", ["p2tr address: " + bip86_address])
 check_output("bitcointool", "-c hdderive -m m/0/0 -p xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ", ["p2tr address: " + bip86_address])
 check_output("bitcointool", "-c addrfrompub -k 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115", ["p2tr (bc1p / bech32m) address: " + bip86_address])
+test_sign_segwit()
+test_sign_taproot()
 # bitcoin-send-tx only exists in builds with networking
 if "--no-net" not in sys.argv[1:]:
     run_commands("bitcoin-send-tx", commands2)
