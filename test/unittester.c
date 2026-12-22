@@ -91,6 +91,12 @@ extern void test_taproot_script_type();
 extern void test_taproot_no_ecdsa();
 extern void test_taproot_address();
 extern void test_taproot_bip86();
+extern void test_taproot_tweaked_signature();
+extern void test_taproot_commitment();
+extern void test_taproot_descriptors();
+extern void test_taproot_core_trees();
+extern void test_core_key_io();
+extern void test_core_addresses();
 extern void test_tool();
 
 #ifdef WITH_WALLET
@@ -175,6 +181,12 @@ int main()
     u_run_test(test_taproot_no_ecdsa);
     u_run_test(test_taproot_address);
     u_run_test(test_taproot_bip86);
+    u_run_test(test_taproot_tweaked_signature);
+    u_run_test(test_taproot_commitment);
+    u_run_test(test_taproot_descriptors);
+    u_run_test(test_taproot_core_trees);
+    u_run_test(test_core_key_io);
+    u_run_test(test_core_addresses);
 
     u_run_test(test_tool);
 

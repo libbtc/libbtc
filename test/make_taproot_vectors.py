@@ -12,9 +12,15 @@ from fixed commits and compared with the SHA256 hashes below:
   BIP340  Schnorr signatures
   BIP341  output keys, script trees, signature hashes and a signed transaction
   BIP86   addresses of an HD wallet
+  BIP386, BIP387 and Core's descriptor_tests.cpp
+          output keys for keys and script trees, written as descriptors
+  Core    valid and invalid addresses and private keys (key_io_*.json)
   Core    spends from script_assets_test.json, the only ones with a script path
 
-Core's file has more than 2,000 cases, and most of them need a script
+libbtc can't read descriptors, so they are split into keys and leaves here.
+Those with MuSig2 keys or with other scripts than in descriptor_leaf() are left out.
+
+script_assets_test.json has more than 2,000 cases, and most of them need a script
 interpreter. Usable without one are spends without annex, with the key path or
 with a script of the form <x-only key> OP_CHECKSIG. From these, the table has one
 valid spend for each path and hash type, and one invalid spend for each path and
@@ -24,6 +30,7 @@ kind of error. --all writes all of them, for a local run.
 import csv, hashlib, io, json, os, re, sys, urllib.request
 
 BIPS = "https://raw.githubusercontent.com/bitcoin/bips/"
+CORE = "https://raw.githubusercontent.com/bitcoin/bitcoin/f0de87f040621468b956f01f526a43a010310501/src/test/"  # 32.1
 QA_ASSETS = "https://raw.githubusercontent.com/bitcoin-core/qa-assets/"
 SOURCES = {
     "bip340": (BIPS + "200f9b26fe0a2f235a2af8b30c4be9f12f6bc9cb/bip-0340/test-vectors.csv",
@@ -32,6 +39,16 @@ SOURCES = {
                "403e19fb81dd1f31e745699216308f61fb403774b2aafa87b631b8f7c042d37f"),
     "bip86": (BIPS + "e35a46ecf3031c21dc7f7fdb694986789a3a8144/bip-0086.mediawiki",
               "6c320915809261f2af90508b2268e25a5a663b582de458735e701eaf99caef0a"),
+    "bip386": (BIPS + "0920e60638546bbb982dd5f2b7ad21a9f4617ea6/bip-0386.mediawiki",
+               "770121b4b33a50bfadfebcd94931dd0ad04159b9fbc1d3b3c3ae17fc0cc16de8"),
+    "bip387": (BIPS + "0920e60638546bbb982dd5f2b7ad21a9f4617ea6/bip-0387.mediawiki",
+               "92a1a95be774be27f3f373e15dcd8bf291f542cd62535dd1ccbd95bd1022464e"),
+    "descriptors": (CORE + "descriptor_tests.cpp",
+                    "e3647b0208657c0345112d160570b1d4f1e93c67dc431db615fe824a2cd7b5c9"),
+    "key_io_valid": (CORE + "data/key_io_valid.json",
+                     "90bd1d35d12763e0d00c5400b2c9fe551e532a821e1e466c20cad3aced70a7fe"),
+    "key_io_invalid": (CORE + "data/key_io_invalid.json",
+                       "c3ca74ddad7c01faaca7c26063537feb73ff2be03eb7fc83a42a655d2979261d"),
     "core": (QA_ASSETS + "b33d85102d169b54d966ea315ad81a636680aefa/unit_test_data/script_assets_test.json",
              "cd789a58ec45916e1721cdd14e82ca4c93100959f1cef4e229b22e3bf539f095"),
 }
@@ -51,7 +68,8 @@ HEADER = """\
 
 #include <stdint.h>
 
-#define TAPROOT_MAX_LEAVES 3
+#define TAPROOT_MAX_LEAVES 4
+#define TAPROOT_MAX_KEYS 3
 
 struct bip340_vector {
     const char* private_key; /* "" if the vector is only for verifying */
@@ -110,10 +128,39 @@ struct bip341_input {
 
 struct bip86_address {
     const char* path;
+    const char* xprv;
+    const char* xpub;
     const char* internal_key;
     const char* output_key;
     const char* script;
     const char* address;
+};
+
+/* A key is hexadecimal (x-only or compressed), in WIF, or an extended key. That can
+   be followed by a path, and a "*" in it stands for the index of the output script. */
+struct descriptor_leaf {
+    int depth;
+    const char* type; /* pk, l:pk, pkh, multi_a or sortedmulti_a */
+    int threshold;    /* only for multi_a and sortedmulti_a */
+    const char* keys[TAPROOT_MAX_KEYS + 1]; /* NULL after the last one */
+};
+
+struct descriptor {
+    const char* source;
+    int raw; /* 1: rawtr(), the key is the output key */
+    const char* key;
+    int leaf_count;
+    struct descriptor_leaf leaves[TAPROOT_MAX_LEAVES];
+    const char* scripts[3]; /* one, or the first three */
+};
+
+struct key_io {
+    const char* str;
+    const char* payload; /* the output script or the private key */
+    const char* chain;   /* main, test, testnet4, signet or regtest */
+    int is_privkey;
+    int is_compressed;   /* only for private keys */
+    int any_case;        /* also valid with upper and lower case swapped */
 };
 
 enum core_spend_result {
@@ -267,14 +314,16 @@ def bip341_inputs(v):
 
 
 def bip86(text):
-    """returns the root key, the account keys and the addresses"""
+    """returns the private and public keys of the root and the account, and the addresses"""
     text = text[text.index("==Test vectors=="):]
-    keys = re.search(r"^rootpriv = (\w+)$.*?^xprv = (\w+)$.*?^xpub = (\w+)$", text, re.M | re.S).groups()
+    keys = re.search(r"^rootpriv = (\w+)$\s*^rootpub  = (\w+)$.*?^xprv = (\w+)$\s*^xpub = (\w+)$", text, re.M | re.S).groups()
     rows = []
     for section in re.split(r"^// ", text, flags=re.M)[2:]:
         values = dict(re.findall(r"^(\w+) += (\w+)$", section, re.M))
         rows.append({
             "path": re.search(r" = (m/[0-9'/]+)$", section, re.M).group(1),
+            "xprv": values["xprv"],
+            "xpub": values["xpub"],
             "internal_key": values["internal_key"],
             "output_key": values["output_key"],
             "script": values["scriptPubKey"],
@@ -282,6 +331,112 @@ def bip86(text):
         })
     assert len(rows) == 3
     return keys, rows
+
+
+def split_args(text):
+    """splits at the commas that are not inside of brackets"""
+    args, depth = [""], 0
+    for char in text:
+        depth += (char in "({") - (char in ")}")
+        if char == "," and depth == 0:
+            args.append("")
+        else:
+            args[-1] += char
+    return args
+
+
+def descriptor_leaf(depth, text):
+    """returns None for a script that isn't supported"""
+    match = re.fullmatch(r"(pk|l:pk|pkh|multi_a|sortedmulti_a)\(([^()]*)\)", text)
+    if not match:
+        return None
+    kind, keys = match.group(1), match.group(2).split(",")
+    threshold = int(keys.pop(0)) if kind.endswith("multi_a") else 0
+    # [fingerprint/path] only says where a key comes from
+    return {"depth": depth, "type": kind, "threshold": threshold, "keys": [re.sub(r"^\[.*\]", "", key) for key in keys]}
+
+
+def descriptor_leaves(text, depth=0):
+    if not text.startswith("{"):
+        return [descriptor_leaf(depth, text)]
+    left, right = split_args(text[1:-1])
+    return descriptor_leaves(left, depth + 1) + descriptor_leaves(right, depth + 1)
+
+
+def descriptor(source, text, scripts):
+    """returns None for a descriptor that isn't supported"""
+    raw, key, tree = re.fullmatch(r"(raw)?tr\((musig\(.*?\)[^,]*|[^,]*?)(?:,(.*))?\)(?:#\w{8})?", text).groups()
+    leaves = descriptor_leaves(tree) if tree else []
+    if "musig(" in text or None in leaves:
+        return None
+    if key.startswith("xpub") and "'" in key:
+        return None  # a hardened path needs the private key
+    assert len(scripts) == (3 if "*" in text else 1)
+    row = {"source": source, "raw": int(bool(raw)), "key": key, "leaf_count": len(leaves)}
+    if leaves:
+        row["leaves"] = leaves
+    row["scripts"] = scripts
+    return row
+
+
+SCRIPT = r"5120[0-9a-f]{64}"
+
+
+def bip_descriptors(source, text):
+    """the valid descriptors: a list item for each one, followed by its scripts"""
+    text = text[text.index("==Test Vectors=="):]
+    text = text[:re.search("^Invalid descriptors", text, re.M | re.I).start()]
+    rows = []
+    for item in re.split(r"^\* ", text, flags=re.M)[1:]:
+        first, *scripts = re.findall("<tt>(.*?)</tt>", item)
+        if scripts:  # BIP386 has a pkh() leaf without a script, Core has the script
+            rows.append(descriptor(source, first, scripts))
+    return rows
+
+
+def core_descriptors(text):
+    """the private and the public form of the descriptors in Check() and CheckMultipath()"""
+    rows = []
+    for call in re.split(r"^    (?=\w+\()", text, flags=re.M):
+        name = call[:call.index("(")] if "(" in call else ""
+        strings = re.findall(r'"([^"\n]*)"', call)
+        found = [s for s in strings if re.match(r"(raw)?tr\(", s)]
+        scripts = [s for s in strings if re.fullmatch(SCRIPT, s)]
+        if name not in ("Check", "CheckMultipath") or not found or not scripts:
+            continue
+        if name == "Check":
+            pairs = [(text, scripts) for text in found[:2]]
+        else:
+            # the lists of private, public and normalized descriptors, then the scripts of each
+            found = [s for s in found if "<" not in s]
+            count = len(found) // 3
+            each = len(scripts) // count
+            assert len(found) == 3 * count and len(scripts) == each * count
+            pairs = [(found[i], scripts[i % count * each:][:each]) for i in range(2 * count)]
+        rows += [descriptor("Core", text, expected) for text, expected in pairs]
+    return rows
+
+
+def descriptors(bip386, bip387, core):
+    rows = bip_descriptors("BIP386", bip386) + bip_descriptors("BIP387", bip387)
+    assert len(rows) == 11 and None not in rows
+    seen = [{**row, "source": ""} for row in rows]
+    for row in core_descriptors(core):
+        if row and {**row, "source": ""} not in seen:
+            rows.append(row)
+            seen.append({**row, "source": ""})
+    return rows
+
+
+def key_io_valid(cases):
+    return [{
+        "str": string,
+        "payload": payload,
+        "chain": info["chain"],
+        "is_privkey": int(info["isPrivkey"]),
+        "is_compressed": int(info.get("isCompressed", False)),
+        "any_case": int(info.get("tryCaseFlip", False)),
+    } for string, payload, info in cases]
 
 
 def core_spends(cases, write_all):
@@ -340,7 +495,7 @@ def main():
     wallet = json.loads(download("bip341"))
     assert len(wallet["keyPathSpending"]) == 1
     signing = wallet["keyPathSpending"][0]
-    (root_key, account_xprv, account_xpub), addresses = bip86(download("bip86"))
+    keys, addresses = bip86(download("bip86"))
 
     out = HEADER % "\n".join("   " + url for url, _ in SOURCES.values())
     out += c_table("bip340_vector", "bip340_vectors", bip340(download("bip340")))
@@ -348,10 +503,14 @@ def main():
     out += "\nstatic const struct bip341_transaction bip341_transaction = {\n%s};\n" \
         % c_struct(bip341_transaction(signing), " " * 4)
     out += c_table("bip341_input", "bip341_inputs", bip341_inputs(signing))
-    out += "\nstatic const char bip86_root_key[] = %s;\n" % c_value(root_key)
-    out += "static const char bip86_account_xprv[] = %s;\n" % c_value(account_xprv)
-    out += "static const char bip86_account_xpub[] = %s;\n" % c_value(account_xpub)
+    out += "\n" + "".join("static const char bip86_%s[] = %s;\n" % (name, c_value(key))
+                          for name, key in zip(("root_xprv", "root_xpub", "account_xprv", "account_xpub"), keys))
     out += c_table("bip86_address", "bip86_addresses", addresses)
+    out += c_table("descriptor", "descriptors",
+                   descriptors(download("bip386"), download("bip387"), download("descriptors")))
+    out += c_table("key_io", "key_io_valid", key_io_valid(json.loads(download("key_io_valid"))))
+    out += "\nstatic const char* key_io_invalid[] = {\n%s};\n" % "".join(
+        "    %s,\n" % c_value(string) for string, in json.loads(download("key_io_invalid")))
     out += c_table("core_spend", "core_spends", core_spends(json.loads(download("core")), write_all))
     out += "\n#endif // __LIBBTC_TEST_TAPROOT_VECTORS_H__\n"
     with open(path, "w", newline="\n") as f:

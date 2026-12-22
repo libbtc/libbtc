@@ -4,7 +4,7 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-/* Taproot (BIP340, BIP341, BIP342, BIP86), checked with official vectors */
+/* Taproot (BIP340, BIP341, BIP342, BIP86, BIP386, BIP387), checked with official vectors */
 
 #include <btc/base58.h>
 #include <btc/bip32.h>
@@ -15,7 +15,9 @@
 #include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/random.h>
+#include <btc/ripemd160.h>
 #include <btc/script.h>
+#include <btc/segwit_addr.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
 #include <btc/taproot.h>
@@ -24,6 +26,8 @@
 #include <btc/vector.h>
 
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "taproot_vectors.h"
@@ -116,6 +120,79 @@ static int spend_is_complete(const char* tx_hex, const char* outputs_hex, int in
     return ret;
 }
 
+/* The hashes of a script tree. libbtc can't create script trees yet, but with
+   btc_tagged_hash everything is there to check the output keys. */
+static void tapleaf_hash(int version, const cstring* script, uint256 hash)
+{
+    cstring* data = cstr_new_sz(script->len + 8);
+    cstr_append_c(data, (char)version);
+    ser_varlen(data, (uint32_t)script->len);
+    cstr_append_buf(data, script->str, script->len);
+    btc_tagged_hash("TapLeaf", (const uint8_t*)data->str, data->len, hash);
+    cstr_free(data, true);
+}
+
+/* out can be a or b */
+static void tapbranch_hash(const uint8_t* a, const uint8_t* b, uint8_t* out)
+{
+    uint8_t data[64];
+    const int swap = memcmp(a, b, 32) > 0;
+    memcpy(data, swap ? b : a, 32);
+    memcpy(data + 32, swap ? a : b, 32);
+    btc_tagged_hash("TapBranch", data, sizeof(data), out);
+}
+
+/* a tree under construction: the hashes that wait for their right side */
+struct tree {
+    size_t len;
+    int depth[TAPROOT_MAX_LEAVES];
+    uint256 hash[TAPROOT_MAX_LEAVES];
+};
+
+/* The leaves are added in depth-first order. After the last one, the tree has
+   one hash with depth 0, the Merkle root. */
+static void tree_add(struct tree* tree, int depth, const uint8_t* hash)
+{
+    uint256 node;
+    memcpy(node, hash, 32);
+    while (tree->len && tree->depth[tree->len - 1] == depth) {
+        tree->len--;
+        tapbranch_hash(tree->hash[tree->len], node, node);
+        depth--;
+    }
+    tree->depth[tree->len] = depth;
+    memcpy(tree->hash[tree->len], node, 32);
+    tree->len++;
+}
+
+static const uint8_t* tree_root(const struct tree* tree)
+{
+    return tree->len == 1 && tree->depth[0] == 0 ? tree->hash[0] : NULL;
+}
+
+/* the check of BIP341: does the output key commit to the script? */
+static int control_block_fits(const uint8_t* output_key, const char* control_hex, const char* script_hex)
+{
+    cstring* control = cstr_from_hex(control_hex);
+    const uint8_t* block = (const uint8_t*)control->str;
+    int ret = 0;
+    if (control->len >= 33 && control->len <= 33 + 32 * 128 && (control->len - 33) % 32 == 0) {
+        cstring* script = cstr_from_hex(script_hex);
+        uint256 hash;
+        uint8_t key[32];
+        int parity;
+        size_t pos;
+        tapleaf_hash(block[0] & 0xfe, script, hash);
+        for (pos = 33; pos < control->len; pos += 32)
+            tapbranch_hash(hash, block + pos, hash);
+        ret = btc_taproot_tweak_pubkey(block + 1, hash, key, &parity) &&
+              parity == (block[0] & 1) && !memcmp(key, output_key, 32);
+        cstr_free(script, true);
+    }
+    cstr_free(control, true);
+    return ret;
+}
+
 /* the tables are complete, and libbtc can read the transactions in them */
 void test_taproot_vectors()
 {
@@ -125,7 +202,11 @@ void test_taproot_vectors()
     u_assert_int_eq(COUNT(bip341_outputs), 7);
     u_assert_int_eq(COUNT(bip341_inputs), 7);
     u_assert_int_eq(COUNT(bip86_addresses), 3);
-    u_assert_int_eq(strncmp(bip86_root_key, "xprv", 4), 0);
+    u_assert_int_eq(COUNT(descriptors) > 11, 1);
+    u_assert_int_eq(COUNT(key_io_valid), 70);
+    u_assert_int_eq(COUNT(key_io_invalid), 70);
+    u_assert_int_eq(strncmp(bip86_root_xprv, "xprv", 4), 0);
+    u_assert_int_eq(strncmp(bip86_root_xpub, "xpub", 4), 0);
     u_assert_int_eq(strncmp(bip86_account_xprv, "xprv", 4), 0);
     u_assert_int_eq(strncmp(bip86_account_xpub, "xpub", 4), 0);
 
@@ -533,6 +614,7 @@ void test_taproot_script_type()
         {"511f" KEY31, BTC_TX_NONSTANDARD},               /* 31 bytes */
         {"5121" KEY31 "c5c5", BTC_TX_NONSTANDARD},        /* 33 bytes */
         {"0020" KEY31 "c5", BTC_TX_WITNESS_V0_SCRIPTHASH}, /* version 0 */
+        {"0010a5c5a5c5a5c5a5c5a5c5a5c5a5c5a5c5", BTC_TX_NONSTANDARD}, /* version 0, 16 bytes */
         {"5220" KEY31 "c5", BTC_TX_NONSTANDARD},          /* version 2 */
         {"514c20" KEY31 "c5", BTC_TX_NONSTANDARD},        /* OP_PUSHDATA1 */
         {"010120" KEY31 "c5", BTC_TX_NONSTANDARD},        /* the version as data */
@@ -554,6 +636,8 @@ void test_taproot_script_type()
     }
 
     u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_WITNESS_V1_TAPROOT), "TX_WITNESS_V1_TAPROOT");
+    u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_WITNESS_V0_SCRIPTHASH), "TX_WITNESS_V0_SCRIPTHASH");
+    u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_NONSTANDARD), "TX_NONSTANDARD");
     /* the older values have to stay the same for existing users */
     u_assert_int_eq(BTC_TX_WITNESS_V0_SCRIPTHASH, 6);
     u_assert_int_eq(BTC_TX_WITNESS_V1_TAPROOT, 7);
@@ -650,7 +734,7 @@ void test_taproot_bip86()
     char str[128];
     size_t i;
 
-    u_assert_int_eq(btc_hdnode_deserialize(bip86_root_key, &btc_chainparams_main, &root), true);
+    u_assert_int_eq(btc_hdnode_deserialize(bip86_root_xprv, &btc_chainparams_main, &root), true);
     u_assert_int_eq(btc_hdnode_deserialize(bip86_account_xprv, &btc_chainparams_main, &account), true);
     u_assert_int_eq(btc_hdnode_deserialize(bip86_account_xpub, &btc_chainparams_main, &account_pub), true);
     u_assert_int_eq(btc_hdnode_has_privkey(&account_pub), false);
@@ -658,6 +742,10 @@ void test_taproot_bip86()
     u_assert_int_eq(btc_hd_generate_key(&node, "m/86'/0'/0'", root.private_key, root.chain_code, false), true);
     u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str)), true);
     u_assert_str_eq(str, bip86_account_xprv);
+    u_assert_int_eq(btc_hdnode_serialize_public(&node, &btc_chainparams_main, str, sizeof(str)), true);
+    u_assert_str_eq(str, bip86_account_xpub);
+    u_assert_int_eq(btc_hdnode_serialize_public(&root, &btc_chainparams_main, str, sizeof(str)), true);
+    u_assert_str_eq(str, bip86_root_xpub);
 
     for (i = 0; i < COUNT(bip86_addresses); i++) {
         const char* path = bip86_addresses[i].path;
@@ -667,6 +755,10 @@ void test_taproot_bip86()
 
         /* from the root key, from the account's private key, and from its public key */
         u_assert_int_eq(btc_hd_generate_key(&node, path, root.private_key, root.chain_code, false), true);
+        u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str)), true);
+        u_assert_str_eq(str, bip86_addresses[i].xprv);
+        u_assert_int_eq(btc_hdnode_serialize_public(&node, &btc_chainparams_main, str, sizeof(str)), true);
+        u_assert_str_eq(str, bip86_addresses[i].xpub);
         u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, sizeof(str)), true);
         u_assert_str_eq(str, bip86_addresses[i].address);
         u_assert_int_eq(btc_hd_generate_key(&node, account_path, account.private_key, account.chain_code, false), true);
@@ -687,4 +779,475 @@ void test_taproot_bip86()
     memset(&node, 0, sizeof(node));
     u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, sizeof(str)), false);
     u_assert_str_eq(str, "");
+}
+
+/* sign with the tweaked private key, verify with the output key */
+void test_taproot_tweaked_signature()
+{
+    uint8_t key[32], tweaked[32], internal_key[32], output_key[32], expected[32], root[32], sig[64], expected_sig[64];
+    uint256 hash;
+    size_t i;
+    int j;
+
+    for (i = 0; i < COUNT(bip341_inputs); i++) {
+        const btc_bool has_root = bytes_from_hex(root, 32, bip341_inputs[i].merkle_root);
+        const char* witness = bip341_inputs[i].witness;
+        uint8_t data[64];
+
+        u_assert_int_eq(bytes_from_hex(key, 32, bip341_inputs[i].private_key), 1);
+        u_assert_int_eq(bytes_from_hex(expected, 32, bip341_inputs[i].internal_key), 1);
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, internal_key, NULL), true);
+        u_assert_mem_eq(internal_key, expected, 32);
+
+        memcpy(data, internal_key, 32);
+        memcpy(data + 32, root, 32);
+        btc_tagged_hash("TapTweak", data, has_root ? 64 : 32, hash);
+        u_assert_int_eq(bytes_from_hex(expected, 32, bip341_inputs[i].tweak), 1);
+        u_assert_mem_eq(hash, expected, 32);
+
+        cstring* sigmsg = cstr_from_hex(bip341_inputs[i].sigmsg);
+        btc_tagged_hash("TapSighash", (const uint8_t*)sigmsg->str, sigmsg->len, hash);
+        cstr_free(sigmsg, true);
+        u_assert_int_eq(bytes_from_hex(expected, 32, bip341_inputs[i].sighash), 1);
+        u_assert_mem_eq(hash, expected, 32);
+
+        /* the witness is the signature and the hash type, if that isn't 0 */
+        char sig_hex[129] = {0};
+        u_assert_int_eq(strlen(witness), bip341_inputs[i].hashtype ? 130 : 128);
+        strncat(sig_hex, witness, 128);
+        u_assert_int_eq(bytes_from_hex(expected_sig, 64, sig_hex), 1);
+        u_assert_int_eq(btc_taproot_tweak_privkey(key, has_root ? root : NULL, tweaked), true);
+        u_assert_int_eq(btc_ecc_schnorr_sign(tweaked, hash, NULL, sig), true);
+        u_assert_mem_eq(sig, expected_sig, 64);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, has_root ? root : NULL, output_key, NULL), true);
+        u_assert_int_eq(btc_ecc_schnorr_verify(output_key, hash, sig), true);
+        u_assert_int_eq(btc_ecc_schnorr_verify(internal_key, hash, sig), false);
+    }
+
+    /* like key_tests.cpp in Bitcoin Core: the keys of BIP340, each one with 10 Merkle roots */
+    for (i = 0; i < COUNT(bip340_vectors) && bip340_vectors[i].private_key[0]; i++) {
+        u_assert_int_eq(bytes_from_hex(key, 32, bip340_vectors[i].private_key), 1);
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, internal_key, NULL), true);
+        for (j = 0; j < 10; j++) {
+            const uint8_t* merkle_root = j ? root : NULL;
+            u_assert_int_eq(btc_random_bytes(root, 32, 0), true);
+            u_assert_int_eq(btc_random_bytes(hash, 32, 0), true);
+            u_assert_int_eq(btc_taproot_tweak_privkey(key, merkle_root, tweaked), true);
+            u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, merkle_root, output_key, NULL), true);
+            u_assert_int_eq(btc_ecc_schnorr_sign(tweaked, hash, NULL, sig), true);
+            u_assert_int_eq(btc_ecc_schnorr_verify(output_key, hash, sig), true);
+        }
+    }
+    u_assert_int_eq(i, 4);
+}
+
+/* output keys that commit to scripts */
+void test_taproot_commitment()
+{
+    uint8_t output_key[32], expected[32], hash[32];
+    int bad_count = 0, script_count = 0;
+    size_t i;
+    int j;
+
+    for (i = 0; i < COUNT(bip341_outputs); i++) {
+        struct tree tree = {0};
+        u_assert_int_eq(bytes_from_hex(output_key, 32, bip341_outputs[i].output_key), 1);
+        for (j = 0; j < bip341_outputs[i].leaf_count; j++) {
+            const struct bip341_leaf* leaf = &bip341_outputs[i].leaves[j];
+            cstring* script = cstr_from_hex(leaf->script);
+            tapleaf_hash(leaf->version, script, hash);
+            cstr_free(script, true);
+            u_assert_int_eq(bytes_from_hex(expected, 32, leaf->leaf_hash), 1);
+            u_assert_mem_eq(hash, expected, 32);
+            tree_add(&tree, leaf->depth, hash);
+            u_assert_int_eq(control_block_fits(output_key, leaf->control_block, leaf->script), 1);
+        }
+        if (j) {
+            u_assert_int_eq(tree_root(&tree) != NULL, 1);
+            u_assert_int_eq(bytes_from_hex(expected, 32, bip341_outputs[i].merkle_root), 1);
+            u_assert_mem_eq(tree_root(&tree), expected, 32);
+        }
+    }
+
+    for (i = 0; i < COUNT(core_spends); i++) {
+        const struct core_spend* spend = &core_spends[i];
+        if (!spend->script[0])
+            continue;
+        vector* outputs = outputs_from_hex(spend->spent_outputs);
+        u_assert_int_eq(outputs != NULL, 1);
+        const cstring* script_pubkey = ((btc_tx_out*)vector_idx(outputs, spend->index))->script_pubkey;
+        const int is_taproot = btc_script_classify(script_pubkey, NULL) == BTC_TX_WITNESS_V1_TAPROOT;
+        const int fits = is_taproot &&
+                         control_block_fits((const uint8_t*)script_pubkey->str + 2, spend->control_block, spend->script);
+        vector_free(outputs, true);
+        if (fits != (spend->result != CORE_SPEND_BAD_CONTROL_BLOCK))
+            printf("core_spends[%d], %s\n", (int)i, spend->comment);
+        u_assert_int_eq(is_taproot, 1);
+        u_assert_int_eq(fits, spend->result != CORE_SPEND_BAD_CONTROL_BLOCK);
+        bad_count += !fits;
+        script_count++;
+    }
+    u_assert_int_eq(bad_count > 0 && script_count > bad_count, 1);
+}
+
+/* the x-only key of a key in a descriptor, see struct descriptor_leaf */
+static btc_bool descriptor_key(const char* key, int index, uint8_t* xonly)
+{
+    const size_t len = strlen(key);
+    btc_hdnode node, child;
+    char str[128] = {0}, path[64] = "m";
+    btc_key privkey;
+
+    if (len == 64)
+        return bytes_from_hex(xonly, 32, key) && btc_ecc_verify_xonly_pubkey(xonly);
+    if (len == 66) {
+        uint8_t compressed[33];
+        if (!bytes_from_hex(compressed, 33, key) || !btc_ecc_verify_pubkey(compressed, true))
+            return false;
+        memcpy(xonly, compressed + 1, 32);
+        return true;
+    }
+    if (strncmp(key, "xprv", 4) && strncmp(key, "xpub", 4))
+        return btc_privkey_decode_wif(key, &btc_chainparams_main, &privkey) &&
+               btc_ecc_get_xonly_pubkey(privkey.privkey, xonly, NULL);
+
+    const size_t key_len = strcspn(key, "/");
+    if (key_len >= sizeof(str))
+        return false;
+    memcpy(str, key, key_len);
+    if (!btc_hdnode_deserialize(str, &btc_chainparams_main, &node))
+        return false;
+    if (key[key_len]) {
+        /* "*" is only at the end, or before the last character */
+        const btc_bool is_public = !btc_hdnode_has_privkey(&node);
+        const char* rest = key + key_len;
+        const size_t fixed = strcspn(rest, "*");
+        if (snprintf(path, sizeof(path), "m%.*s", (int)fixed, rest) >= (int)sizeof(path) - 8)
+            return false;
+        if (rest[fixed])
+            snprintf(path + strlen(path), 8, "%d%s", index, rest + fixed + 1);
+        if (!btc_hd_generate_key(&child, path, is_public ? node.public_key : node.private_key, node.chain_code, is_public))
+            return false;
+        node = child;
+    }
+    if (btc_hdnode_has_privkey(&node))
+        return btc_ecc_get_xonly_pubkey(node.private_key, xonly, NULL);
+    memcpy(xonly, node.public_key + 1, 32);
+    return true;
+}
+
+static int compare_keys(const void* a, const void* b)
+{
+    return memcmp(a, b, 32);
+}
+
+/* returns NULL if there is something wrong with the keys */
+static cstring* descriptor_leaf_script(const struct descriptor_leaf* leaf, int index)
+{
+    uint8_t keys[TAPROOT_MAX_KEYS][32];
+    uint256 hash;
+    uint160 hash160;
+    cstring* script = cstr_new_sz(128);
+    size_t count, i;
+
+    for (count = 0; leaf->keys[count]; count++) {
+        if (!descriptor_key(leaf->keys[count], index, keys[count])) {
+            cstr_free(script, true);
+            return NULL;
+        }
+    }
+    if (!strcmp(leaf->type, "sortedmulti_a"))
+        qsort(keys, count, 32, compare_keys);
+
+    if (!strcmp(leaf->type, "pkh")) {
+        btc_hash_sngl_sha256(keys[0], 32, hash);
+        btc_ripemd160(hash, sizeof(hash), hash160);
+        btc_script_build_p2pkh(script, hash160);
+        return script;
+    }
+    if (!strcmp(leaf->type, "l:pk")) {
+        btc_script_append_op(script, OP_IF);
+        btc_script_append_op(script, OP_0);
+        btc_script_append_op(script, OP_ELSE);
+    }
+    for (i = 0; i < count; i++) {
+        btc_script_append_pushdata(script, keys[i], 32);
+        btc_script_append_op(script, i ? OP_CHECKSIGADD : OP_CHECKSIG);
+    }
+    if (!strcmp(leaf->type, "l:pk"))
+        btc_script_append_op(script, OP_ENDIF);
+    if (leaf->threshold) {
+        btc_script_append_op(script, btc_encode_op_n(leaf->threshold));
+        btc_script_append_op(script, OP_NUMEQUAL);
+    }
+    return script;
+}
+
+/* the output script of a descriptor is the expected one */
+static int descriptor_is_correct(const struct descriptor* desc, int index)
+{
+    uint8_t key[32];
+    struct tree tree = {0};
+    int i;
+
+    for (i = 0; i < desc->leaf_count; i++) {
+        uint256 hash;
+        cstring* script = descriptor_leaf_script(&desc->leaves[i], index);
+        if (!script)
+            return 0;
+        tapleaf_hash(0xc0, script, hash);
+        cstr_free(script, true);
+        tree_add(&tree, desc->leaves[i].depth, hash);
+    }
+    if (!descriptor_key(desc->key, index, key) || !tree_root(&tree) != !desc->leaf_count ||
+        (!desc->raw && !btc_taproot_tweak_pubkey(key, tree_root(&tree), key, NULL)))
+        return 0;
+
+    cstring* built = cstr_new_sz(34);
+    int ret = btc_script_build_witnessprogram(built, 1, key, 32) && cstr_is_hex(built, desc->scripts[index]);
+    cstr_free(built, true);
+    return ret;
+}
+
+void test_taproot_descriptors()
+{
+    /* BIP386, invalid: an uncompressed private and public key */
+    static const char uncompressed_wif[] = "5KYZdUEo39z3FPrtuX2QbbwGnNP5zTd7yyr2SC1j299sBCnWjss";
+    static const char uncompressed_pubkey[] = "04a34b99f22c790c4e36b2b3c2c35a36db06226e41c692fc82b8b56ac1c540c5bd"
+                                              "5b8dec5235a0fa8722476c7709c02559e3aa73aa03918ba2d492eea75abea235";
+    char address[BTC_ADDRESS_MAX_SIZE];
+    btc_key key;
+    btc_pubkey pubkey;
+    size_t i;
+    int index;
+
+    for (i = 0; i < COUNT(descriptors); i++) {
+        for (index = 0; index < (int)COUNT(descriptors[i].scripts) && descriptors[i].scripts[index]; index++) {
+            const int correct = descriptor_is_correct(&descriptors[i], index);
+            if (!correct)
+                printf("descriptors[%d], %s, %s, script %d\n", (int)i, descriptors[i].source, descriptors[i].key, index);
+            u_assert_int_eq(correct, 1);
+        }
+        u_assert_int_eq(index == 1 || index == 3, 1);
+    }
+
+    u_assert_int_eq(btc_privkey_decode_wif(uncompressed_wif, &btc_chainparams_main, &key), false);
+    btc_pubkey_init(&pubkey);
+    u_assert_int_eq(bytes_from_hex(pubkey.pubkey, 65, uncompressed_pubkey), 1);
+    u_assert_int_eq(btc_pubkey_is_valid(&pubkey), true);
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_main, address), false);
+}
+
+/* a tree with a hidden branch, script_standard_tests.cpp in Bitcoin Core, and
+   the address of the script OP_1, test_framework/address.py */
+void test_taproot_core_trees()
+{
+    static const char hidden[] = "686bd8afc06d4296d2356974739204780594eff7a260aa362aea6b656170fe31";
+    static const struct descriptor_leaf leaf_1 = {.type = "pk", .keys = {"c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"}};
+    static const struct descriptor_leaf leaf_2 = {.type = "pk", .keys = {"f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"}};
+    char address[BTC_ADDRESS_MAX_SIZE];
+    uint8_t key[32];
+    uint256 hash;
+    struct tree tree = {0};
+    cstring* script;
+
+    script = descriptor_leaf_script(&leaf_2, 0);
+    u_assert_int_eq(script != NULL, 1);
+    tapleaf_hash(0xc0, script, hash);
+    cstr_free(script, true);
+    tree_add(&tree, 2, hash);
+    u_assert_int_eq(bytes_from_hex(hash, 32, hidden), 1);
+    tree_add(&tree, 2, hash);
+    u_assert_int_eq(tree_root(&tree) == NULL, 1); /* not complete */
+    script = descriptor_leaf_script(&leaf_1, 0);
+    u_assert_int_eq(script != NULL, 1);
+    tapleaf_hash(0xc0, script, hash);
+    cstr_free(script, true);
+    tree_add(&tree, 1, hash);
+
+    u_assert_int_eq(bytes_from_hex(key, 32, "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"), 1);
+    u_assert_int_eq(btc_taproot_tweak_pubkey(key, tree_root(&tree), key, NULL), true);
+    u_assert_int_eq(btc_p2tr_addr_from_output_key(key, &btc_chainparams_main, address), true);
+    u_assert_str_eq(address, "bc1pj6gaw944fy0xpmzzu45ugqde4rz7mqj5kj0tg8kmr5f0pjq8vnaqgynnge");
+
+    script = cstr_from_hex("51");
+    tapleaf_hash(0xc0, script, hash);
+    cstr_free(script, true);
+    memset(key, 0, 32);
+    key[31] = 1;
+    u_assert_int_eq(btc_taproot_tweak_pubkey(key, hash, key, NULL), true);
+    u_assert_int_eq(btc_p2tr_addr_from_output_key(key, &btc_chainparams_regtest, address), true);
+    u_assert_str_eq(address, "bcrt1p9yfmy5h72durp7zrhlw9lf7jpwjgvwdg0jr0lqmmjtgg83266lqsekaqka");
+}
+
+static const btc_chainparams* chain_by_name(const char* name)
+{
+    if (!strcmp(name, "main"))
+        return &btc_chainparams_main;
+    if (!strcmp(name, "regtest"))
+        return &btc_chainparams_regtest;
+    /* testnet4 and signet have the same addresses as testnet */
+    return !strcmp(name, "test") || !strcmp(name, "testnet4") || !strcmp(name, "signet") ? &btc_chainparams_test : NULL;
+}
+
+/* 1 if the address is valid. Then script_hex is the output script, unless it's NULL. */
+static int address_is_valid(const char* address, const btc_chainparams* chain, const char* script_hex)
+{
+    btc_tx* tx = btc_tx_new();
+    int ret = btc_tx_add_address_out(tx, chain, 1000, address);
+    if (ret && script_hex)
+        ret = cstr_is_hex(((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey, script_hex);
+    btc_tx_free(tx);
+    return ret;
+}
+
+/* 1 if the output script gives the address */
+static int script_has_address(const char* script_hex, const btc_chainparams* chain, const char* address)
+{
+    char str[128] = "";
+    cstring* script = cstr_from_hex(script_hex);
+    const uint8_t* data = (const uint8_t*)script->str;
+    switch (btc_script_classify(script, NULL)) {
+    case BTC_TX_PUBKEYHASH:
+        btc_p2pkh_addr_from_hash160(data + 3, chain, str, sizeof(str));
+        break;
+    case BTC_TX_SCRIPTHASH:
+        btc_p2sh_addr_from_hash160(data + 2, chain, str, sizeof(str));
+        break;
+    case BTC_TX_WITNESS_V1_TAPROOT:
+        btc_p2tr_addr_from_output_key(data + 2, chain, str);
+        break;
+    default:
+        btc_segwit_addr_encode(str, chain->bech32_hrp, data[0] ? data[0] - 0x50 : 0, data + 2, script->len - 2);
+    }
+    cstr_free(script, true);
+    return !strcmp(str, address);
+}
+
+/* the addresses and private keys of key_io_tests.cpp in Bitcoin Core */
+void test_core_key_io()
+{
+    static const btc_chainparams* chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    int taproot_count = 0, wif_count = 0;
+    btc_key key;
+    uint8_t expected[32];
+    char str[128];
+    size_t i, j;
+
+    for (i = 0; i < COUNT(key_io_valid); i++) {
+        const struct key_io* k = &key_io_valid[i];
+        const btc_chainparams* chain = chain_by_name(k->chain);
+        const btc_chainparams* other = chain == &btc_chainparams_main ? &btc_chainparams_test : &btc_chainparams_main;
+        u_assert_int_eq(chain != NULL, 1);
+
+        if (k->is_privkey) {
+            /* keys for uncompressed public keys are refused, see btc_privkey_decode_wif */
+            u_assert_int_eq(btc_privkey_decode_wif(k->str, chain, &key), k->is_compressed);
+            u_assert_int_eq(btc_privkey_decode_wif(k->str, other, &key), false);
+            u_assert_int_eq(address_is_valid(k->str, chain, NULL), 0);
+            if (k->is_compressed) {
+                size_t len = sizeof(str);
+                u_assert_int_eq(bytes_from_hex(expected, 32, k->payload), 1);
+                u_assert_int_eq(btc_privkey_decode_wif(k->str, chain, &key), true);
+                u_assert_mem_eq(key.privkey, expected, 32);
+                u_assert_int_eq(btc_privkey_encode_wif(&key, chain, str, &len), true);
+                u_assert_str_eq(str, k->str);
+                wif_count++;
+            }
+            continue;
+        }
+
+        const int valid = address_is_valid(k->str, chain, k->payload) && script_has_address(k->payload, chain, k->str);
+        if (!valid)
+            printf("key_io_valid[%d], %s\n", (int)i, k->str);
+        u_assert_int_eq(valid, 1);
+        u_assert_int_eq(address_is_valid(k->str, other, NULL), 0);
+        u_assert_int_eq(btc_privkey_decode_wif(k->str, chain, &key), false);
+        taproot_count += strlen(k->payload) == 68 && !strncmp(k->payload, "5120", 4);
+
+        /* upper case is allowed for Bech32, but it means something else in Base58 */
+        u_assert_int_eq(strlen(k->str) < sizeof(str), 1);
+        strcpy(str, k->str);
+        for (j = 0; str[j]; j++) {
+            if ((str[j] >= 'a' && str[j] <= 'z') || (str[j] >= 'A' && str[j] <= 'Z'))
+                str[j] ^= 0x20;
+        }
+        u_assert_int_eq(address_is_valid(str, chain, k->any_case ? k->payload : NULL), k->any_case);
+    }
+    u_assert_int_eq(taproot_count, 8);
+    u_assert_int_eq(wif_count > 0, 1);
+
+    for (i = 0; i < COUNT(key_io_invalid); i++) {
+        for (j = 0; j < COUNT(chains); j++) {
+            const int refused = !address_is_valid(key_io_invalid[i], chains[j], NULL) &&
+                                !btc_privkey_decode_wif(key_io_invalid[i], chains[j], &key);
+            if (!refused)
+                printf("key_io_invalid[%d], %s\n", (int)i, key_io_invalid[i]);
+            u_assert_int_eq(refused, 1);
+        }
+    }
+}
+
+/* Addresses in the functional tests of Bitcoin Core that aren't in BIP173, BIP350 or key_io_*.json */
+void test_core_addresses()
+{
+    static const struct {
+        const char* chain;
+        const char* address;
+        const char* script; /* NULL: invalid */
+    } addresses[] = {
+        /* rpc_validateaddress.py */
+        {"main", "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3", "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"},
+        {"main", "bc1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvses5wp4dt", "0020000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433"},
+        {"main", "bc1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvses7epu4h", "5120000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433"},
+        {"main", "bc1pfeessrawgf", "51024e73"},
+        {"main", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5", NULL},
+        {"main", "BC13W508D6QEJXTDG4Y5R3ZARVARY0C5XW7KN40WF2", NULL},
+        {"main", "bc1rw5uspcuh", NULL},
+        {"main", "bc10w508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kw5rljs90", NULL},
+        {"main", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3t4", NULL},
+        {"main", "bc1zw508d6qejxtdg4y5r3zarvaryvqyzf3du", NULL},
+        {"test", "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sL5k7", NULL},
+        {"test", "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3pjxtptv", NULL},
+        /* rpc_decodescript.json, test_framework/segwit_addr.py */
+        {"regtest", "bcrt1pamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhqz6nvlh", "5120eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+        {"regtest", "bcrt1pamhqk96edn", "5102eeee"},
+        {"regtest", "bcrt1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqc8gma6", "512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"},
+        /* rpc_invalid_address_message.py, which doesn't list the scripts */
+        {"regtest", "bcrt1qtmp74ayg7p24uslctssvjm06q5phz4yrxucgnv", ""},
+        {"regtest", "bcrt1p424qxxyd0r", ""},
+        {"regtest", "BCRT1QPLMTZKC2XHARPPZDLNPAQL78RSHJ68U33RAH7R", ""},
+        {"regtest", "bcrt1qdg3myrgvzw7ml9q0ejxhlkyxm7vl9r56yzkfgvzclrf4hkpx9yfqhpsuks", ""},
+        {"regtest", "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn", ""},
+        {"regtest", "bcrt1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqdmchcc", NULL},
+        {"regtest", "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7k35mrzd", NULL},
+        {"regtest", "bcrt130xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqynjegk", NULL},
+        {"regtest", "bcrt1s0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v8n0nx0muaewav25430mtr", NULL},
+        {"regtest", "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kqqq5k3my", NULL},
+        {"regtest", "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7k7grplx", NULL},
+        {"regtest", "bcrt1q049edschfnwystcqnsvyfpj23mpsg3jcedq9xv049edschfnwystcqnsvyfpj23mpsg3jcedq9xv049edschfnwystcqnsvyfpj23m", NULL},
+        {"regtest", "bcrt1q049edschfnwystcqnsvyfpj23mpsg3jcedq9xv", NULL},
+        {"regtest", "BCRT1QPLMTZKC2XHARPPZDLNPAQL78RSHJ68U32RAH7R", NULL},
+        {"regtest", "bcrt1qax9suht3qv95sw33xavx8crpxduefdrsvgsklu", NULL},
+        {"regtest", "bcrtq049ldschfnwystcqnsvyfpj23mpsg3jcedq9xv", NULL},
+        {"regtest", "bcrt1q04oldschfnwystcqnsvyfpj23mpsg3jcedq9xv", NULL},
+        {"regtest", "bcrt1qdg3myrgvzw7ml8q0ejxhlkyxn7vl9r56yzkfgvzclrf4hkpx9yfqhpsuks", NULL},
+        {"regtest", "bcrt1ptmp74ayg7p24uslctssvjm06q5phz4yrxucgnv", NULL},
+        {"regtest", "17VZNX1SN5NtKa8UQFxwQbFeFc3iqRYhem", NULL},
+        {"regtest", "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJJfn", NULL},
+        {"regtest", "2VKf7XKMrp4bVNVmuRbyCewkP8FhGLP2E54LHDPakr9Sq5mtU2", NULL},
+        {"regtest", "asfah14i8fajz0123f", NULL},
+        {"regtest", "1q049ldschfnwystcqnsvyfpj23mpsg3jcedq9xv", NULL},
+    };
+    size_t i;
+
+    for (i = 0; i < COUNT(addresses); i++) {
+        const char* script = addresses[i].script;
+        const int valid = address_is_valid(addresses[i].address, chain_by_name(addresses[i].chain), script && script[0] ? script : NULL);
+        if (valid != (script != NULL))
+            printf("%s\n", addresses[i].address);
+        u_assert_int_eq(valid, script != NULL);
+        if (script && script[0])
+            u_assert_int_eq(script_has_address(script, chain_by_name(addresses[i].chain), addresses[i].address), 1);
+    }
 }
