@@ -64,7 +64,7 @@ Facts
 | Size | 1.38 MB of code and tables, or 147 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 2.6 KB of stack and 2.2 KB of heap | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
-| Tests | The unit tests execute 92% of the lines and 83% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST and RFC 4231, and the addresses, private keys and some of the Taproot spends of Bitcoin Core's tests | [test/](test/) |
+| Tests | The unit tests execute 92% of the lines and 83% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST and RFC 4231, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](#test-vectors-for-taproot) | [test/](test/) |
 | Fuzzing | Five targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
 | CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
 
@@ -177,7 +177,36 @@ ctest --output-on-failure
 
 `ctest` runs the unit tests (`./tests`) and, if Python 3 is available, the CLI tests (`tooltests.py`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
 
-The vectors for Taproot, addresses and private keys are in `test/taproot_vectors.h`. `test/make_taproot_vectors.py` downloads them from fixed versions of the BIPs and of Bitcoin Core, checks their SHA256 and writes this file. It's only needed to change them.
+#### Test vectors for Taproot
+
+The unit tests use the official vectors for all parts of Taproot that libbtc has:
+
+| Source | Tested |
+|---|---|
+| BIP340 | All 19 signatures. The 4 with a message that isn't 32 bytes long only test the libsecp256k1 in libbtc, because Bitcoin signs hashes |
+| BIP341 | Output keys, addresses, script trees, control blocks, signature hashes, and the complete signed transaction, byte for byte |
+| BIP86, BIP386, BIP387 | Keys, addresses and output scripts |
+| BIP371, BIP373 | Keys, script trees and signatures in the PSBTs. libbtc can't read PSBTs, so `make_taproot_vectors.py` takes them apart |
+| Bitcoin Core | `script_assets_test.json`: 2,230 valid and invalid spends of Taproot outputs, and 771 spends of other outputs, which must not be taken for Taproot |
+| Bitcoin Core | 3 spends from the main network, the hashes of script trees, descriptors, addresses and private keys from the other tests |
+
+BIP342 has no vectors of its own, the spends of Bitcoin Core cover it.
+
+All spends of `script_assets_test.json` together are 6.7 MB of C code. The repository only has the smallest ones of each kind (237 spends, without two kinds that are too large), and CI also runs the tests with all of them. To do that yourself:
+
+```
+python3 test/make_taproot_vectors.py --all all_vectors.h
+cmake -S . -B build -DTAPROOT_VECTORS=all_vectors.h
+```
+
+`make_taproot_vectors.py` also writes `test/taproot_vectors.h`. It downloads the vectors from fixed versions of the BIPs and of Bitcoin Core, and checks their SHA256.
+
+What these tests can't check:
+
+* **The result of a script.** libbtc has no script interpreter. The tests check that a script belongs to the output, and each signature in it. If a spend is only invalid because of another rule of the script, they don't notice it.
+* **Signatures with an annex**, which libbtc doesn't support. The tests only check that the script belongs to the output.
+* **Spends with the rules of Taproot switched off.** `make_taproot_vectors.py` leaves them out, because they are always valid.
+* **MuSig2 and Miniscript**, which libbtc doesn't have.
 
 #### Live network test
 
