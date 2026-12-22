@@ -120,19 +120,9 @@ static int spend_is_complete(const char* tx_hex, const char* outputs_hex, int in
     return ret;
 }
 
-/* The hashes of a script tree. libbtc can't create script trees yet, but with
-   btc_tagged_hash everything is there to check the output keys. */
-static void tapleaf_hash(int version, const cstring* script, uint256 hash)
-{
-    cstring* data = cstr_new_sz(script->len + 8);
-    cstr_append_c(data, (char)version);
-    ser_varlen(data, (uint32_t)script->len);
-    cstr_append_buf(data, script->str, script->len);
-    btc_tagged_hash("TapLeaf", (const uint8_t*)data->str, data->len, hash);
-    cstr_free(data, true);
-}
-
-/* out can be a or b */
+/* The hash of two branches of a script tree. libbtc can't create script trees yet, but
+   with btc_tapleaf_hash and btc_tagged_hash everything is there to check the output keys.
+   out can be a or b. */
 static void tapbranch_hash(const uint8_t* a, const uint8_t* b, uint8_t* out)
 {
     uint8_t data[64];
@@ -182,7 +172,7 @@ static int control_block_fits(const uint8_t* output_key, const char* control_hex
         uint8_t key[32];
         int parity;
         size_t pos;
-        tapleaf_hash(block[0] & 0xfe, script, hash);
+        btc_tapleaf_hash(block[0] & 0xfe, script, hash);
         for (pos = 33; pos < control->len; pos += 32)
             tapbranch_hash(hash, block + pos, hash);
         ret = btc_taproot_tweak_pubkey(block + 1, hash, key, &parity) &&
@@ -855,7 +845,7 @@ void test_taproot_commitment()
         for (j = 0; j < bip341_outputs[i].leaf_count; j++) {
             const struct bip341_leaf* leaf = &bip341_outputs[i].leaves[j];
             cstring* script = cstr_from_hex(leaf->script);
-            tapleaf_hash(leaf->version, script, hash);
+            u_assert_int_eq(btc_tapleaf_hash((uint8_t)leaf->version, script, hash), true);
             cstr_free(script, true);
             u_assert_int_eq(bytes_from_hex(expected, 32, leaf->leaf_hash), 1);
             u_assert_mem_eq(hash, expected, 32);
@@ -995,7 +985,7 @@ static int descriptor_is_correct(const struct descriptor* desc, int index)
         cstring* script = descriptor_leaf_script(&desc->leaves[i], index);
         if (!script)
             return 0;
-        tapleaf_hash(0xc0, script, hash);
+        btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash);
         cstr_free(script, true);
         tree_add(&tree, desc->leaves[i].depth, hash);
     }
@@ -1053,7 +1043,7 @@ void test_taproot_core_trees()
 
     script = descriptor_leaf_script(&leaf_2, 0);
     u_assert_int_eq(script != NULL, 1);
-    tapleaf_hash(0xc0, script, hash);
+    u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash), true);
     cstr_free(script, true);
     tree_add(&tree, 2, hash);
     u_assert_int_eq(bytes_from_hex(hash, 32, hidden), 1);
@@ -1061,7 +1051,7 @@ void test_taproot_core_trees()
     u_assert_int_eq(tree_root(&tree) == NULL, 1); /* not complete */
     script = descriptor_leaf_script(&leaf_1, 0);
     u_assert_int_eq(script != NULL, 1);
-    tapleaf_hash(0xc0, script, hash);
+    u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash), true);
     cstr_free(script, true);
     tree_add(&tree, 1, hash);
 
@@ -1071,7 +1061,7 @@ void test_taproot_core_trees()
     u_assert_str_eq(address, "bc1pj6gaw944fy0xpmzzu45ugqde4rz7mqj5kj0tg8kmr5f0pjq8vnaqgynnge");
 
     script = cstr_from_hex("51");
-    tapleaf_hash(0xc0, script, hash);
+    u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, hash), true);
     cstr_free(script, true);
     memset(key, 0, 32);
     key[31] = 1;
@@ -1452,7 +1442,7 @@ void test_taproot_sighash()
     btc_tx_free(tx);
 }
 
-/* 1 if the signature is valid, checked with the hash of libbtc */
+/* 1 if the signature is valid, checked with the hash of libbtc. The control block is not checked. */
 static int core_spend_is_valid(const struct core_spend* spend)
 {
     btc_tx* tx = tx_from_hex(spend->tx);
@@ -1467,11 +1457,24 @@ static int core_spend_is_valid(const struct core_spend* spend)
         (sig->len == 64 || (sig->len == 65 && sig->str[64] != SIGHASH_DEFAULT))) {
         const int hashtype = sig->len == 65 ? (uint8_t)sig->str[64] : SIGHASH_DEFAULT;
         const btc_tx_out* out = vector_idx(spent, spend->index);
-        const btc_bool has_hash = btc_tx_sighash_taproot(tx, spent, NULL, spend->index, hashtype, hash);
-        if (btc_tx_sighash_taproot(tx, spent, &cache, spend->index, hashtype, hash_cached) != has_hash || memcmp(hash, hash_cached, 32))
+        uint8_t key[32];
+        btc_bool has_hash, has_hash_cached;
+        if (spend->script[0]) {
+            cstring* script = cstr_from_hex(spend->script);
+            uint256 leaf_hash;
+            btc_bool ok = bytes_from_hex(key, 32, spend->key) && btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, leaf_hash);
+            has_hash = ok && btc_tx_sighash_tapscript(tx, spent, NULL, spend->index, hashtype, leaf_hash, spend->codesep_pos, hash);
+            has_hash_cached = ok && btc_tx_sighash_tapscript(tx, spent, &cache, spend->index, hashtype, leaf_hash, spend->codesep_pos, hash_cached);
+            cstr_free(script, true);
+        } else {
+            memcpy(key, out->script_pubkey->str + 2, 32);
+            has_hash = btc_tx_sighash_taproot(tx, spent, NULL, spend->index, hashtype, hash);
+            has_hash_cached = btc_tx_sighash_taproot(tx, spent, &cache, spend->index, hashtype, hash_cached);
+        }
+        if (has_hash != has_hash_cached || (has_hash && memcmp(hash, hash_cached, 32)))
             ret = -1;
         else
-            ret = has_hash && btc_ecc_schnorr_verify((const uint8_t*)out->script_pubkey->str + 2, hash, (const uint8_t*)sig->str);
+            ret = has_hash && btc_ecc_schnorr_verify(key, hash, (const uint8_t*)sig->str);
     }
     cstr_free(sig, true);
     if (spent)
@@ -1481,23 +1484,74 @@ static int core_spend_is_valid(const struct core_spend* spend)
     return ret;
 }
 
-/* signatures of Bitcoin Core for spends with the key */
-void test_taproot_core_key_spends()
+/* signatures of Bitcoin Core, with the key and with scripts */
+void test_taproot_core_signatures()
 {
-    int valid_count = 0, invalid_count = 0;
+    int hashtypes[2] = {0, 0}, invalid[2] = {0, 0}, codesep_count = 0, long_script_count = 0;
     size_t i;
     for (i = 0; i < COUNT(core_spends); i++) {
         const struct core_spend* spend = &core_spends[i];
-        if (spend->script[0])
-            continue;
         const int valid = core_spend_is_valid(spend);
+        if (spend->result == CORE_SPEND_BAD_CONTROL_BLOCK)
+            continue; /* the signature can be valid, test_taproot_commitment has these spends */
         if (valid != (spend->result == CORE_SPEND_VALID)) {
             printf("core_spends[%d], %s\n", (int)i, spend->comment);
             u_assert_int_eq(0, 1);
         }
-        valid_count += valid;
-        invalid_count += !valid;
+        const int path = spend->script[0] != 0;
+        const char* hashtype = strlen(spend->sig) == 130 ? spend->sig + 128 : "00";
+        if (valid)
+            hashtypes[path] |= 1 << ((hashtype[1] - '0') + (hashtype[0] == '8' ? 4 : 0));
+        invalid[path] += !valid;
+        codesep_count += valid && spend->codesep_pos != BTC_TAPSCRIPT_NO_CODESEPARATOR;
+        long_script_count += valid && strlen(spend->script) >= 2 * 253;
     }
-    u_assert_int_eq(valid_count >= 7, 1); /* one for each hash type */
-    u_assert_int_eq(invalid_count > 0, 1);
+    /* bits 0 to 3 are the hash types 0 to 3, bits 5 to 7 are 0x81 to 0x83 */
+    u_assert_int_eq(hashtypes[0], 0xef);
+    u_assert_int_eq(hashtypes[1], 0xef);
+    u_assert_int_eq(invalid[0] > 0 && invalid[1] > 0, 1);
+    u_assert_int_eq(codesep_count >= 4 && long_script_count >= 2, 1);
+}
+
+void test_taproot_tapscript_sighash()
+{
+    uint256 leaf_hash, hash, other;
+    vector* spent;
+    int version;
+    btc_tx* tx = bip341_tx(&spent);
+    u_assert_int_eq(tx != NULL, 1);
+    cstring* script = cstr_from_hex("51");
+
+    /* only even versions, and not 0x50, the first byte of an annex */
+    for (version = 0; version < 256; version++) {
+        const int valid = !(version & 1) && version != 0x50;
+        memset(leaf_hash, 0xab, sizeof(leaf_hash));
+        u_assert_int_eq(btc_tapleaf_hash((uint8_t)version, script, leaf_hash), valid);
+        u_assert_int_eq(is_zero(leaf_hash, sizeof(leaf_hash)), !valid);
+    }
+    u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, NULL, leaf_hash), false);
+    u_assert_int_eq(is_zero(leaf_hash, sizeof(leaf_hash)), 1);
+    u_assert_int_eq(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, leaf_hash), true);
+    cstr_free(script, true);
+
+    /* the path, the script and the position of OP_CODESEPARATOR change the hash */
+    u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 0, SIGHASH_ALL, leaf_hash, 0, hash), true);
+    u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, NULL, 0, SIGHASH_ALL, other), true);
+    u_assert_int_eq(memcmp(hash, other, 32) != 0, 1);
+    u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 0, SIGHASH_ALL, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR, other), true);
+    u_assert_int_eq(memcmp(hash, other, 32) != 0, 1);
+    leaf_hash[31] ^= 1;
+    u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 0, SIGHASH_ALL, leaf_hash, 0, other), true);
+    u_assert_int_eq(memcmp(hash, other, 32) != 0, 1);
+
+    /* no leaf hash, and the same errors as for the key path */
+    memset(hash, 0xab, sizeof(hash));
+    u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 0, SIGHASH_ALL, NULL, 0, hash), false);
+    u_assert_int_eq(is_zero(hash, sizeof(hash)), 1);
+    memset(hash, 0xab, sizeof(hash));
+    u_assert_int_eq(btc_tx_sighash_tapscript(tx, spent, NULL, 0, 4, leaf_hash, 0, hash), false);
+    u_assert_int_eq(is_zero(hash, sizeof(hash)), 1);
+
+    vector_free(spent, true);
+    btc_tx_free(tx);
 }

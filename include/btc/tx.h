@@ -118,6 +118,15 @@ LIBBTC_API btc_bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const
 //!returns false (and a zeroed hash) if it fails
 LIBBTC_API btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash);
 
+//!codesep_pos if no OP_CODESEPARATOR was executed
+#define BTC_TAPSCRIPT_NO_CODESEPARATOR 0xffffffff
+
+//!the hash that is signed to spend a Taproot output with a script (BIP342), fails like btc_tx_sighash_taproot
+//!leaf_hash: the hash of the script, see btc_tapleaf_hash
+//!codesep_pos: position of the last OP_CODESEPARATOR that is executed before the signature is checked.
+//!Every opcode counts as one, also a push with its data, and the first one has the position 0
+LIBBTC_API btc_bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint256 leaf_hash, uint32_t codesep_pos, uint256 hash);
+
 //!add an output for a P2PKH, P2SH or segwit (all witness versions) address
 //!returns true if, and only if, the output has been added
 LIBBTC_API btc_bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);

@@ -21,10 +21,11 @@ libbtc can't read descriptors, so they are split into keys and leaves here.
 Those with MuSig2 keys or with other scripts than in descriptor_leaf() are left out.
 
 script_assets_test.json has more than 2,000 cases, and most of them need a script
-interpreter. Usable without one are spends without annex, with the key path or
-with a script of the form <x-only key> OP_CHECKSIG. From these, the table has one
-valid spend for each path and hash type, and one invalid spend for each path and
-kind of error. --all writes all of them, for a local run.
+interpreter. Usable without one are spends without annex, with the key path or with
+a script that checks one signature, see checksig_script(). From these, the table has
+one valid spend for each path and hash type, and one invalid spend for each path and
+kind of error. For scripts with OP_CODESEPARATOR, it has one of each for every
+position. --all writes all of them, for a local run.
 """
 
 import csv, hashlib, io, json, os, re, sys, urllib.request
@@ -178,6 +179,8 @@ struct core_spend {
     const char* sig;
     const char* script; /* "" for the key path */
     const char* control_block;
+    const char* key;       /* the x-only key in the script that checks the signature */
+    uint32_t codesep_pos;  /* 0xffffffff without OP_CODESEPARATOR */
 };
 """
 
@@ -439,6 +442,24 @@ def key_io_valid(cases):
     } for string, payload, info in cases]
 
 
+def checksig_script(script, choice):
+    """The key that checks the signature, and the position of the last OP_CODESEPARATOR
+    that is executed before, counted in opcodes. choice are the witness items between the
+    signature and the script. Returns None for a script that isn't supported."""
+    match = re.fullmatch(rb"(?:\x20(.{32})(?:\xac|\xad\x51)|\x00\x20(.{32})\xba\x51\x87)\xab?", script, re.S)
+    if match and not choice:
+        return match.group(1) or match.group(2), 0xffffffff
+    # <data> DROP IF CODESEPARATOR <key> ELSE CODESEPARATOR <key> ENDIF CHECKSIG
+    match = re.fullmatch(rb"(.+)\x75\x63\xab\x20(.{32})\x67\xab\x20(.{32})\x68\xac", script, re.S)
+    if match and choice in ([b""], [b"\x01"]):
+        push = match.group(1)
+        prefix = {0x4c: 2, 0x4d: 3}.get(push[0], 1)
+        size = int.from_bytes(push[1:prefix], "little") if prefix > 1 else push[0]
+        if len(push) == prefix + size:
+            return (match.group(2), 3) if choice[0] else (match.group(3), 6)
+    return None
+
+
 def core_spends(cases, write_all):
     found = []
     for case in cases:
@@ -449,12 +470,15 @@ def core_spends(cases, write_all):
             if result not in case or case[result]["scriptSig"]:
                 continue
             witness = [bytes.fromhex(item) for item in case[result]["witness"]]
-            if len(witness) == 1:
-                script = control = b""
-            elif len(witness) == 3 and witness[2][:1] and witness[2][0] & 0xfe == 0xc0 \
-                    and len(witness[1]) == 34 and witness[1][0] == 0x20 and witness[1][33] == 0xac:
-                script, control = witness[1:]
-            else:
+            script = control = key = b""
+            codesep_pos = 0xffffffff
+            if len(witness) >= 3 and witness[-1][:1] and witness[-1][0] & 0xfe == 0xc0:
+                script, control = witness[-2:]
+                found_key = checksig_script(script, witness[1:-2])
+                if not found_key:
+                    continue
+                key, codesep_pos = found_key
+            elif len(witness) != 1:
                 continue
             # hash types are part of some comments: keypath_unk_hashtype_6e
             kind = re.sub(r"_[0-9a-f]{1,2}$", "", case["comment"])
@@ -465,7 +489,11 @@ def core_spends(cases, write_all):
                 value = "CORE_SPEND_BAD_CONTROL_BLOCK"
             else:
                 value = "CORE_SPEND_BAD_SIGNATURE"
-            found.append(((value, bool(script), kind), len(case["prevouts"]) == 1, {
+            path = 0 if not script else 1
+            if codesep_pos != 0xffffffff:
+                # the length of a script with 253 bytes or more is serialized with 3 bytes
+                path, kind = 2 + codesep_pos, len(script) >= 253
+            found.append(((value, path, kind), len(case["prevouts"]) == 1, {
                 "comment": case["comment"],
                 "result": value,
                 "tx": case["tx"],
@@ -474,6 +502,8 @@ def core_spends(cases, write_all):
                 "sig": witness[0].hex(),
                 "script": script.hex(),
                 "control_block": control.hex(),
+                "key": key.hex(),
+                "codesep_pos": codesep_pos,
             }))
     if write_all:
         return [row for _, _, row in found]

@@ -737,7 +737,8 @@ static const uint8_t* taproot_output_key(const btc_tx_out* tx_out)
     return (const uint8_t*)script->str + 2;
 }
 
-btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash)
+/* leaf_hash is NULL for the key path */
+static btc_bool sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint8_t* leaf_hash, uint32_t codesep_pos, uint256 hash)
 {
     const int base_type = hashtype & ~SIGHASH_ANYONECANPAY;
     const btc_bool anyone_can_pay = hashtype != base_type;
@@ -773,7 +774,7 @@ btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, c
     }
     if (base_type == SIGHASH_DEFAULT || base_type == SIGHASH_ALL)
         btc_sha256_update(&ctx, cache->outputs, sizeof(cache->outputs));
-    btc_sha256_update_le(&ctx, 0, 1); /* spend type: key path, no annex */
+    btc_sha256_update_le(&ctx, leaf_hash ? 2 : 0, 1); /* spend type, the lowest bit is for an annex */
     if (anyone_can_pay) {
         sha256_update_outpoint(&ctx, tx_in);
         sha256_update_output(&ctx, spent);
@@ -789,8 +790,28 @@ btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, c
         btc_sha256_final(&single, single_hash);
         btc_sha256_update(&ctx, single_hash, sizeof(single_hash));
     }
+    if (leaf_hash) {
+        btc_sha256_update(&ctx, leaf_hash, BTC_HASH_LENGTH);
+        btc_sha256_update_le(&ctx, 0, 1); /* key version */
+        btc_sha256_update_le(&ctx, codesep_pos, 4);
+    }
     btc_sha256_final(&ctx, hash);
     return true;
+}
+
+btc_bool btc_tx_sighash_taproot(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, uint256 hash)
+{
+    return sighash_taproot(tx, spent_outputs, cache, index, hashtype, NULL, 0, hash);
+}
+
+btc_bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, int hashtype, const uint256 leaf_hash, uint32_t codesep_pos, uint256 hash)
+{
+    if (!leaf_hash) {
+        /* not a key path hash by accident */
+        btc_hash_clear(hash);
+        return false;
+    }
+    return sighash_taproot(tx, spent_outputs, cache, index, hashtype, leaf_hash, codesep_pos, hash);
 }
 
 btc_bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen)

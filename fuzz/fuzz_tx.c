@@ -14,6 +14,7 @@
 #include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
+#include <btc/taproot.h>
 #include <btc/tx.h>
 #include <btc/vector.h>
 
@@ -150,14 +151,24 @@ static void sha256_and_free(cstring* s, uint256 out)
     cstr_free(s, true);
 }
 
-/* SigMsg and the tagged hash as in BIP341, returns false if there is no valid hash */
-static int reference_sighash_taproot(const btc_tx* tx, const vector* spent, size_t index, int hashtype, uint256 out)
+/* the start of a tagged hash */
+static void append_tag(cstring* s, const char* name)
+{
+    uint256 tag;
+    btc_sha256_raw((const uint8_t*)name, strlen(name), tag);
+    ser_u256(s, tag);
+    ser_u256(s, tag);
+}
+
+/* SigMsg and the tagged hash as in BIP341, returns false if there is no valid hash.
+   leaf_script is NULL for the key path, otherwise the extension of BIP342 is added. */
+static int reference_sighash_taproot(const btc_tx* tx, const vector* spent, size_t index, int hashtype, cstring* leaf_script, uint32_t codesep_pos, uint256 out)
 {
     const btc_tx_in* in = vector_idx(tx->vin, index);
     const btc_tx_out* spent_out = vector_idx(spent, index);
     const int type = hashtype & 3, anyone = hashtype & 0x80;
-    const uint8_t epoch = 0, hashtype_byte = (uint8_t)hashtype, spend_type = 0;
-    uint256 tag, part;
+    const uint8_t zero = 0, hashtype_byte = (uint8_t)hashtype, spend_type = leaf_script ? 2 : 0, leaf_version = 0xc0;
+    uint256 part;
     size_t i;
 
     if ((hashtype & ~0x83) || hashtype == 0x80 || (type == 3 && index >= tx->vout->len))
@@ -166,10 +177,8 @@ static int reference_sighash_taproot(const btc_tx* tx, const vector* spent, size
         return false;
 
     cstring* s = cstr_new_sz(0);
-    btc_sha256_raw((const uint8_t*)"TapSighash", 10, tag);
-    ser_u256(s, tag);
-    ser_u256(s, tag);
-    ser_bytes(s, &epoch, 1);
+    append_tag(s, "TapSighash");
+    ser_bytes(s, &zero, 1);
     ser_bytes(s, &hashtype_byte, 1);
     ser_s32(s, tx->version);
     ser_u32(s, tx->locktime);
@@ -210,6 +219,16 @@ static int reference_sighash_taproot(const btc_tx* tx, const vector* spent, size
         sha256_and_free(output, part);
         ser_u256(s, part);
     }
+    if (leaf_script) {
+        cstring* leaf = cstr_new_sz(0);
+        append_tag(leaf, "TapLeaf");
+        ser_bytes(leaf, &leaf_version, 1);
+        ser_varstr(leaf, leaf_script);
+        sha256_and_free(leaf, part);
+        ser_u256(s, part);
+        ser_bytes(s, &zero, 1);
+        ser_u32(s, codesep_pos);
+    }
     sha256_and_free(s, out);
     return true;
 }
@@ -239,22 +258,31 @@ static vector* make_spent_outputs(const btc_tx* tx, size_t index, const uint8_t*
     return spent;
 }
 
-static void check_sighash_taproot(const btc_tx* tx, size_t index)
+static void check_sighash_taproot(const btc_tx* tx, cstring* script, size_t index)
 {
     /* the last one is arbitrary */
     const int hashtypes[] = {0, 1, 2, 3, 0x81, 0x82, 0x83, (int)tx->locktime};
     const btc_tx_in* in = vector_idx(tx->vin, index);
     vector* spent = make_spent_outputs(tx, index, in->prevout.hash);
     btc_tx_sighash_cache cache;
+    uint256 leaf_hash;
+    FUZZ_CHECK(btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, leaf_hash));
     FUZZ_CHECK(btc_tx_sighash_cache_init(&cache, tx, spent));
 
     for (size_t i = 0; i < sizeof(hashtypes) / sizeof(hashtypes[0]); i++) {
         /* the last input can have any script */
         for (size_t j = index;; j = tx->vin->len - 1) {
             uint256 hash, cached, expected = {0};
-            const int ok = reference_sighash_taproot(tx, spent, j, hashtypes[i], expected);
+            const int ok = reference_sighash_taproot(tx, spent, j, hashtypes[i], NULL, 0, expected);
             FUZZ_CHECK((btc_tx_sighash_taproot(tx, spent, NULL, j, hashtypes[i], hash) != 0) == ok);
             FUZZ_CHECK((btc_tx_sighash_taproot(tx, spent, &cache, j, hashtypes[i], cached) != 0) == ok);
+            FUZZ_CHECK(memcmp(hash, expected, sizeof(hash)) == 0);
+            FUZZ_CHECK(memcmp(cached, expected, sizeof(cached)) == 0);
+
+            const uint32_t codesep_pos = i ? tx->locktime : BTC_TAPSCRIPT_NO_CODESEPARATOR;
+            FUZZ_CHECK(reference_sighash_taproot(tx, spent, j, hashtypes[i], script, codesep_pos, expected) == ok);
+            FUZZ_CHECK((btc_tx_sighash_tapscript(tx, spent, NULL, j, hashtypes[i], leaf_hash, codesep_pos, hash) != 0) == ok);
+            FUZZ_CHECK((btc_tx_sighash_tapscript(tx, spent, &cache, j, hashtypes[i], leaf_hash, codesep_pos, cached) != 0) == ok);
             FUZZ_CHECK(memcmp(hash, expected, sizeof(hash)) == 0);
             FUZZ_CHECK(memcmp(cached, expected, sizeof(cached)) == 0);
             if (j == tx->vin->len - 1)
@@ -345,7 +373,7 @@ static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
         cstring* script = tx->vout->len > 0 ? ((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey :
                                               ((btc_tx_in*)vector_idx(tx->vin, 0))->script_sig;
         check_sighash(tx, script, index);
-        check_sighash_taproot(tx, index);
+        check_sighash_taproot(tx, script, index);
         /* an input that doesn't exist */
         FUZZ_CHECK(!btc_tx_sighash(tx, script, tx->vin->len, SIGHASH_ALL, 0, SIGVERSION_BASE, hash));
         check_sign(copy, script, index);
