@@ -10,8 +10,12 @@
 #include <assert.h>
 
 #include <btc/cstr.h>
+#include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/utils.h>
+
+#include "../src/crypto_common.h"
+#include "utest.h"
 
 void test_serialize()
 {
@@ -87,3 +91,117 @@ void test_serialize()
     assert(deser_s32(&i32, &buf3) == false);
 }
 
+/* Compares with fixed bytes. Writing and reading a value again would also succeed
+   if both used the byte order of the CPU. */
+void test_byte_order()
+{
+    static const unsigned char bytes[9] = {0xff, 0x81, 0x92, 0xa3, 0xb4, 0xc5, 0xd6, 0xe7, 0xf8};
+    unsigned char out[10];
+
+    /* p + 1: works for addresses that are not aligned */
+    u_assert_int_eq(read_le16(bytes + 1), 0x9281);
+    u_assert_int_eq(read_le32(bytes + 1) == 0xb4a39281, 1);
+    u_assert_int_eq(read_be32(bytes + 1) == 0x8192a3b4, 1);
+    u_assert_int_eq(read_le64(bytes + 1) == 0xf8e7d6c5b4a39281, 1);
+    u_assert_int_eq(read_be64(bytes + 1) == 0x8192a3b4c5d6e7f8, 1);
+
+    /* and never writes more bytes than the number has */
+#define CHECK_WRITE(FUNCTION, VALUE, SIZE)              \
+    do {                                                \
+        memset(out, 0xee, sizeof(out));                 \
+        FUNCTION(out + 1, VALUE);                       \
+        u_assert_mem_eq(out + 1, bytes + 1, SIZE);      \
+        u_assert_int_eq(out[0], 0xee);                  \
+        u_assert_int_eq(out[1 + SIZE], 0xee);           \
+    } while (0)
+    CHECK_WRITE(write_le16, 0x9281, 2);
+    CHECK_WRITE(write_le32, 0xb4a39281, 4);
+    CHECK_WRITE(write_be32, 0x8192a3b4, 4);
+    CHECK_WRITE(write_le64, 0xf8e7d6c5b4a39281, 8);
+    CHECK_WRITE(write_be64, 0x8192a3b4c5d6e7f8, 8);
+#undef CHECK_WRITE
+}
+
+void test_serialize_byte_order()
+{
+    /* everything is little endian on the wire, see the P2P documentation of Bitcoin */
+    static const uint8_t expected[] = {
+        0x02, 0x01,                                     /* u16 */
+        0x04, 0x03, 0x02, 0x81,                         /* u32 */
+        0xfe, 0xff, 0xff, 0xff,                         /* s32 */
+        0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x81, /* u64 */
+        0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, /* s64 */
+        0xfc,                                           /* varlen: 252, 253, 0x1234, 0x12345 */
+        0xfd, 0xfd, 0x00,
+        0xfd, 0x34, 0x12,
+        0xfe, 0x45, 0x23, 0x01, 0x00};
+    cstring* s = cstr_new_sz(64);
+    ser_u16(s, 0x0102);
+    ser_u32(s, 0x81020304);
+    ser_s32(s, -2);
+    ser_u64(s, 0x8102030405060708);
+    ser_s64(s, -2);
+    ser_varlen(s, 252);
+    ser_varlen(s, 253);
+    ser_varlen(s, 0x1234);
+    ser_varlen(s, 0x12345);
+    u_assert_int_eq(s->len, sizeof(expected));
+    u_assert_mem_eq(s->str, expected, sizeof(expected));
+    cstr_free(s, true);
+
+    uint16_t u16;
+    uint32_t u32;
+    int32_t s32;
+    uint64_t u64;
+    int64_t s64;
+    struct const_buffer buf = {expected, sizeof(expected)};
+    u_assert_int_eq(deser_u16(&u16, &buf) && u16 == 0x0102, 1);
+    u_assert_int_eq(deser_u32(&u32, &buf) && u32 == 0x81020304, 1);
+    u_assert_int_eq(deser_s32(&s32, &buf) && s32 == -2, 1);
+    u_assert_int_eq(deser_u64(&u64, &buf) && u64 == 0x8102030405060708, 1);
+    u_assert_int_eq(deser_s64(&s64, &buf) && s64 == -2, 1);
+    u_assert_int_eq(deser_varlen(&u32, &buf) && u32 == 252, 1);
+    u_assert_int_eq(deser_varlen(&u32, &buf) && u32 == 253, 1);
+    u_assert_int_eq(deser_varlen(&u32, &buf) && u32 == 0x1234, 1);
+    u_assert_int_eq(deser_varlen(&u32, &buf) && u32 == 0x12345, 1);
+    u_assert_int_eq(buf.len, 0);
+
+    /* a buffer that is too short changes neither the value nor the position */
+    buf.p = expected;
+    buf.len = 1;
+    u_assert_int_eq(deser_u16(&u16, &buf), false);
+    u_assert_int_eq(u16, 0x0102);
+    u_assert_int_eq(buf.len, 1);
+}
+
+/* the length in front of the data in a script is little endian too */
+void test_pushdata_byte_order()
+{
+    static const struct {
+        size_t len;
+        uint8_t prefix[5];
+        size_t prefix_len;
+    } pushes[] = {
+        {75, {75}, 1},
+        {76, {OP_PUSHDATA1, 76}, 2},
+        {0x0102, {OP_PUSHDATA2, 0x02, 0x01}, 3},
+        {0x010203, {OP_PUSHDATA4, 0x03, 0x02, 0x01, 0x00}, 5},
+    };
+    for (size_t i = 0; i < sizeof(pushes) / sizeof(pushes[0]); i++) {
+        uint8_t* data = calloc(1, pushes[i].len);
+        cstring* script = cstr_new_sz(16);
+        btc_script_append_pushdata(script, data, pushes[i].len);
+        const int prefix_ok = script->len == pushes[i].prefix_len + pushes[i].len &&
+                              !memcmp(script->str, pushes[i].prefix, pushes[i].prefix_len);
+
+        /* reading it again gives the same length */
+        vector* ops = vector_new(1, btc_script_op_free_cb);
+        const int parsed_ok = btc_script_get_ops(script, ops) && ops->len == 1 &&
+                              ((btc_script_op*)vector_idx(ops, 0))->datalen == pushes[i].len;
+        vector_free(ops, true);
+        cstr_free(script, true);
+        free(data);
+        u_assert_int_eq(prefix_ok, 1);
+        u_assert_int_eq(parsed_ok, 1);
+    }
+}

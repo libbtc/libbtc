@@ -49,6 +49,9 @@ extern void test_cstr();
 extern void test_buffer();
 extern void test_utils();
 extern void test_serialize();
+extern void test_byte_order();
+extern void test_serialize_byte_order();
+extern void test_pushdata_byte_order();
 extern void test_memory();
 extern void test_random();
 extern void test_bitcoin_hash();
@@ -151,6 +154,9 @@ int main()
     u_run_test(test_cstr);
     u_run_test(test_buffer);
     u_run_test(test_serialize);
+    u_run_test(test_byte_order);
+    u_run_test(test_serialize_byte_order);
+    u_run_test(test_pushdata_byte_order);
 
     u_run_test(test_memory);
     u_run_test(test_random);
