@@ -311,3 +311,12 @@ void btc_sha256_raw(const uint8_t* data, size_t len, uint8_t digest[BTC_SHA256_D
     btc_sha256_update(&ctx, data, len);
     btc_sha256_final(&ctx, digest);
 }
+
+void btc_sha256_init_tagged(btc_sha256_ctx* ctx, const char* tag)
+{
+    uint8_t tag_hash[BTC_SHA256_DIGEST_LENGTH];
+    btc_sha256_raw((const uint8_t*)tag, strlen(tag), tag_hash);
+    btc_sha256_init(ctx);
+    btc_sha256_update(ctx, tag_hash, sizeof(tag_hash));
+    btc_sha256_update(ctx, tag_hash, sizeof(tag_hash));
+}

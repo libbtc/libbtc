@@ -8,8 +8,10 @@
 
 #include <btc/chainparams.h>
 #include <btc/cstr.h>
+#include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/serialize.h>
+#include <btc/sha2.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 #include <btc/vector.h>
@@ -133,4 +135,48 @@ void test_taproot_pay_to_address()
         check_address(bip341_outputs[i].address, bip341_outputs[i].script);
     for (i = 0; i < COUNT(bip86_addresses); i++)
         check_address(bip86_addresses[i].address, bip86_addresses[i].script);
+}
+
+void test_taproot_tagged_hash()
+{
+    /* the state after the two tag hashes, constants from libsecp256k1 (schnorrsig/main_impl.h) */
+    static const struct {
+        const char* tag;
+        uint32_t state[8];
+    } midstates[] = {
+        {"BIP0340/nonce", {0x46615b35, 0xf4bfbff7, 0x9f8dc671, 0x83627ab3, 0x60217180, 0x57358661, 0x21a29e54, 0x68b07b4c}},
+        {"BIP0340/aux", {0x24dd3219, 0x4eba7e70, 0xca0fabb9, 0x0fa3166d, 0x3afbe4b1, 0x4c44df97, 0x4aac2739, 0x249e850a}},
+        {"BIP0340/challenge", {0x9cecba11, 0x23925381, 0x11679112, 0xd1627e0f, 0x97c87550, 0x003cc765, 0x90f61164, 0x33e9b66a}},
+    };
+    btc_sha256_ctx ctx;
+    uint256 hash, hash_parts;
+    size_t i;
+
+    for (i = 0; i < COUNT(midstates); i++) {
+        btc_sha256_init_tagged(&ctx, midstates[i].tag);
+        u_assert_mem_eq(ctx.state, midstates[i].state, sizeof(ctx.state));
+        u_assert_int_eq(ctx.bytes, 64);
+    }
+
+    /* the tweak is the tagged hash of the internal key and the Merkle root, if there is one */
+    for (i = 0; i < COUNT(bip341_outputs); i++) {
+        cstring* data = cstr_from_hex(bip341_outputs[i].internal_key);
+        cstring* root = cstr_from_hex(bip341_outputs[i].merkle_root);
+        cstring* tweak = cstr_from_hex(bip341_outputs[i].tweak);
+
+        btc_sha256_init_tagged(&ctx, "TapTweak");
+        btc_sha256_update(&ctx, (const uint8_t*)data->str, data->len);
+        btc_sha256_update(&ctx, (const uint8_t*)root->str, root->len);
+        btc_sha256_final(&ctx, hash_parts);
+
+        cstr_append_buf(data, root->str, root->len);
+        btc_tagged_hash("TapTweak", (const uint8_t*)data->str, data->len, hash);
+
+        int same = tweak->len == sizeof(hash) && !memcmp(hash, tweak->str, sizeof(hash));
+        cstr_free(data, true);
+        cstr_free(root, true);
+        cstr_free(tweak, true);
+        u_assert_int_eq(same, 1);
+        u_assert_mem_eq(hash_parts, hash, sizeof(hash));
+    }
 }

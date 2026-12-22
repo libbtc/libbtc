@@ -59,6 +59,10 @@ LIBBTC_API void btc_sha256_update(btc_sha256_ctx* ctx, const uint8_t* data, size
 LIBBTC_API void btc_sha256_final(btc_sha256_ctx* ctx, uint8_t digest[BTC_SHA256_DIGEST_LENGTH]);
 LIBBTC_API void btc_sha256_raw(const uint8_t* data, size_t len, uint8_t digest[BTC_SHA256_DIGEST_LENGTH]);
 
+/* starts a tagged hash (BIP340): SHA256(SHA256(tag) || SHA256(tag) || data)
+   continue with update and final, tag is a string like "TapLeaf" */
+LIBBTC_API void btc_sha256_init_tagged(btc_sha256_ctx* ctx, const char* tag);
+
 LIBBTC_API void btc_sha512_init(btc_sha512_ctx* ctx);
 LIBBTC_API void btc_sha512_update(btc_sha512_ctx* ctx, const uint8_t* data, size_t len);
 LIBBTC_API void btc_sha512_final(btc_sha512_ctx* ctx, uint8_t digest[BTC_SHA512_DIGEST_LENGTH]);

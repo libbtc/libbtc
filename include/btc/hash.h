@@ -68,6 +68,15 @@ static inline void btc_hash_sngl_sha256(const unsigned char* datain, size_t leng
     btc_sha256_raw(datain, length, hashout);
 }
 
+//tagged hash (BIP340), tag is a string like "TapTweak"
+static inline void btc_tagged_hash(const char* tag, const unsigned char* datain, size_t length, uint256 hashout)
+{
+    btc_sha256_ctx ctx;
+    btc_sha256_init_tagged(&ctx, tag);
+    btc_sha256_update(&ctx, datain, length);
+    btc_sha256_final(&ctx, hashout);
+}
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_HASH_H__

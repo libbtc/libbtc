@@ -79,6 +79,7 @@ extern void test_sec_script();
 extern void test_sec_btree();
 extern void test_taproot_vectors();
 extern void test_taproot_pay_to_address();
+extern void test_taproot_tagged_hash();
 extern void test_tool();
 
 #ifdef WITH_WALLET
@@ -151,6 +152,7 @@ int main()
 
     u_run_test(test_taproot_vectors);
     u_run_test(test_taproot_pay_to_address);
+    u_run_test(test_taproot_tagged_hash);
 
     u_run_test(test_tool);
 
