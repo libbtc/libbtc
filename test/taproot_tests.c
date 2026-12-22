@@ -1251,3 +1251,113 @@ void test_core_addresses()
             u_assert_int_eq(script_has_address(script, chain_by_name(addresses[i].chain), addresses[i].address), 1);
     }
 }
+
+/* the transaction of BIP341 with its spent outputs, returns NULL if it can't be read */
+static btc_tx* bip341_tx(vector** spent_outputs)
+{
+    btc_tx* tx = tx_from_hex(bip341_transaction.unsigned_tx);
+    *spent_outputs = outputs_from_hex(bip341_transaction.spent_outputs);
+    return *spent_outputs ? tx : NULL;
+}
+
+static int cache_is_bip341(const btc_tx_sighash_cache* cache)
+{
+    btc_tx_sighash_cache expected;
+    return bytes_from_hex(expected.prevouts, 32, bip341_transaction.hash_prevouts) &&
+           bytes_from_hex(expected.amounts, 32, bip341_transaction.hash_amounts) &&
+           bytes_from_hex(expected.script_pubkeys, 32, bip341_transaction.hash_script_pubkeys) &&
+           bytes_from_hex(expected.sequences, 32, bip341_transaction.hash_sequences) &&
+           bytes_from_hex(expected.outputs, 32, bip341_transaction.hash_outputs) &&
+           !memcmp(cache, &expected, sizeof(expected));
+}
+
+/* 1 if it fails, and nothing of the old content is left */
+static int cache_is_refused(const btc_tx* tx, const vector* spent_outputs)
+{
+    btc_tx_sighash_cache cache;
+    memset(&cache, 0xab, sizeof(cache));
+    return !btc_tx_sighash_cache_init(&cache, tx, spent_outputs) && is_zero((const uint8_t*)&cache, sizeof(cache));
+}
+
+void test_taproot_sighash_cache()
+{
+    /* the lengths where the encoding of the length changes */
+    static const size_t script_sizes[] = {0, 1, 252, 253, 254, 65535, 65536, 70000};
+    btc_tx_sighash_cache cache, changed;
+    uint256 hash;
+    vector* spent;
+    size_t i;
+    btc_tx* tx = bip341_tx(&spent);
+    u_assert_int_eq(tx != NULL, 1);
+    u_assert_int_eq(tx->vin->len, 9);
+
+    u_assert_int_eq(btc_tx_sighash_cache_init(&cache, tx, spent), true);
+    u_assert_int_eq(cache_is_bip341(&cache), 1);
+
+    /* signatures don't change the hashes: one cache is enough for all inputs */
+    btc_tx* signed_tx = tx_from_hex(bip341_transaction.signed_tx);
+    u_assert_int_eq(btc_tx_sighash_cache_init(&changed, signed_tx, spent), true);
+    u_assert_mem_eq(&changed, &cache, sizeof(cache));
+    btc_tx_free(signed_tx);
+
+    /* each part of the transaction changes one hash */
+    btc_tx_in* in = vector_idx(tx->vin, 8);
+    btc_tx_out* out = vector_idx(tx->vout, 1);
+    btc_tx_out* spent_out = vector_idx(spent, 8);
+    in->prevout.n ^= 1u << 31;
+    in->sequence ^= 1u << 31;
+    out->value ^= (int64_t)1 << 62;
+    spent_out->value ^= (int64_t)1 << 62;
+    spent_out->script_pubkey->str[33] ^= 1;
+    u_assert_int_eq(btc_tx_sighash_cache_init(&changed, tx, spent), true);
+    u_assert_int_eq(memcmp(changed.prevouts, cache.prevouts, 32) != 0, 1);
+    u_assert_int_eq(memcmp(changed.sequences, cache.sequences, 32) != 0, 1);
+    u_assert_int_eq(memcmp(changed.outputs, cache.outputs, 32) != 0, 1);
+    u_assert_int_eq(memcmp(changed.amounts, cache.amounts, 32) != 0, 1);
+    u_assert_int_eq(memcmp(changed.script_pubkeys, cache.script_pubkeys, 32) != 0, 1);
+
+    /* a missing script, a missing output, and one that is too many */
+    cstring* script = spent_out->script_pubkey;
+    spent_out->script_pubkey = NULL;
+    u_assert_int_eq(cache_is_refused(tx, spent), 1);
+    spent_out->script_pubkey = script;
+    vector_add(spent, NULL);
+    u_assert_int_eq(cache_is_refused(tx, spent), 1);
+    vector_add(tx->vin, btc_tx_in_new());
+    u_assert_int_eq(cache_is_refused(tx, spent), 1);
+    vector_resize(spent, 9);
+    u_assert_int_eq(cache_is_refused(tx, spent), 1);
+    u_assert_int_eq(cache_is_refused(tx, NULL), 1);
+    u_assert_int_eq(cache_is_refused(NULL, spent), 1);
+    btc_tx empty = {0};
+    u_assert_int_eq(cache_is_refused(&empty, spent), 1);
+    empty.vin = tx->vin;
+    u_assert_int_eq(cache_is_refused(&empty, spent), 1);
+    vector_free(spent, true);
+    btc_tx_free(tx);
+
+    for (i = 0; i < COUNT(script_sizes); i++) {
+        tx = btc_tx_new();
+        spent = vector_new(1, free_tx_out);
+        vector_add(tx->vin, btc_tx_in_new());
+        vector_add(tx->vout, btc_tx_out_new());
+        vector_add(spent, btc_tx_out_new());
+        script = cstr_new_sz(script_sizes[i]);
+        while (script->len < script_sizes[i])
+            cstr_append_c(script, (char)script->len);
+        ((btc_tx_out*)vector_idx(spent, 0))->script_pubkey = script;
+        ((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey = script_sizes[i] ? cstr_new_cstr(script) : NULL;
+        u_assert_int_eq(btc_tx_sighash_cache_init(&cache, tx, spent), true);
+
+        cstring* s = cstr_new_sz(16);
+        ser_s64(s, 0);
+        ser_varstr(s, script);
+        btc_hash_sngl_sha256((const uint8_t*)s->str, s->len, hash);
+        u_assert_mem_eq(cache.outputs, hash, 32);
+        btc_hash_sngl_sha256((const uint8_t*)s->str + 8, s->len - 8, hash);
+        u_assert_mem_eq(cache.script_pubkeys, hash, 32);
+        cstr_free(s, true);
+        vector_free(spent, true);
+        btc_tx_free(tx);
+    }
+}

@@ -92,6 +92,25 @@ LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
 
 LIBBTC_API btc_bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
 
+/* The hashes in a Taproot signature (BIP341) that are the same for all inputs. With
+   a cache, they are calculated once per transaction and not once per signature.
+
+   Scripts and witnesses of the inputs are not part of these hashes, so one cache is
+   enough to sign all inputs. After every other change of the transaction or of the
+   spent outputs, it has to be initialized again: with an outdated cache, a signature
+   is invalid, or it signs the old transaction. */
+typedef struct btc_tx_sighash_cache_ {
+    uint256 prevouts;
+    uint256 amounts;
+    uint256 script_pubkeys;
+    uint256 sequences;
+    uint256 outputs;
+} btc_tx_sighash_cache;
+
+//!spent_outputs: the outputs that the transaction spends, one btc_tx_out per input, in the order of the inputs
+//!returns false (and a zeroed cache) if the number of outputs is wrong or if an output has no script
+LIBBTC_API btc_bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const btc_tx* tx, const vector* spent_outputs);
+
 //!add an output for a P2PKH, P2SH or segwit (all witness versions) address
 //!returns true if, and only if, the output has been added
 LIBBTC_API btc_bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);

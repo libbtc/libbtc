@@ -35,6 +35,7 @@
 #include <btc/memory.h>
 #include <btc/segwit_addr.h>
 #include <btc/serialize.h>
+#include <btc/sha2.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 
@@ -666,6 +667,65 @@ out:
     btc_tx_free(tx_tmp);
 
     return ret;
+}
+
+/* Taproot (BIP341) commits to all spent outputs, so there must be one for each input */
+static btc_bool spent_outputs_are_complete(const btc_tx* tx, const vector* spent_outputs)
+{
+    if (!tx || !tx->vin || !tx->vout || !spent_outputs || spent_outputs->len != tx->vin->len)
+        return false;
+    for (size_t i = 0; i < spent_outputs->len; i++) {
+        const btc_tx_out* spent = vector_idx(spent_outputs, i);
+        if (!spent || !spent->script_pubkey)
+            return false;
+    }
+    return true;
+}
+
+static void sha256_update_outpoint(btc_sha256_ctx* ctx, const btc_tx_in* tx_in)
+{
+    btc_sha256_update(ctx, tx_in->prevout.hash, sizeof(tx_in->prevout.hash));
+    btc_sha256_update_le(ctx, tx_in->prevout.n, 4);
+}
+
+static void sha256_update_output(btc_sha256_ctx* ctx, const btc_tx_out* tx_out)
+{
+    btc_sha256_update_le(ctx, (uint64_t)tx_out->value, 8);
+    btc_sha256_update_varstr(ctx, tx_out->script_pubkey);
+}
+
+btc_bool btc_tx_sighash_cache_init(btc_tx_sighash_cache* cache, const btc_tx* tx, const vector* spent_outputs)
+{
+    btc_sha256_ctx prevouts, amounts, script_pubkeys, sequences, outputs;
+    size_t i;
+
+    if (!spent_outputs_are_complete(tx, spent_outputs)) {
+        memset(cache, 0, sizeof(*cache));
+        return false;
+    }
+
+    btc_sha256_init(&prevouts);
+    btc_sha256_init(&amounts);
+    btc_sha256_init(&script_pubkeys);
+    btc_sha256_init(&sequences);
+    for (i = 0; i < tx->vin->len; i++) {
+        const btc_tx_in* tx_in = vector_idx(tx->vin, i);
+        const btc_tx_out* spent = vector_idx(spent_outputs, i);
+        sha256_update_outpoint(&prevouts, tx_in);
+        btc_sha256_update_le(&amounts, (uint64_t)spent->value, 8);
+        btc_sha256_update_varstr(&script_pubkeys, spent->script_pubkey);
+        btc_sha256_update_le(&sequences, tx_in->sequence, 4);
+    }
+    btc_sha256_init(&outputs);
+    for (i = 0; i < tx->vout->len; i++)
+        sha256_update_output(&outputs, vector_idx(tx->vout, i));
+
+    btc_sha256_final(&prevouts, cache->prevouts);
+    btc_sha256_final(&amounts, cache->amounts);
+    btc_sha256_final(&script_pubkeys, cache->script_pubkeys);
+    btc_sha256_final(&sequences, cache->sequences);
+    btc_sha256_final(&outputs, cache->outputs);
+    return true;
 }
 
 btc_bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen)
