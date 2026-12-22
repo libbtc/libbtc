@@ -31,7 +31,6 @@
 #include "btc.h"
 #include "buffer.h"
 #include "cstr.h"
-#include "portable_endian.h"
 #include "sha2.h"
 
 LIBBTC_BEGIN_DECL

@@ -223,7 +223,6 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/hash.h
         include/btc/hmac.h
         include/btc/memory.h
-        include/btc/portable_endian.h
         include/btc/random.h
         include/btc/ripemd160.h
         include/btc/script.h
