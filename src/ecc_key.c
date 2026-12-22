@@ -38,6 +38,7 @@
 #include <btc/random.h>
 #include <btc/ripemd160.h>
 #include <btc/script.h>
+#include <btc/taproot.h>
 #include <btc/utils.h>
 
 
@@ -286,4 +287,17 @@ btc_bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainpara
     uint160 hash160;
     btc_pubkey_get_hash160(pubkey, hash160);
     return btc_p2wpkh_addr_from_hash160(hash160, chain, addrout);
+}
+
+btc_bool btc_pubkey_getaddr_p2tr(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout) {
+    addrout[0] = 0;
+    /* the same rule as for segwit version 0, BIP86 derives compressed public keys */
+    if (!pubkey->compressed || !pubkey_has_valid_header(pubkey))
+        return false;
+
+    /* without the first byte, the public key is x-only */
+    uint8_t output_key[32];
+    if (!btc_taproot_tweak_pubkey(pubkey->pubkey + 1, NULL, output_key, NULL))
+        return false;
+    return btc_p2tr_addr_from_output_key(output_key, chain, addrout);
 }

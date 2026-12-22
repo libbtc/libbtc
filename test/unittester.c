@@ -89,6 +89,8 @@ extern void test_taproot_tweak_invalid();
 extern void test_taproot_tweak_without_context();
 extern void test_taproot_script_type();
 extern void test_taproot_no_ecdsa();
+extern void test_taproot_address();
+extern void test_taproot_bip86();
 extern void test_tool();
 
 #ifdef WITH_WALLET
@@ -171,6 +173,8 @@ int main()
     u_run_test(test_taproot_tweak_without_context);
     u_run_test(test_taproot_script_type);
     u_run_test(test_taproot_no_ecdsa);
+    u_run_test(test_taproot_address);
+    u_run_test(test_taproot_bip86);
 
     u_run_test(test_tool);
 

@@ -6,9 +6,12 @@
 
 /* Taproot (BIP340, BIP341, BIP342, BIP86), checked with official vectors */
 
+#include <btc/base58.h>
+#include <btc/bip32.h>
 #include <btc/chainparams.h>
 #include <btc/cstr.h>
 #include <btc/ecc.h>
+#include <btc/ecc_key.h>
 #include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/random.h>
@@ -580,4 +583,108 @@ void test_taproot_no_ecdsa()
     u_assert_int_eq(res, BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
     u_assert_int_eq(unchanged, 1);
     u_assert_int_eq(derlen == 0 && is_zero(compact, sizeof(compact)) && is_zero(der, sizeof(der)), 1);
+}
+
+void test_taproot_address()
+{
+    static const struct {
+        const btc_chainparams* chain;
+        const char* prefix;
+    } chains[] = {{&btc_chainparams_main, "bc1p"}, {&btc_chainparams_test, "tb1p"}, {&btc_chainparams_regtest, "bcrt1p"}};
+    char address[BTC_ADDRESS_MAX_SIZE];
+    uint8_t key[32];
+    btc_pubkey pubkey;
+    size_t i;
+
+    for (i = 0; i < COUNT(bip341_outputs); i++) {
+        u_assert_int_eq(bytes_from_hex(key, 32, bip341_outputs[i].output_key), 1);
+        u_assert_int_eq(btc_p2tr_addr_from_output_key(key, &btc_chainparams_main, address), true);
+        u_assert_str_eq(address, bip341_outputs[i].address);
+    }
+
+    /* the address of an internal key without scripts, whatever the first byte says about Y */
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    for (i = 0; i < COUNT(bip86_addresses); i++) {
+        u_assert_int_eq(bytes_from_hex(pubkey.pubkey + 1, 32, bip86_addresses[i].internal_key), 1);
+        for (pubkey.pubkey[0] = 2; pubkey.pubkey[0] <= 3; pubkey.pubkey[0]++) {
+            u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_main, address), true);
+            u_assert_str_eq(address, bip86_addresses[i].address);
+        }
+    }
+
+    /* the other networks: paying to the address results in the same output key */
+    u_assert_int_eq(bytes_from_hex(key, 32, bip341_outputs[0].output_key), 1);
+    for (i = 0; i < COUNT(chains); i++) {
+        u_assert_int_eq(btc_p2tr_addr_from_output_key(key, chains[i].chain, address), true);
+        u_assert_int_eq(strncmp(address, chains[i].prefix, strlen(chains[i].prefix)), 0);
+        btc_tx* tx = btc_tx_new();
+        int same = btc_tx_add_address_out(tx, chains[i].chain, 1000, address) &&
+                   cstr_is_hex(((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey, bip341_outputs[0].script);
+        btc_tx_free(tx);
+        u_assert_int_eq(same, 1);
+    }
+
+    /* no address for: an unknown first byte, a key that isn't on the curve, uncompressed keys */
+    pubkey.pubkey[0] = 5;
+    strcpy(address, "x");
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_main, address), false);
+    u_assert_str_eq(address, "");
+    pubkey.pubkey[0] = 2;
+    u_assert_int_eq(bytes_from_hex(pubkey.pubkey + 1, 32, bip340_vectors[5].xonly), 1);
+    strcpy(address, "x");
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_main, address), false);
+    u_assert_str_eq(address, "");
+    size_t len = sizeof(pubkey.pubkey);
+    key[0] = 1;
+    u_assert_int_eq(btc_ecc_get_pubkey(key, pubkey.pubkey, &len, false), true);
+    pubkey.compressed = false;
+    strcpy(address, "x");
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_main, address), false);
+    u_assert_str_eq(address, "");
+}
+
+void test_taproot_bip86()
+{
+    btc_hdnode root, account, account_pub, node;
+    char str[128];
+    size_t i;
+
+    u_assert_int_eq(btc_hdnode_deserialize(bip86_root_key, &btc_chainparams_main, &root), true);
+    u_assert_int_eq(btc_hdnode_deserialize(bip86_account_xprv, &btc_chainparams_main, &account), true);
+    u_assert_int_eq(btc_hdnode_deserialize(bip86_account_xpub, &btc_chainparams_main, &account_pub), true);
+    u_assert_int_eq(btc_hdnode_has_privkey(&account_pub), false);
+
+    u_assert_int_eq(btc_hd_generate_key(&node, "m/86'/0'/0'", root.private_key, root.chain_code, false), true);
+    u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str)), true);
+    u_assert_str_eq(str, bip86_account_xprv);
+
+    for (i = 0; i < COUNT(bip86_addresses); i++) {
+        const char* path = bip86_addresses[i].path;
+        char account_path[16] = "m";
+        u_assert_int_eq(strncmp(path, "m/86'/0'/0'/", 12), 0);
+        strncat(account_path, path + 11, sizeof(account_path) - 2);
+
+        /* from the root key, from the account's private key, and from its public key */
+        u_assert_int_eq(btc_hd_generate_key(&node, path, root.private_key, root.chain_code, false), true);
+        u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, sizeof(str)), true);
+        u_assert_str_eq(str, bip86_addresses[i].address);
+        u_assert_int_eq(btc_hd_generate_key(&node, account_path, account.private_key, account.chain_code, false), true);
+        u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, sizeof(str)), true);
+        u_assert_str_eq(str, bip86_addresses[i].address);
+        u_assert_int_eq(btc_hd_generate_key(&node, account_path, account_pub.public_key, account_pub.chain_code, true), true);
+        u_assert_int_eq(btc_hdnode_has_privkey(&node), false);
+        u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, sizeof(str)), true);
+        u_assert_str_eq(str, bip86_addresses[i].address);
+    }
+
+    /* 62 characters and the NUL */
+    u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, 63), true);
+    u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, 62), false);
+    u_assert_str_eq(str, "");
+    u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, 0), false);
+    u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, NULL, 100), false);
+    memset(&node, 0, sizeof(node));
+    u_assert_int_eq(btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, str, sizeof(str)), false);
+    u_assert_str_eq(str, "");
 }

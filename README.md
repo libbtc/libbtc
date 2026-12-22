@@ -24,7 +24,7 @@ Features
 * ECDSA signing and verification, including recoverable signatures, with libsecp256k1
 * Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking for Taproot (BIP341)
 * BIP32 hierarchical deterministic keys
-* Addresses: P2PKH, P2SH-P2WPKH and P2WPKH from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
+* Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
 * Transactions: create, parse, serialize, and calculate the signature hash (original and SegWit version 0)
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs. For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
 * Scripts: parse, build and find out the type
@@ -37,7 +37,7 @@ A complete library for the same purpose would also have these parts. The list co
 
 | Area | Missing |
 |---|---|
-| Taproot | The Taproot signature hash (BIP341), Tapscript (BIP342), P2TR addresses from a key (BIP86). Only paying to Taproot addresses works |
+| Taproot | The Taproot signature hash (BIP341), Tapscript (BIP342), script trees. Without them, libbtc can create Taproot addresses, but **can't spend from them yet** |
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
 | ECDSA signing | Verifying each new signature as a protection against hardware faults, smaller signatures (low R), a protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
@@ -64,7 +64,7 @@ Facts
 | Size | 1.37 MB of code and tables, or 135 KB with the `small` profile. A program that derives a key and signs a transaction needs 104 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 2.6 KB of stack and 2.2 KB of heap | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 23 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
-| Tests | The unit tests execute 91% of the lines and 80% of the branches of the core. They include the official vectors of BIP32, BIP143, BIP340, BIP350, NIST and RFC 4231 | [test/](test/) |
+| Tests | The unit tests execute 91% of the lines and 80% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341 (keys and addresses), BIP350, NIST and RFC 4231 | [test/](test/) |
 | Fuzzing | Five targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
 | CI | Linux, macOS and Windows. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml) |
 

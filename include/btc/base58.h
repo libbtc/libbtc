@@ -44,6 +44,9 @@ LIBBTC_API int btc_base58_decode(void* bin, size_t* binszp, const char* b58);
 LIBBTC_API btc_bool btc_p2pkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout, int len);
 LIBBTC_API btc_bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char* addrout, int len);
 LIBBTC_API btc_bool btc_p2wpkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout);
+//!output_key is the tweaked key (32 bytes), see btc_taproot_tweak_pubkey. It isn't checked: nobody
+//!can spend from the address of an invalid key. addrout must have room for BTC_ADDRESS_MAX_SIZE bytes
+LIBBTC_API btc_bool btc_p2tr_addr_from_output_key(const uint8_t* output_key, const btc_chainparams* chain, char *addrout);
 
 LIBBTC_END_DECL
 

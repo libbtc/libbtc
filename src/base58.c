@@ -232,3 +232,7 @@ btc_bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams*
 btc_bool btc_p2wpkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout) {
     return btc_segwit_addr_encode(addrout, chain->bech32_hrp, 0, hashin, sizeof(uint160));
 }
+
+btc_bool btc_p2tr_addr_from_output_key(const uint8_t* output_key, const btc_chainparams* chain, char *addrout) {
+    return btc_segwit_addr_encode(addrout, chain->bech32_hrp, 1, output_key, 32);
+}

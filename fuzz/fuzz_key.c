@@ -38,6 +38,19 @@ static int same_node(const btc_hdnode* a, const btc_hdnode* b)
            memcmp(a->public_key, b->public_key, sizeof(a->public_key)) == 0;
 }
 
+/* the Taproot address of a node, from the tweaked private key. A watch-only
+   wallet with the xpub has to get the same address. */
+static void check_p2tr_address(const btc_hdnode* private, const btc_hdnode* public)
+{
+    char address[BTC_ADDRESS_MAX_SIZE], expected[BTC_ADDRESS_MAX_SIZE];
+    uint8_t tweaked[32], output_key[32];
+    FUZZ_CHECK(btc_taproot_tweak_privkey(private->private_key, NULL, tweaked));
+    FUZZ_CHECK(btc_ecc_get_xonly_pubkey(tweaked, output_key, NULL));
+    FUZZ_CHECK(btc_p2tr_addr_from_output_key(output_key, chains[0], expected));
+    FUZZ_CHECK(btc_hdnode_get_p2tr_address(public, chains[0], address, sizeof(address)));
+    FUZZ_CHECK(strcmp(address, expected) == 0);
+}
+
 /* extended keys (xpub, xprv) and private keys in the wallet import format */
 static void check_key_string(const char* str)
 {
@@ -53,6 +66,7 @@ static void check_key_string(const char* str)
             FUZZ_CHECK(btc_ecc_verify_pubkey(node.public_key, true));
             FUZZ_CHECK(!private || btc_ecc_verify_privatekey(node.private_key));
             FUZZ_CHECK(btc_hdnode_get_p2pkh_address(&node, chains[i], again, sizeof(again)));
+            FUZZ_CHECK(btc_hdnode_get_p2tr_address(&node, chains[i], again, sizeof(again)));
         } else {
             FUZZ_CHECK(is_zero(&node, sizeof(node)));
         }
@@ -101,6 +115,7 @@ static void check_keypath(const char* path)
     if (private_ok)
         FUZZ_CHECK(path[0] == 'm' && private.depth <= levels);
     if (public_ok) {
+        check_p2tr_address(&private, &public);
         memset(private.private_key, 0, sizeof(private.private_key));
         FUZZ_CHECK(same_node(&private, &public));
     }
@@ -133,6 +148,8 @@ static void check_derive(const uint8_t* data, size_t size)
         FUZZ_CHECK(!btc_hdnode_public_ckd(&public, index));
     } else {
         FUZZ_CHECK(btc_hdnode_public_ckd(&public, index) == ok);
+        if (ok)
+            check_p2tr_address(&private, &public);
         memset(private.private_key, 0, sizeof(private.private_key));
         FUZZ_CHECK(!ok || same_node(&private, &public));
     }
@@ -157,6 +174,8 @@ static void check_pubkey(const uint8_t* data, size_t size)
     FUZZ_CHECK((btc_pubkey_getaddr_p2pkh(&pubkey, chains[0], str) != 0) == format);
     FUZZ_CHECK((btc_pubkey_getaddr_p2wpkh(&pubkey, chains[0], str) != 0) == (format && pubkey.compressed));
     FUZZ_CHECK((btc_pubkey_getaddr_p2sh_p2wpkh(&pubkey, chains[0], str) != 0) == (format && pubkey.compressed));
+    /* tweaking for Taproot needs a point on the curve */
+    FUZZ_CHECK((btc_pubkey_getaddr_p2tr(&pubkey, chains[0], str) != 0) == (valid && pubkey.compressed));
 }
 
 /* private key, hash and tweak: sign, verify, recover */

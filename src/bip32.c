@@ -263,6 +263,22 @@ btc_bool btc_hdnode_get_p2pkh_address(const btc_hdnode* node, const btc_chainpar
     return btc_p2pkh_addr_from_hash160(hash160, chain, str, strsize);
 }
 
+btc_bool btc_hdnode_get_p2tr_address(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
+{
+    btc_pubkey pubkey;
+    char address[BTC_ADDRESS_MAX_SIZE];
+    if (!str || strsize <= 0)
+        return false;
+    str[0] = 0;
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    memcpy(pubkey.pubkey, node->public_key, BTC_ECKEY_COMPRESSED_LENGTH);
+    if (!btc_pubkey_getaddr_p2tr(&pubkey, chain, address) || strlen(address) >= (size_t)strsize)
+        return false;
+    memcpy(str, address, strlen(address) + 1);
+    return true;
+}
+
 btc_bool btc_hdnode_get_pub_hex(const btc_hdnode* node, char* str, size_t* strsize)
 {
     btc_pubkey pubkey;

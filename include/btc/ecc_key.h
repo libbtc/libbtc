@@ -92,6 +92,8 @@ LIBBTC_API btc_bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint25
 LIBBTC_API btc_bool btc_pubkey_getaddr_p2sh_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
 LIBBTC_API btc_bool btc_pubkey_getaddr_p2pkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
 LIBBTC_API btc_bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
+//Taproot without scripts (BIP86): pubkey is the internal key, the address contains the tweaked key
+LIBBTC_API btc_bool btc_pubkey_getaddr_p2tr(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
 
 LIBBTC_END_DECL
 
