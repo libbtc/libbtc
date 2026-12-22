@@ -23,25 +23,25 @@ matrix:
     include:
       - os: osx
         compiler: clang
-        env: RUN_CTEST="yes" BUILD_CONFIG="-DCMAKE_BUILD_TYPE=Debug"
+        env: RUN_CTEST="yes" BUILD_CONFIG="-DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON"
       - os: osx
         compiler: gcc
-        env: RUN_TOOLTESTS="yes" BUILD_CONFIG=""
+        env: RUN_TOOLTESTS="yes" BUILD_CONFIG="-DWITH_NET=ON -DWITH_WALLET=ON"
       - os: linux
         compiler: gcc
-        env: VALGRIND_UNIT_TESTS="yes" RUN_TOOLTESTS="yes" VALGRIND_TOOLTESTS="yes" SUBMIT_COVERALLS="yes" BUILD_CONFIG=""
+        env: VALGRIND_UNIT_TESTS="yes" RUN_TOOLTESTS="yes" VALGRIND_TOOLTESTS="yes" SUBMIT_COVERALLS="yes" BUILD_CONFIG="-DWITH_NET=ON -DWITH_WALLET=ON"
       - os: linux
         compiler: gcc
-        env: BUILD_CONFIG="-DWITH_WALLET=OFF"
+        env: BUILD_CONFIG="-DWITH_NET=ON"
       - os: linux
         compiler: x86_64-w64-mingw32
-        env: HOST="x86_64-w64-mingw32" CMAKE_SYSTEM="Windows" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" BUILD_CONFIG="-DWITH_NET=OFF"
+        env: HOST="x86_64-w64-mingw32" CMAKE_SYSTEM="Windows" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" BUILD_CONFIG="-DWITH_WALLET=ON"
       - os: linux
         compiler: i686-w64-mingw32
-        env: HOST="i686-w64-mingw32" CMAKE_SYSTEM="Windows" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" BUILD_CONFIG="-DWITH_NET=OFF"
+        env: HOST="i686-w64-mingw32" CMAKE_SYSTEM="Windows" CROSS_COMPILE="yes" RUN_WINE_UNIT_TESTS="yes" BUILD_CONFIG="-DWITH_WALLET=ON"
       - os: linux
         compiler: arm-linux-gnueabihf
-        env: HOST="arm-linux-gnueabihf" CMAKE_SYSTEM="Linux" CROSS_COMPILE="yes"
+        env: HOST="arm-linux-gnueabihf" CMAKE_SYSTEM="Linux" CROSS_COMPILE="yes" BUILD_CONFIG="-DWITH_NET=ON -DWITH_WALLET=ON"
         addons:
           apt:
             packages:

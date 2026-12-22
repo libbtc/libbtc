@@ -31,7 +31,6 @@
 #include <btc/net.h>
 #include <btc/protocol.h>
 #include <btc/serialize.h>
-#include <btc/tool.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 

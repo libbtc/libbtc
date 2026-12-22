@@ -24,27 +24,26 @@
 
 */
 
-#ifndef __LIBBTC_TOOL_H__
-#define __LIBBTC_TOOL_H__
+#ifndef LIBBTC_COMMONTOOLS_H
+#define LIBBTC_COMMONTOOLS_H
 
-#include "btc.h"
-#include "tx.h"
+#include <btc/btc.h>
+#include <btc/chainparams.h>
 
-LIBBTC_BEGIN_DECL
+/* Helpers of bitcointool, also used by the unit tests. They work with strings
+   and print to stdout, so they are not part of the library. */
 
 /* generate the addresses of a given (compressed) hex pubkey, the buffers need BTC_ADDRESS_MAX_SIZE (100) bytes */
-LIBBTC_API btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char *p2wpkh_address);
+btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char *p2wpkh_address);
 
 /* generate the hex publickey from a given WIF private key */
-LIBBTC_API btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout);
+btc_bool pubkey_from_privatekey(const btc_chainparams* chain, const char* privkey_wif, char* pubkey_hex, size_t* sizeout);
 
 /* generate a new private key (WIF and hex, privkey_hex needs 65 bytes or can be NULL) */
-LIBBTC_API btc_bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex);
+btc_bool gen_privatekey(const btc_chainparams* chain, char* privkey_wif, size_t strsize_wif, char* privkey_hex);
 
-LIBBTC_API btc_bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize);
-LIBBTC_API btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser);
-LIBBTC_API btc_bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* keypath, char* extkeyout, size_t extkeyout_size);
+btc_bool hd_gen_master(const btc_chainparams* chain, char* masterkeyhex, size_t strsize);
+btc_bool hd_print_node(const btc_chainparams* chain, const char* nodeser);
+btc_bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* keypath, char* extkeyout, size_t extkeyout_size);
 
-LIBBTC_END_DECL
-
-#endif // __LIBBTC_TOOL_H__
+#endif // LIBBTC_COMMONTOOLS_H

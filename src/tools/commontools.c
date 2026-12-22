@@ -4,33 +4,21 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-#ifdef HAVE_CONFIG_H
-#  include "libbtc-config.h"
-#endif
+#include "commontools.h"
+
 #include <btc/base58.h>
 #include <btc/bip32.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
 #include <btc/memory.h>
-#ifdef WITH_NET
-#include <btc/net.h>
-#endif
 #include <btc/random.h>
-#include <btc/tool.h>
 #include <btc/serialize.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 
-#ifndef _MSC_VER
-#  include <getopt.h>
-#endif
-#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _MSC_VER
-#  include <unistd.h>
-#endif
 
 btc_bool addresses_from_pubkey(const btc_chainparams* chain, const char* pubkey_hex, char* p2pkh_address, char* p2sh_p2wpkh_address, char *p2wpkh_address)
 {

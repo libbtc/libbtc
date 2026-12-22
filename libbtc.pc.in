@@ -3,10 +3,11 @@ exec_prefix=@exec_prefix@
 libdir=@libdir@
 includedir=@includedir@
 
-Name: libbtc
-Description: C library for manipulating bitcoin data structures
-URL: https://github.com/jonasschnelli/libbtc
-Version: @PACKAGE_VERSION@
+Name: lib@NAME@
+Description: @ARG_DESCRIPTION@
+URL: https://github.com/libbtc/libbtc
+Version: @PROJECT_VERSION@
+Requires: @ARG_REQUIRES@
 Cflags: -I${includedir}
-Libs: -L${libdir} -lbtc
-
+Libs: -L${libdir} -l@NAME@
+Libs.private: @ARG_LIBS_PRIVATE@

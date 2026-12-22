@@ -52,7 +52,6 @@ LIBBTC_API char* utils_uint8_to_hex(const uint8_t* bin, size_t l);
 /* does nothing if len is odd */
 LIBBTC_API void utils_reverse_hex(char* h, int len);
 LIBBTC_API void utils_uint256_sethex(char* psz, uint8_t* out);
-LIBBTC_API void* safe_malloc(size_t size);
 LIBBTC_API void btc_cheap_random_bytes(uint8_t* buf, uint32_t len);
 LIBBTC_API void btc_get_default_datadir(cstring *path_out);
 LIBBTC_API void btc_file_commit(FILE *file);

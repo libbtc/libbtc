@@ -245,19 +245,6 @@ void utils_uint256_sethex(char* psz, uint8_t* out)
     }
 }
 
-void* safe_malloc(size_t size)
-{
-    void* result;
-
-    if ((result = malloc(size ? size : 1))) { /* assignment intentional */
-        return (result);
-    } else {
-        fprintf(stderr, "memory overflow: malloc failed in safe_malloc. Exiting Program.\n");
-        exit(-1);
-        return (0);
-    }
-}
-
 void btc_cheap_random_bytes(uint8_t* buf, uint32_t len)
 {
     /* nonces must not be predictable, but they are not worth failing for */

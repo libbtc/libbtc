@@ -34,7 +34,7 @@ Why libbtc?
 Building
 --------
 
-libbtc is built with [CMake](https://cmake.org) (3.13 or newer) and a C99 compiler. libevent is needed only for the networking code (`WITH_NET`, on by default).
+libbtc is built with [CMake](https://cmake.org) (3.13 or newer) and a C99 compiler. libevent is needed only for the networking code (`WITH_NET`, off by default).
 
 ### Install dependencies
 
@@ -67,19 +67,28 @@ Please open a pull request to add the instructions for your system.
 
 ### Compile
 
-The full library, including the CLI tools and the wallet database:
+The core library, `bitcointool` and the unit tests:
 
 ```
 cmake -S . -B build
 cmake --build build -j
 ```
 
-The library (`libbtc.a`), the tools (`bitcointool`, `bitcoin-send-tx`, `bitcoin-spv`) and the unit test binary (`tests`) are placed in `build/`.
+The library (`libbtc.a`), the tool and the unit test binary (`tests`) are placed in `build/`. This build needs no other libraries.
 
-A bare library without wallet, tools and networking (no libevent needed):
+Everything, including the experimental P2P client and wallet:
 
 ```
-cmake -S . -B build -DWITH_WALLET=OFF -DWITH_TOOLS=OFF -DWITH_NET=OFF
+cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON
+cmake --build build -j
+```
+
+This adds `libbtc_net.a`, `libbtc_wallet.a`, `bitcoin-send-tx` and `bitcoin-spv`. [doc/architecture.md](doc/architecture.md) explains the parts and how to link them.
+
+Only the library:
+
+```
+cmake -S . -B build -DWITH_TOOLS=OFF -DBUILD_TESTING=OFF
 cmake --build build -j
 ```
 
@@ -89,11 +98,11 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 
 | Option              | Default          | Description                                                         |
 |---------------------|------------------|---------------------------------------------------------------------|
-| `WITH_WALLET`       | `ON`             | Wallet and database functions                                       |
+| `WITH_NET`          | `OFF`            | Build `libbtc_net`, the P2P and SPV client (experimental, requires libevent) |
+| `WITH_WALLET`       | `OFF`            | Build `libbtc_wallet` (experimental, not for real funds)            |
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
-| `WITH_NET`          | `ON`             | P2P networking code (requires libevent)                             |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
-| `BUILD_SHARED_LIBS` | `OFF`            | Build a shared library instead of a static one                      |
+| `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |
 | `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel`                |
 | `RANDOM_DEVICE`     | `/dev/urandom`   | Device to read random data from                                     |
 | `WITH_SHA256_HW`    | `ON`             | Use the SHA256 instructions of arm64 and x86_64 CPUs, detected at runtime |
@@ -110,10 +119,10 @@ ctest --output-on-failure
 
 #### Live network test
 
-`livetest` tests the networking code against random peers of the Bitcoin network (Linux and macOS). It is built with the tests, but `ctest` doesn't run it, because the result depends on the peers. It is most useful in a build with sanitizers:
+`livetest` tests the networking code against random peers of the Bitcoin network (Linux and macOS). It is built with the tests if `WITH_NET` is on, but `ctest` doesn't run it, because the result depends on the peers. It is most useful in a build with sanitizers:
 
 ```
-CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug
+CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON
 cmake --build build-asan
 build-asan/livetest -n 20
 ```
@@ -126,7 +135,7 @@ Every round connects to 8 new peers from the DNS seed. It either downloads heade
 sudo cmake --install build
 ```
 
-This installs the library, its headers, the CLI tools and a `libbtc.pc` file for pkg-config into `/usr/local`. Choose a different location with `--prefix <dir>`.
+This installs the libraries, their headers, the CLI tools and a `.pc` file for pkg-config for each library into `/usr/local`. Choose a different location with `--prefix <dir>`.
 
 ### Cross-compiling
 
@@ -135,6 +144,7 @@ The `depends/` system builds libevent for another target. Build it for the targe
 ```
 make -C depends HOST=x86_64-w64-mingw32
 cmake -S . -B build-win64 \
+    -DWITH_NET=ON \
     -DCMAKE_SYSTEM_NAME=Windows \
     -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
     -DCMAKE_FIND_ROOT_PATH="$PWD/depends/x86_64-w64-mingw32" \
@@ -197,7 +207,7 @@ Add `--testnet` or `--regtest` to any command to use that network.
 The bitcoin-send-tx CLI
 -----------------------
 
-This tool broadcasts a raw transaction to peers, which it gets from a DNS seed or from a list of IP:port pairs you specify. It connects to up to six peers, sends the transaction to two of them and listens on the others to check whether the transaction gets relayed back.
+Needs a build with `WITH_NET`. This tool broadcasts a raw transaction to peers, which it gets from a DNS seed or from a list of IP:port pairs you specify. It connects to up to six peers, sends the transaction to two of them and listens on the others to check whether the transaction gets relayed back.
 
 ##### Send a raw transaction to random peers on mainnet
 
@@ -214,7 +224,7 @@ This tool broadcasts a raw transaction to peers, which it gets from a DNS seed o
 The bitcoin-spv CLI
 -------------------
 
-A simple SPV client that syncs block headers from the P2P network.
+Needs a build with `WITH_NET`. A simple SPV client that syncs block headers from the P2P network.
 
 ##### Sync to the chain tip, store the headers in headers.db and quit
 

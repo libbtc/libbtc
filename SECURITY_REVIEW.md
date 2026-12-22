@@ -79,7 +79,11 @@ How it was checked:
 * ThreadSanitizer reports data races in the old HMAC code and none in the new code.
 * **Not tested:** the SHA256 instructions of x86_64 on a real CPU. That code compiles and matches the portable version when the instructions are emulated in software. At runtime it is only used if it passes a self test.
 
-### 0.5 Removal of logdb
+### 0.5 Split into three libraries
+
+The networking and wallet code, which contains all open critical and high findings, is not part of `libbtc` any more. It is in `libbtc_net` and `libbtc_wallet`, and both are off by default. See [doc/architecture.md](doc/architecture.md). None of the open findings is fixed by this.
+
+### 0.6 Removal of logdb
 
 `src/logdb` was removed. Nothing used it any more: the wallet writes its own file, and `headersdb.h` only included the headers. It also didn't provide the crash safety it was meant for: a file with one incomplete record at the end was refused as a whole, and nothing was synced to disk.
 

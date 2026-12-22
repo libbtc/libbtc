@@ -26,6 +26,8 @@
 
 #include "libbtc-config.h"
 
+#include "commontools.h"
+
 #include <btc/bip32.h>
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
@@ -33,7 +35,6 @@
 #include <btc/memory.h>
 #include <btc/script.h>
 #include <btc/serialize.h>
-#include <btc/tool.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 

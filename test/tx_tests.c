@@ -14,10 +14,10 @@
 #include <btc/cstr.h>
 #include <btc/ecc_key.h>
 #include <btc/script.h>
+#include "../src/tools/commontools.h"
 #include "utest.h"
 #include <btc/utils.h>
 
-#include <btc/tool.h>
 #include <btc/bip32.h>
 
 struct txtest_sighash {

@@ -77,13 +77,10 @@ extern void test_sec_serialize();
 extern void test_sec_tx();
 extern void test_sec_script();
 extern void test_sec_btree();
+extern void test_tool();
 
 #ifdef WITH_WALLET
 extern void test_wallet();
-#endif
-
-#ifdef WITH_TOOLS
-extern void test_tool();
 #endif
 
 #ifdef WITH_NET
@@ -150,12 +147,10 @@ int main()
     u_run_test(test_sec_script);
     u_run_test(test_sec_btree);
 
+    u_run_test(test_tool);
+
 #ifdef WITH_WALLET
     //u_run_test(test_wallet);
-#endif
-
-#ifdef WITH_TOOLS
-    u_run_test(test_tool);
 #endif
 
 #ifdef WITH_NET

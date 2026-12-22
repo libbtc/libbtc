@@ -1,16 +1,19 @@
 CMAKE_MINIMUM_REQUIRED(VERSION 3.13) # 3.13: concise relative source paths
+IF(POLICY CMP0156)
+    CMAKE_POLICY(SET CMP0156 NEW) # don't list a library twice if the linker doesn't need it
+ENDIF()
 
 SET(CMAKE_C_STANDARD 99)
 SET(CMAKE_C_STANDARD_REQUIRED TRUE)
 
-SET(LIBBTC_NAME btc)
-PROJECT(lib${LIBBTC_NAME} VERSION 0.1)
+PROJECT(libbtc VERSION 0.1)
 
 INCLUDE(CTest)
 SET(USE_TESTS ${CMAKE_TESTING_ENABLED})
-SET(WITH_TOOLS TRUE CACHE BOOL "enable bitcoin tool cli application")
-SET(WITH_WALLET TRUE CACHE BOOL "enable wallet/database functions")
-SET(WITH_NET TRUE CACHE BOOL "enable net functions")
+OPTION(WITH_TOOLS "build the command line tools" ON)
+# experimental, see doc/architecture.md
+OPTION(WITH_NET "build libbtc_net, the P2P and SPV client (experimental, needs libevent)" OFF)
+OPTION(WITH_WALLET "build libbtc_wallet (experimental, not for real funds)" OFF)
 OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
 SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
 
@@ -68,19 +71,11 @@ ENDIF()
 
 CHECK_C_SOURCE_COMPILES("int main(void) { return __builtin_expect(0, 0); }" HAVE_BUILTIN_EXPECT)
 
-ADD_DEFINITIONS(
-    -DPACKAGE_NAME="${PROJECT_NAME}"
-    -DPACKAGE_VERSION="${PROJECT_VERSION}"
-    -DRANDOM_DEVICE="${RANDOM_DEVICE}"
-)
 IF(HAVE_BUILTIN_EXPECT)
     ADD_DEFINITIONS(-DHAVE_BUILTIN_EXPECT=1)
 ENDIF()
 IF(USE_TESTS)
     ADD_DEFINITIONS(-DUSE_TESTS=1)
-ENDIF()
-IF(WITH_TOOLS)
-    ADD_DEFINITIONS(-DWITH_TOOLS=1)
 ENDIF()
 IF(WITH_WALLET)
     ADD_DEFINITIONS(-DWITH_WALLET=1)
@@ -93,78 +88,105 @@ FILE(TOUCH ${CMAKE_CURRENT_BINARY_DIR}/libbtc-config.h)
 
 INCLUDE(GNUInstallDirs)
 
-ADD_LIBRARY(${LIBBTC_NAME})
-TARGET_COMPILE_DEFINITIONS(${LIBBTC_NAME} PRIVATE LIBBTC_BUILD)
-INSTALL(TARGETS ${LIBBTC_NAME}
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Defines one of the libraries: btc (core), btc_net and btc_wallet. The last two
+# build on the core, never the other way round, and don't know each other.
+#   DESCRIPTION, REQUIRES, LIBS_PRIVATE: for the pkg-config file
+#   HEADERS: public headers (installed), SOURCES: source files
+FUNCTION(LIBBTC_ADD_LIBRARY NAME)
+    CMAKE_PARSE_ARGUMENTS(ARG "" "DESCRIPTION;REQUIRES;LIBS_PRIVATE" "HEADERS;SOURCES" ${ARGN})
+    ADD_LIBRARY(${NAME} ${ARG_SOURCES})
+    TARGET_COMPILE_DEFINITIONS(${NAME} PRIVATE LIBBTC_BUILD)
+    TARGET_INCLUDE_DIRECTORIES(${NAME} PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    INSTALL(TARGETS ${NAME}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    INSTALL(FILES ${ARG_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/btc)
 
-# pkg-config file
-SET(prefix ${CMAKE_INSTALL_PREFIX})
-SET(exec_prefix "\${prefix}")
-SET(libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
-SET(includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
-SET(PACKAGE_VERSION ${PROJECT_VERSION})
-CONFIGURE_FILE(libbtc.pc.in ${CMAKE_CURRENT_BINARY_DIR}/libbtc.pc @ONLY)
-INSTALL(FILES ${CMAKE_CURRENT_BINARY_DIR}/libbtc.pc
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    SET(prefix ${CMAKE_INSTALL_PREFIX})
+    SET(exec_prefix "\${prefix}")
+    SET(libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
+    SET(includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+    CONFIGURE_FILE(libbtc.pc.in ${CMAKE_CURRENT_BINARY_DIR}/lib${NAME}.pc @ONLY)
+    INSTALL(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${NAME}.pc
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+ENDFUNCTION()
 
-INSTALL(FILES
-    include/btc/aes256_cbc.h
-    include/btc/base58.h
-    include/btc/bip32.h
-    include/btc/block.h
-    include/btc/blockchain.h
-    include/btc/btc.h
-    include/btc/buffer.h
-    include/btc/chainparams.h
-    include/btc/cstr.h
-    include/btc/ctaes.h
-    include/btc/ecc_key.h
-    include/btc/ecc.h
-    include/btc/hash.h
-    include/btc/hmac.h
-    include/btc/memory.h
-    include/btc/portable_endian.h
-    include/btc/random.h
-    include/btc/ripemd160.h
-    include/btc/script.h
-    include/btc/segwit_addr.h
-    include/btc/serialize.h
-    include/btc/sha2.h
-    include/btc/tool.h
-    include/btc/tx.h
-    include/btc/utils.h
-    include/btc/vector.h
-    DESTINATION include/btc
+# ---- btc: the core, no dependencies ----
+
+# secp256k1 is one compilation unit plus the precomputed tables; the other .c
+# files in its src/ directory are tests, benchmarks and generators with their
+# own main().
+SET(SECP256K1
+    src/secp256k1/src/secp256k1.c
+    src/secp256k1/src/precomputed_ecmult.c
+    src/secp256k1/src/precomputed_ecmult_gen.c)
+
+LIBBTC_ADD_LIBRARY(btc
+    DESCRIPTION "Bitcoin keys, addresses, scripts, transactions and signing"
+    HEADERS
+        include/btc/aes256_cbc.h
+        include/btc/base58.h
+        include/btc/bip32.h
+        include/btc/block.h
+        include/btc/blockchain.h
+        include/btc/btc.h
+        include/btc/buffer.h
+        include/btc/chainparams.h
+        include/btc/cstr.h
+        include/btc/ctaes.h
+        include/btc/ecc_key.h
+        include/btc/ecc.h
+        include/btc/hash.h
+        include/btc/hmac.h
+        include/btc/memory.h
+        include/btc/portable_endian.h
+        include/btc/random.h
+        include/btc/ripemd160.h
+        include/btc/script.h
+        include/btc/segwit_addr.h
+        include/btc/serialize.h
+        include/btc/sha2.h
+        include/btc/tx.h
+        include/btc/utils.h
+        include/btc/vector.h
+    SOURCES
+        src/aes256_cbc.c
+        src/base58.c
+        src/bip32.c
+        src/block.c
+        src/buffer.c
+        src/chainparams.c
+        src/cstr.c
+        src/ctaes.c
+        src/ecc_key.c
+        src/ecc_libsecp256k1.c
+        src/hmac.c
+        src/memory.c
+        src/random.c
+        src/ripemd160.c
+        src/script.c
+        src/segwit_addr.c
+        src/serialize.c
+        src/sha256.c
+        src/sha512.c
+        src/tx.c
+        src/utils.c
+        src/vector.c
+        ${SECP256K1}
 )
-
-TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
-    src/aes256_cbc.c
-    src/base58.c
-    src/bip32.c
-    src/block.c
-    src/buffer.c
-    src/chainparams.c
-    src/commontools.c
-    src/cstr.c
-    src/ctaes.c
-    src/ecc_key.c
-    src/ecc_libsecp256k1.c
-    src/hmac.c
-    src/memory.c
-    src/random.c
-    src/ripemd160.c
-    src/script.c
-    src/segwit_addr.c
-    src/serialize.c
-    src/sha256.c
-    src/sha512.c
-    src/tx.c
-    src/utils.c
-    src/vector.c
-)
+TARGET_INCLUDE_DIRECTORIES(btc PRIVATE src/secp256k1)
+# The table sizes are the upstream defaults (COMB_*: 86 KiB for signing).
+# SECP256K1_STATIC avoids dllimport on Windows.
+TARGET_COMPILE_DEFINITIONS(btc PRIVATE
+    ENABLE_MODULE_RECOVERY=1
+    ECMULT_WINDOW_SIZE=15
+    COMB_BLOCKS=43
+    COMB_TEETH=6
+    SECP256K1_STATIC
+    RANDOM_DEVICE="${RANDOM_DEVICE}")
 
 # SHA256 with CPU instructions, the implementation is selected at runtime.
 # Only these files are compiled with the additional flags.
@@ -203,41 +225,83 @@ IF(WITH_SHA256_HW)
     UNSET(CMAKE_REQUIRED_FLAGS)
     IF(HAVE_X86_SHANI)
         ADD_DEFINITIONS(-DENABLE_X86_SHANI=1)
-        TARGET_SOURCES(${LIBBTC_NAME} PRIVATE src/sha256_x86_shani.c)
+        TARGET_SOURCES(btc PRIVATE src/sha256_x86_shani.c)
         SET_SOURCE_FILES_PROPERTIES(src/sha256_x86_shani.c PROPERTIES COMPILE_OPTIONS "-msse4.1;-msha")
     ELSEIF(HAVE_ARM_SHANI)
         ADD_DEFINITIONS(-DENABLE_ARM_SHANI=1)
-        TARGET_SOURCES(${LIBBTC_NAME} PRIVATE src/sha256_arm_shani.c)
+        TARGET_SOURCES(btc PRIVATE src/sha256_arm_shani.c)
         SET_SOURCE_FILES_PROPERTIES(src/sha256_arm_shani.c PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
     ENDIF()
 ENDIF()
 
-# secp256k1 is one compilation unit plus the precomputed tables; the other .c
-# files in its src/ directory are tests, benchmarks and generators with their
-# own main(). The table sizes are the upstream defaults (COMB_*: 86 KiB for
-# signing). SECP256K1_STATIC avoids dllimport on Windows.
-SET(SECP256K1
-    src/secp256k1/src/secp256k1.c
-    src/secp256k1/src/precomputed_ecmult.c
-    src/secp256k1/src/precomputed_ecmult_gen.c)
-ADD_DEFINITIONS(
-    -DENABLE_MODULE_RECOVERY=1
-    -DECMULT_WINDOW_SIZE=15
-    -DCOMB_BLOCKS=43
-    -DCOMB_TEETH=6
-    -DSECP256K1_STATIC)
-TARGET_SOURCES(${LIBBTC_NAME} PRIVATE ${SECP256K1})
+# ---- btc_net: P2P and SPV client (experimental) ----
 
-INCLUDE_DIRECTORIES(
-    include
-    src/secp256k1
-    ${CMAKE_CURRENT_BINARY_DIR})
+IF(WITH_NET)
+    # libevent_core.pc only exists since libevent 2.1.9, so name the library
+    SET(LIBEVENT_PC_LIBS "-levent_core")
+    IF(WIN32)
+        SET(LIBEVENT_PC_LIBS "-levent_pthreads -levent_core")
+    ENDIF()
+    LIBBTC_ADD_LIBRARY(btc_net
+        DESCRIPTION "Bitcoin P2P and SPV client on top of libbtc (experimental)"
+        REQUIRES "libbtc"
+        LIBS_PRIVATE "${LIBEVENT_PC_LIBS}"
+        HEADERS
+            include/btc/headersdb.h
+            include/btc/headersdb_file.h
+            include/btc/net.h
+            include/btc/netspv.h
+            include/btc/protocol.h
+        SOURCES
+            src/headersdb_file.c
+            src/net.c
+            src/netspv.c
+            src/protocol.c
+    )
+    TARGET_INCLUDE_DIRECTORIES(btc_net PUBLIC $<BUILD_INTERFACE:${LIBEVENT_INCLUDE_DIR}>)
+    TARGET_LINK_LIBRARIES(btc_net PUBLIC btc ${LIBEVENT_PTHREADS} ${LIBEVENT})
+ENDIF()
+
+# ---- btc_wallet (experimental) ----
+
+IF(WITH_WALLET)
+    LIBBTC_ADD_LIBRARY(btc_wallet
+        DESCRIPTION "Wallet on top of libbtc (experimental, not for real funds)"
+        REQUIRES "libbtc"
+        HEADERS include/btc/wallet.h
+        SOURCES src/wallet.c
+    )
+    TARGET_LINK_LIBRARIES(btc_wallet PUBLIC btc)
+ENDIF()
+
+# ---- tools ----
+
+IF(WITH_TOOLS)
+    ADD_EXECUTABLE(bitcointool src/tools/bitcointool.c src/tools/commontools.c)
+    TARGET_LINK_LIBRARIES(bitcointool PRIVATE btc)
+    SET(TOOLS bitcointool)
+    IF(WITH_NET)
+        ADD_EXECUTABLE(bitcoin-send-tx src/tools/bitcoin-send-tx.c)
+        ADD_EXECUTABLE(bitcoin-spv src/tools/bitcoin-spv.c)
+        TARGET_LINK_LIBRARIES(bitcoin-send-tx PRIVATE btc_net)
+        TARGET_LINK_LIBRARIES(bitcoin-spv PRIVATE btc_net)
+        LIST(APPEND TOOLS bitcoin-send-tx bitcoin-spv)
+    ENDIF()
+    FOREACH(TOOL ${TOOLS})
+        # libbtc-config.h
+        TARGET_INCLUDE_DIRECTORIES(${TOOL} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+        TARGET_COMPILE_DEFINITIONS(${TOOL} PRIVATE
+            PACKAGE_NAME="${PROJECT_NAME}"
+            PACKAGE_VERSION="${PROJECT_VERSION}")
+        INSTALL(TARGETS ${TOOL} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    ENDFOREACH()
+ENDIF()
+
+# ---- tests ----
 
 IF(USE_TESTS)
-    ADD_EXECUTABLE(tests)
-    # the tests check results with assert(), so never let NDEBUG compile them out
-    TARGET_COMPILE_OPTIONS(tests PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-    TARGET_SOURCES(tests PRIVATE
+    ADD_EXECUTABLE(tests
+        src/tools/commontools.c
         test/aes_tests.c
         test/base58check_tests.c
         test/bip32_tests.c
@@ -253,89 +317,37 @@ IF(USE_TESTS)
         test/security_tests.c
         test/serialize_tests.c
         test/sha2_tests.c
-        test/unittester.c
+        test/tool_tests.c
         test/tx_tests.c
+        test/unittester.c
         test/utils_tests.c
         test/vector_tests.c
     )
-    TARGET_LINK_LIBRARIES(tests ${LIBBTC_NAME})
-    ADD_TEST(NAME ${LIBBTC_NAME}_tests COMMAND tests)
-ENDIF()
-
-IF(WITH_WALLET)
-    INSTALL(FILES
-        include/btc/wallet.h
-        DESTINATION include/btc
-    )
-    TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
-        src/wallet.c
-    )
-    IF(USE_TESTS)
-        TARGET_SOURCES(tests PRIVATE
-            test/wallet_tests.c
-        )
-    ENDIF()
-ENDIF()
-
-IF(WITH_NET)
-    INSTALL(FILES
-        include/btc/headersdb.h
-        include/btc/headersdb_file.h
-        include/btc/protocol.h
-        include/btc/net.h
-        include/btc/netspv.h
-        DESTINATION include/btc
-    )
-    TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
-        src/headersdb_file.c
-        src/net.c
-        src/netspv.c
-        src/protocol.c
-    )
-
-    TARGET_INCLUDE_DIRECTORIES(${LIBBTC_NAME} PUBLIC ${LIBEVENT_INCLUDE_DIR})
-    TARGET_LINK_LIBRARIES(${LIBBTC_NAME} ${LIBEVENT} ${LIBEVENT_PTHREADS})
-
-    IF(USE_TESTS)
+    # the tests check results with assert(), so never let NDEBUG compile them out
+    TARGET_COMPILE_OPTIONS(tests PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+    TARGET_LINK_LIBRARIES(tests PRIVATE btc)
+    IF(WITH_NET)
         TARGET_SOURCES(tests PRIVATE
             test/net_tests.c
             test/netspv_tests.c
             test/p2p_test_peer.c
             test/protocol_tests.c
         )
+        TARGET_LINK_LIBRARIES(tests PRIVATE btc_net)
         IF(UNIX)
             # connects to random peers on the internet, not registered with ADD_TEST on purpose
             ADD_EXECUTABLE(livetest test/live_peers.c)
-            TARGET_LINK_LIBRARIES(livetest ${LIBBTC_NAME})
+            TARGET_LINK_LIBRARIES(livetest PRIVATE btc_net)
         ENDIF()
     ENDIF()
-ENDIF()
-
-IF(WITH_TOOLS)
-    IF(USE_TESTS)
-        TARGET_SOURCES(tests PRIVATE
-            test/tool_tests.c
-        )
+    IF(WITH_WALLET)
+        TARGET_SOURCES(tests PRIVATE test/wallet_tests.c)
+        TARGET_LINK_LIBRARIES(tests PRIVATE btc_wallet)
     ENDIF()
-
-    ADD_EXECUTABLE(bitcointool src/tools/bitcointool.c)
-    INSTALL(TARGETS bitcointool RUNTIME)
-    TARGET_LINK_LIBRARIES(bitcointool ${LIBBTC_NAME})
-    TARGET_INCLUDE_DIRECTORIES(bitcointool PRIVATE src)
-
-    IF(WITH_NET)
-        ADD_EXECUTABLE(bitcoin-send-tx src/tools/bitcoin-send-tx.c)
-        INSTALL(TARGETS bitcoin-send-tx RUNTIME)
-        TARGET_LINK_LIBRARIES(bitcoin-send-tx ${LIBBTC_NAME})
-        TARGET_INCLUDE_DIRECTORIES(bitcoin-send-tx PRIVATE src)
-        ADD_EXECUTABLE(bitcoin-spv src/tools/bitcoin-spv.c)
-        INSTALL(TARGETS bitcoin-spv RUNTIME)
-        TARGET_LINK_LIBRARIES(bitcoin-spv ${LIBBTC_NAME})
-        TARGET_INCLUDE_DIRECTORIES(bitcoin-spv PRIVATE src)
-    ENDIF()
+    ADD_TEST(NAME btc_tests COMMAND tests)
 
     FIND_PACKAGE(Python3 COMPONENTS Interpreter)
-    IF(USE_TESTS AND Python3_Interpreter_FOUND)
+    IF(WITH_TOOLS AND Python3_Interpreter_FOUND)
         IF(NOT WITH_NET)
             SET(TOOLTESTS_ARGS --no-net)
         ENDIF()
@@ -344,4 +356,3 @@ IF(WITH_TOOLS)
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     ENDIF()
 ENDIF()
-

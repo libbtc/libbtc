@@ -6,10 +6,10 @@
 
 #include <btc/base58.h>
 #include <btc/chainparams.h>
-#include <btc/tool.h>
 
 #include <btc/utils.h>
 
+#include "../src/tools/commontools.h"
 #include "utest.h"
 
 void test_tool()

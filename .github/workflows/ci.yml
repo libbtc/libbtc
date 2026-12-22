@@ -21,46 +21,57 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # what a plain "cmake -S . -B build" gives: the core and bitcointool.
+          # Without libevent, to prove that the core has no dependencies.
+          - name: Linux, gcc, default options
+            os: ubuntu-latest
+            cc: gcc
+            no_libevent: true
+
           - name: Linux, gcc
             os: ubuntu-latest
             cc: gcc
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
           - name: Linux, clang
             os: ubuntu-latest
             cc: clang
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
-          - name: Linux, gcc, no networking
+          - name: Linux, gcc, shared libraries
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=OFF
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DBUILD_SHARED_LIBS=ON
 
           # on Linux, ASan also reports memory leaks (LeakSanitizer)
           - name: Linux, ASan + UBSan
             os: ubuntu-latest
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON
 
           - name: Linux, valgrind
             os: ubuntu-latest
             cc: gcc
             valgrind: true
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
           - name: macOS, clang
             os: macos-latest
             cc: clang
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
 
           - name: macOS, ASan + UBSan
             os: macos-latest
             cc: clang
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON
 
           # no networking: libbtc doesn't initialize Winsock (WSAStartup)
           - name: Windows, MinGW-w64 gcc
             os: windows-latest
             cc: gcc
-            cmake_args: -DWITH_NET=OFF
+            cmake_args: -DWITH_WALLET=ON
             shell: msys2 {0}
 
     defaults:
@@ -82,7 +93,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libevent-dev ${{ matrix.valgrind && 'valgrind' || '' }}
+          sudo apt-get install -y cmake ${{ !matrix.no_libevent && 'libevent-dev' || '' }} ${{ matrix.valgrind && 'valgrind' || '' }}
 
       - name: Install packages (macOS)
         if: runner.os == 'macOS'

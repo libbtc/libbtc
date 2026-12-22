@@ -33,7 +33,6 @@
 #include <btc/protocol.h>
 #include <btc/random.h>
 #include <btc/serialize.h>
-#include <btc/tool.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 #include <btc/wallet.h>

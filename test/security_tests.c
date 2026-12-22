@@ -18,7 +18,6 @@
 #include <btc/random.h>
 #include <btc/script.h>
 #include <btc/serialize.h>
-#include <btc/tool.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 #include <btc/vector.h>
@@ -35,6 +34,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "../src/tools/commontools.h"
 #include "utest.h"
 
 static cstring* cstr_from_hex(const char* hex)
