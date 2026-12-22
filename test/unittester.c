@@ -121,6 +121,7 @@ extern void test_tool();
 
 #ifdef WITH_WALLET
 extern void test_wallet();
+extern void test_wallet_file_version();
 #endif
 
 #ifdef WITH_NET
@@ -129,6 +130,7 @@ extern void test_net_sigpipe();
 extern void test_protocol();
 extern void test_sec_protocol();
 extern void test_netspv();
+extern void test_headersdb_file_version();
 #endif
 
 int U_TESTS_RUN = 0;
@@ -232,11 +234,13 @@ int main()
 
 #ifdef WITH_WALLET
     //u_run_test(test_wallet);
+    u_run_test(test_wallet_file_version);
 #endif
 
 #ifdef WITH_NET
     u_run_test(test_sec_protocol);
     u_run_test(test_netspv);
+    u_run_test(test_headersdb_file_version);
 
     u_run_test(test_protocol);
     u_run_test(test_net_basics_plus_download_block);

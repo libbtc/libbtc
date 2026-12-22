@@ -164,3 +164,40 @@ void test_wallet()
 
     btc_wallet_free(wallet);
 }
+
+static btc_bool can_load_wallet(const char* path)
+{
+    int error;
+    btc_bool created;
+    btc_wallet* wallet = btc_wallet_new(&btc_chainparams_main);
+    const btc_bool ok = btc_wallet_load(wallet, path, &error, &created);
+    btc_wallet_free(wallet);
+    return ok;
+}
+
+/* the version in the file is a little endian number with 4 bytes */
+void test_wallet_file_version()
+{
+    static const char* path = "wallet_version_test.db";
+    static const uint8_t expected[8] = {0xa8, 0xf0, 0x11, 0xc5, 0x01, 0x00, 0x00, 0x00};
+    uint8_t start[8] = {0};
+
+    unlink(path);
+    u_assert_int_eq(can_load_wallet(path), true); /* creates it */
+    FILE* file = fopen(path, "rb");
+    u_assert_int_eq(file != NULL && fread(start, sizeof(start), 1, file) == 1, 1);
+    fclose(file);
+    u_assert_mem_eq(start, expected, sizeof(expected));
+    u_assert_int_eq(can_load_wallet(path), true);
+
+    /* a newer version is refused, no matter which of the bytes is different */
+    for (int i = 4; i < 8; i++) {
+        memcpy(start, expected, sizeof(start));
+        start[i] = 2;
+        file = fopen(path, "r+b");
+        u_assert_int_eq(file != NULL && fwrite(start, sizeof(start), 1, file) == 1, 1);
+        fclose(file);
+        u_assert_int_eq(can_load_wallet(path), false);
+    }
+    unlink(path);
+}

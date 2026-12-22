@@ -44,6 +44,8 @@
 
 #include <search.h>
 
+#include "crypto_common.h"
+
 #define COINBASE_MATURITY 100
 
 uint8_t WALLET_DB_REC_TYPE_MASTERKEY = 0;
@@ -264,8 +266,9 @@ btc_bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, 
         if (fwrite(file_hdr_magic, 4, 1, wallet->dbfile ) != 1 ) return false;
 
         // write version
-        uint32_t v = htole32(current_version);
-        if (fwrite(&v, sizeof(v), 1, wallet->dbfile ) != 1) return false;
+        uint8_t v[sizeof(current_version)];
+        write_le32(v, current_version);
+        if (fwrite(v, sizeof(v), 1, wallet->dbfile ) != 1) return false;
 
         // write genesis
         if (fwrite(wallet->chain->genesisblockhash, sizeof(uint256), 1, wallet->dbfile ) != 1) return false;
@@ -283,7 +286,7 @@ btc_bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, 
             fprintf(stderr, "Wallet file: error reading database file\n");
             return false;
         }
-        if (le32toh(*(buf+sizeof(file_hdr_magic))) > current_version) {
+        if (read_le32(buf + sizeof(file_hdr_magic)) > current_version) {
             fprintf(stderr, "Wallet file: unsupported file version\n");
             return false;
         }

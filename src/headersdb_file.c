@@ -33,6 +33,8 @@
 
 #include <search.h>
 
+#include "crypto_common.h"
+
 static const unsigned char file_hdr_magic[4] = {0xA8, 0xF0, 0x11, 0xC5}; /* header magic */
 static const uint32_t current_version = 1;
 
@@ -124,8 +126,9 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
     if (create) {
         // write file-header-magic
         fwrite(file_hdr_magic, 4, 1, db->headers_tree_file);
-        uint32_t v = htole32(current_version);
-        fwrite(&v, sizeof(v), 1, db->headers_tree_file); /* uint32_t, LE */
+        uint8_t v[sizeof(current_version)];
+        write_le32(v, current_version);
+        fwrite(v, sizeof(v), 1, db->headers_tree_file); /* uint32_t, LE */
     }
     else {
         // check file-header-magic
@@ -138,7 +141,7 @@ btc_bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
             fprintf(stderr, "Error reading database file\n");
             return false;
         }
-        if (le32toh(*(buf+sizeof(file_hdr_magic))) > current_version) {
+        if (read_le32(buf + sizeof(file_hdr_magic)) > current_version) {
             fprintf(stderr, "Unsupported file version\n");
             return false;
         }

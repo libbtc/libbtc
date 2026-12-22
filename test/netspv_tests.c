@@ -1,7 +1,9 @@
 #include "utest.h"
 #include <btc/block.h>
+#include <btc/headersdb_file.h>
 #include <btc/net.h>
 #include <btc/netspv.h>
+#include <btc/utils.h>
 
 #include <event2/event.h>
 #include <unistd.h>
@@ -51,4 +53,39 @@ void test_netspv()
     btc_spv_client_free(client);
     unlink("headers.db");
     u_assert_int_eq(loaded_height, start_height + TEST_PEER_HEADERS);
+}
+
+static btc_bool can_load_headers(const char* path)
+{
+    btc_headers_db* db = btc_headers_db_new(&btc_chainparams_main, false);
+    const btc_bool ok = btc_headers_db_load(db, path);
+    btc_headers_db_free(db);
+    return ok;
+}
+
+/* the version in the file is a little endian number with 4 bytes */
+void test_headersdb_file_version()
+{
+    static const char* path = "headers_version_test.db";
+    static const uint8_t expected[8] = {0xa8, 0xf0, 0x11, 0xc5, 0x01, 0x00, 0x00, 0x00};
+    uint8_t start[8] = {0};
+
+    unlink(path);
+    u_assert_int_eq(can_load_headers(path), true); /* creates it */
+    FILE* file = fopen(path, "rb");
+    u_assert_int_eq(file != NULL && fread(start, sizeof(start), 1, file) == 1, 1);
+    fclose(file);
+    u_assert_mem_eq(start, expected, sizeof(expected));
+    u_assert_int_eq(can_load_headers(path), true);
+
+    /* a newer version is refused, no matter which of the bytes is different */
+    for (int i = 4; i < 8; i++) {
+        memcpy(start, expected, sizeof(start));
+        start[i] = 2;
+        file = fopen(path, "r+b");
+        u_assert_int_eq(file != NULL && fwrite(start, sizeof(start), 1, file) == 1, 1);
+        fclose(file);
+        u_assert_int_eq(can_load_headers(path), false);
+    }
+    unlink(path);
 }
