@@ -172,6 +172,22 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
 //!that the key and the merkle_root together don't belong to the output
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype);
 
+//!create the signature of one key for a script (BIP342). It doesn't change the transaction, so several people can
+//!sign the same input, each with an own copy. btc_tx_set_tapscript_witness puts the signatures together
+//!key: the private key of an x-only public key in the script. It isn't tweaked, and it isn't checked if the script has it
+//!leaf_hash and codesep_pos: see btc_tx_sighash_tapscript, usually BTC_TAPSCRIPT_NO_CODESEPARATOR
+//!signature: 64 bytes for SIGHASH_DEFAULT, otherwise 65. The old content is replaced, after an error it is empty
+//!needs btc_ecc_start and the system RNG
+LIBBTC_API enum btc_tx_sign_result btc_tx_sign_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint256 leaf_hash, uint32_t codesep_pos, int sighashtype, cstring* signature);
+
+//!set the witness of an input that spends a Taproot output with a script (replaces an existing one)
+//!stack: what the script gets (cstring*), the last item is on the top. May be NULL if the script needs nothing.
+//!OP_CHECKSIG and OP_CHECKSIGADD take an empty item for "no signature". The items are copied
+//!control_block: see btc_taproot_control_block
+//!returns false, without a change, if the script and the control block don't belong to the spent output. The script
+//!is not executed: whether the items fulfil it, only a node can tell
+LIBBTC_API btc_bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent_outputs, size_t index, const vector* stack, const cstring* script, const cstring* control_block);
+
 //!sign an input of any type that libbtc can sign with a single key, and apply the signature (replaces an existing one)
 //!P2PKH, P2WPKH, P2SH-P2WPKH, and P2TR without scripts (BIP86)
 //!the script and the amount come from spent_outputs, see btc_tx_sighash_cache_init. cache (may be NULL) is for P2TR

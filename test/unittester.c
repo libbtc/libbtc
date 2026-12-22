@@ -110,6 +110,8 @@ extern void test_taproot_sign_bip341();
 extern void test_taproot_sign_errors();
 extern void test_taproot_sign_bip86();
 extern void test_sign_input_prevouts();
+extern void test_taproot_sign_script();
+extern void test_taproot_sign_script_errors();
 extern void test_core_key_io();
 extern void test_core_addresses();
 extern void test_tool();
@@ -215,6 +217,8 @@ int main()
     u_run_test(test_taproot_sign_errors);
     u_run_test(test_taproot_sign_bip86);
     u_run_test(test_sign_input_prevouts);
+    u_run_test(test_taproot_sign_script);
+    u_run_test(test_taproot_sign_script_errors);
     u_run_test(test_core_key_io);
     u_run_test(test_core_addresses);
 

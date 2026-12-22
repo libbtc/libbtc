@@ -374,6 +374,75 @@ static void check_sign_taproot(btc_tx* tx, size_t index)
     vector_free(spent, true);
 }
 
+/* signs one input that spends a Taproot output with a script. The script can be anything,
+   it doesn't have to contain the key. */
+static void check_sign_tapscript(btc_tx* tx, const cstring* script, size_t index)
+{
+    static const int hashtypes[] = {0, 1, 2, 3, 0x81, 0x82, 0x83};
+    static const btc_key key = {{0x11, 0x22, 0x33}};
+    const int hashtype = hashtypes[tx->locktime % 7];
+    const btc_tapleaf leaf = {0, BTC_TAPSCRIPT_LEAF_VERSION, script};
+    btc_tx_in* in = vector_idx(tx->vin, index);
+    uint8_t pubkey[32], output_key[32];
+    uint256 leaf_hash, hash;
+    cstring* sig = cstr_new_sz(65);
+    cstring* control = cstr_new_sz(33);
+    vector* stack = vector_new(1, NULL);
+
+    FUZZ_CHECK(btc_ecc_get_xonly_pubkey(key.privkey, pubkey, NULL));
+    FUZZ_CHECK(btc_taproot_merkle_root(&leaf, 1, leaf_hash));
+    FUZZ_CHECK(btc_taproot_tweak_pubkey(btc_taproot_unspendable_key, leaf_hash, output_key, NULL));
+    FUZZ_CHECK(btc_taproot_control_block(&leaf, 1, 0, btc_taproot_unspendable_key, control));
+    vector* spent = make_spent_outputs(tx, index, output_key);
+    const int ok = reference_sighash_taproot(tx, spent, index, hashtype, (cstring*)script, tx->locktime, hash);
+
+    FUZZ_CHECK(btc_tx_sign_tapscript(tx, spent, NULL, index, &key, leaf_hash, tx->locktime, hashtype, sig) == (ok ? BTC_SIGN_OK : BTC_SIGN_SIGHASH_FAILED));
+    FUZZ_CHECK(sig->len == (!ok ? 0 : hashtype ? 65 : 64));
+    FUZZ_CHECK(!ok || btc_ecc_schnorr_verify(pubkey, hash, (const uint8_t*)sig->str));
+    vector_add(stack, sig);
+    FUZZ_CHECK(btc_tx_set_tapscript_witness(tx, spent, index, stack, script, control));
+    FUZZ_CHECK(in->script_sig->len == 0 && in->witness_stack->len == 3);
+    FUZZ_CHECK(cstr_equal(vector_idx(in->witness_stack, 0), sig));
+    FUZZ_CHECK(cstr_equal(vector_idx(in->witness_stack, 1), script));
+    FUZZ_CHECK(cstr_equal(vector_idx(in->witness_stack, 2), control));
+
+    vector_free(spent, true);
+    vector_free(stack, true);
+    cstr_free(control, true);
+    cstr_free(sig, true);
+}
+
+/* signs inputs of all types, only if the key matches: the spent outputs have the scripts of the transaction */
+static void check_sign_prevouts(btc_tx* tx, size_t index)
+{
+    static const btc_key key = {{0x11, 0x22, 0x33}};
+    uint8_t output_key[32];
+    FUZZ_CHECK(btc_ecc_get_xonly_pubkey(key.privkey, output_key, NULL));
+    FUZZ_CHECK(btc_taproot_tweak_pubkey(output_key, NULL, output_key, NULL));
+    vector* spent = make_spent_outputs(tx, index, output_key);
+    /* the first ones and the P2TR output, a transaction can have many inputs */
+    for (size_t i = 0; i < tx->vin->len; i++) {
+        if (i >= 4 && i != index)
+            continue;
+        const btc_tx_out* out = vector_idx(spent, i);
+        const enum btc_tx_out_type type = btc_script_classify(out->script_pubkey, NULL);
+        cstring* before = cstr_new_sz(256);
+        cstring* now = cstr_new_sz(256);
+        btc_tx_serialize(before, tx, true);
+        const enum btc_tx_sign_result res = btc_tx_sign_input_prevouts(tx, spent, NULL, i, &key, SIGHASH_DEFAULT);
+        btc_tx_serialize(now, tx, true);
+        FUZZ_CHECK(i != index || res == BTC_SIGN_OK);
+        if (res != BTC_SIGN_OK) {
+            const btc_bool known = type == BTC_TX_PUBKEYHASH || type == BTC_TX_SCRIPTHASH || type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_WITNESS_V1_TAPROOT;
+            FUZZ_CHECK(res == (known ? BTC_SIGN_NO_KEY_MATCH : BTC_SIGN_UNKNOWN_SCRIPT_TYPE));
+            FUZZ_CHECK(cstr_equal(before, now));
+        }
+        cstr_free(before, true);
+        cstr_free(now, true);
+    }
+    vector_free(spent, true);
+}
+
 static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
 {
     btc_tx* tx = btc_tx_new();
@@ -417,6 +486,8 @@ static void test_tx(const uint8_t* data, size_t size, btc_bool allow_witness)
         FUZZ_CHECK(!btc_tx_sighash(tx, script, tx->vin->len, SIGHASH_ALL, 0, SIGVERSION_BASE, hash));
         check_sign(copy, script, index);
         check_sign_taproot(copy, index);
+        check_sign_tapscript(copy, script, index);
+        check_sign_prevouts(copy, index);
     }
 
 out:

@@ -2185,3 +2185,235 @@ void test_sign_input_prevouts()
     btc_tx_free(reference);
     btc_tx_free(funding);
 }
+
+/* The scripts of a wallet with 3 keys: 2 of them, or the third one alone. The last one has two parts
+   with OP_CODESEPARATOR in between. */
+struct tapscripts {
+    btc_key keys[3];
+    uint8_t pubkeys[3][32];
+    uint8_t output_key[32];
+    btc_tapleaf leaves[3];
+    cstring* control_blocks[3];
+    uint256 leaf_hashes[3];
+};
+
+static int tapscripts_init(struct tapscripts* w)
+{
+    static const uint8_t depths[] = {1, 2, 2};
+    uint256 root;
+    int i;
+    cstring* scripts[3];
+    for (i = 0; i < 3; i++) {
+        scripts[i] = cstr_new_sz(64);
+        w->control_blocks[i] = cstr_new_sz(33);
+        if (!btc_privkey_gen(&w->keys[i]) || !btc_ecc_get_xonly_pubkey(w->keys[i].privkey, w->pubkeys[i], NULL))
+            return 0;
+    }
+    /* <key> OP_CHECKSIG */
+    btc_script_append_pushdata(scripts[0], w->pubkeys[2], 32);
+    btc_script_append_op(scripts[0], OP_CHECKSIG);
+    /* <key 0> OP_CHECKSIG <key 1> OP_CHECKSIGADD <key 2> OP_CHECKSIGADD 2 OP_NUMEQUAL */
+    for (i = 0; i < 3; i++) {
+        btc_script_append_pushdata(scripts[1], w->pubkeys[i], 32);
+        btc_script_append_op(scripts[1], i ? OP_CHECKSIGADD : OP_CHECKSIG);
+    }
+    btc_script_append_op(scripts[1], OP_2);
+    btc_script_append_op(scripts[1], OP_NUMEQUAL);
+    /* <key 0> OP_CHECKSIGVERIFY OP_CODESEPARATOR <key 1> OP_CHECKSIG: the position of OP_CODESEPARATOR is 2 */
+    btc_script_append_pushdata(scripts[2], w->pubkeys[0], 32);
+    btc_script_append_op(scripts[2], OP_CHECKSIGVERIFY);
+    btc_script_append_op(scripts[2], OP_CODESEPARATOR);
+    btc_script_append_pushdata(scripts[2], w->pubkeys[1], 32);
+    btc_script_append_op(scripts[2], OP_CHECKSIG);
+
+    int ok = 1;
+    for (i = 0; i < 3; i++) {
+        w->leaves[i] = (btc_tapleaf){depths[i], BTC_TAPSCRIPT_LEAF_VERSION, scripts[i]};
+        ok &= btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, scripts[i], w->leaf_hashes[i]) != 0;
+    }
+    for (i = 0; i < 3; i++)
+        ok &= btc_taproot_control_block(w->leaves, 3, i, btc_taproot_unspendable_key, w->control_blocks[i]) != 0;
+    return ok && btc_taproot_merkle_root(w->leaves, 3, root) &&
+           btc_taproot_tweak_pubkey(btc_taproot_unspendable_key, root, w->output_key, NULL);
+}
+
+/* the signature is valid for this key of the wallet, script and position */
+static int tapscript_sig_is_valid(const struct tapscripts* w, const btc_tx* tx, const vector* spent, size_t index, int leaf, uint32_t codesep_pos, int key, int hashtype, const cstring* sig)
+{
+    uint256 hash;
+    return sig->len == (hashtype == SIGHASH_DEFAULT ? 64 : 65) && (sig->len == 64 || (uint8_t)sig->str[64] == hashtype) &&
+           btc_tx_sighash_tapscript(tx, spent, NULL, index, hashtype, w->leaf_hashes[leaf], codesep_pos, hash) &&
+           btc_ecc_schnorr_verify(w->pubkeys[key], hash, (const uint8_t*)sig->str);
+}
+
+static int witness_item_is(const btc_tx* tx, size_t index, size_t item, const cstring* expected)
+{
+    const btc_tx_in* in = vector_idx(tx->vin, index);
+    return item < in->witness_stack->len && cstr_equal(vector_idx(in->witness_stack, item), expected);
+}
+
+void test_taproot_sign_script()
+{
+    static const int hashtypes[] = {SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, 0x81, 0x82, 0x83};
+    const uint32_t none = BTC_TAPSCRIPT_NO_CODESEPARATOR;
+    struct tapscripts w;
+    btc_tx_sighash_cache cache;
+    vector* spent;
+    size_t i;
+    int j;
+    cstring* sig = cstr_new("old content");
+    cstring* sig2 = cstr_new_sz(65);
+    cstring* empty = cstr_new_sz(1);
+    btc_tx* tx = bip341_tx(&spent);
+    u_assert_int_eq(tx != NULL, 1);
+    u_assert_int_eq(tapscripts_init(&w), 1);
+
+    /* input 0 spends the output of the wallet */
+    btc_tx_out* out = vector_idx(spent, 0);
+    cstr_resize(out->script_pubkey, 0);
+    u_assert_int_eq(btc_script_build_witnessprogram(out->script_pubkey, 1, w.output_key, 32), true);
+    u_assert_int_eq(btc_tx_sighash_cache_init(&cache, tx, spent), true);
+    cstring* before = serialize_tx(tx);
+
+    /* one key, with every hash type */
+    for (i = 0; i < COUNT(hashtypes); i++) {
+        u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, i % 2 ? &cache : NULL, 0, &w.keys[2], w.leaf_hashes[0], none, hashtypes[i], sig), BTC_SIGN_OK);
+        u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 0, none, 2, hashtypes[i], sig), 1);
+    }
+    /* only for this script, this position and this key */
+    u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, NULL, 0, &w.keys[2], w.leaf_hashes[0], none, SIGHASH_DEFAULT, sig), BTC_SIGN_OK);
+    u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 1, none, 2, SIGHASH_DEFAULT, sig), 0);
+    u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 0, 0, 2, SIGHASH_DEFAULT, sig), 0);
+    u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 0, none, 1, SIGHASH_DEFAULT, sig), 0);
+    /* random data makes every signature different */
+    u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, NULL, 0, &w.keys[2], w.leaf_hashes[0], none, SIGHASH_DEFAULT, sig2), BTC_SIGN_OK);
+    u_assert_int_eq(cstr_equal(sig, sig2), 0);
+    /* signing doesn't change the transaction */
+    cstring* after = serialize_tx(tx);
+    u_assert_int_eq(cstr_equal(before, after), 1);
+    cstr_free(after, true);
+
+    vector* stack = vector_new(3, NULL);
+    vector_add(stack, sig);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[0].script, w.control_blocks[0]), true);
+    btc_tx_in* in = vector_idx(tx->vin, 0);
+    u_assert_int_eq(in->witness_stack->len, 3);
+    u_assert_int_eq(witness_item_is(tx, 0, 0, sig) && witness_item_is(tx, 0, 1, w.leaves[0].script) && witness_item_is(tx, 0, 2, w.control_blocks[0]), 1);
+
+    /* keys 0 and 2 of 3. The signature for the first key is on the top of the stack, so it is the last one */
+    u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, &cache, 0, &w.keys[2], w.leaf_hashes[1], none, SIGHASH_DEFAULT, sig), BTC_SIGN_OK);
+    u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, &cache, 0, &w.keys[0], w.leaf_hashes[1], none, SIGHASH_ALL, sig2), BTC_SIGN_OK);
+    vector_resize(stack, 0);
+    vector_add(stack, sig);
+    vector_add(stack, empty);
+    vector_add(stack, sig2);
+    cstr_free(in->script_sig, true);
+    in->script_sig = cstr_new("old"); /* would make the spend invalid */
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[1].script, w.control_blocks[1]), true);
+    u_assert_int_eq(in->script_sig->len, 0);
+    u_assert_int_eq(in->witness_stack->len, 5);
+    for (j = 0; j < 3; j++) {
+        const cstring* item = vector_idx(in->witness_stack, 2 - j);
+        u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 1, none, j, j ? SIGHASH_DEFAULT : SIGHASH_ALL, item), j != 1);
+        u_assert_int_eq(item->len, j == 0 ? 65 : j == 1 ? 0 : 64);
+    }
+    u_assert_int_eq(witness_item_is(tx, 0, 3, w.leaves[1].script) && witness_item_is(tx, 0, 4, w.control_blocks[1]), 1);
+
+    /* OP_CODESEPARATOR: the first key signs without a position, the second one with position 2 */
+    u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, &cache, 0, &w.keys[0], w.leaf_hashes[2], none, SIGHASH_DEFAULT, sig), BTC_SIGN_OK);
+    u_assert_int_eq(btc_tx_sign_tapscript(tx, spent, &cache, 0, &w.keys[1], w.leaf_hashes[2], 2, SIGHASH_DEFAULT, sig2), BTC_SIGN_OK);
+    u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 2, none, 0, SIGHASH_DEFAULT, sig), 1);
+    u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 2, 2, 1, SIGHASH_DEFAULT, sig2), 1);
+    u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 2, none, 1, SIGHASH_DEFAULT, sig2), 0);
+    vector_resize(stack, 0);
+    vector_add(stack, sig2);
+    vector_add(stack, sig);
+    /* an input without a witness and without a script sig */
+    vector_free(in->witness_stack, true);
+    in->witness_stack = NULL;
+    cstr_free(in->script_sig, true);
+    in->script_sig = NULL;
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[2].script, w.control_blocks[2]), true);
+    u_assert_int_eq(in->witness_stack->len, 4);
+    u_assert_int_eq(witness_item_is(tx, 0, 0, sig2) && witness_item_is(tx, 0, 1, sig), 1);
+
+    /* the old witness as the stack of the new one, and no stack at all */
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, in->witness_stack, w.leaves[0].script, w.control_blocks[0]), true);
+    u_assert_int_eq(in->witness_stack->len, 6);
+    u_assert_int_eq(witness_item_is(tx, 0, 0, sig2) && witness_item_is(tx, 0, 3, w.control_blocks[2]) && witness_item_is(tx, 0, 5, w.control_blocks[0]), 1);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, NULL, w.leaves[0].script, w.control_blocks[0]), true);
+    u_assert_int_eq(in->witness_stack->len, 2);
+
+    /* errors don't change the transaction */
+    cstr_free(before, true);
+    before = serialize_tx(tx);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[0].script, w.control_blocks[1]), false);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[1].script, w.control_blocks[0]), false);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 1, stack, w.leaves[0].script, w.control_blocks[0]), false); /* another P2TR output */
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 2, stack, w.leaves[0].script, w.control_blocks[0]), false); /* P2PKH */
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 9, stack, w.leaves[0].script, w.control_blocks[0]), false);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, NULL, 0, stack, w.leaves[0].script, w.control_blocks[0]), false);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, NULL, w.control_blocks[0]), false);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[0].script, NULL), false);
+    vector_add(stack, NULL);
+    u_assert_int_eq(btc_tx_set_tapscript_witness(tx, spent, 0, stack, w.leaves[0].script, w.control_blocks[0]), false);
+    after = serialize_tx(tx);
+    u_assert_int_eq(cstr_equal(before, after), 1);
+    cstr_free(after, true);
+    cstr_free(before, true);
+
+    cstr_free(sig, true);
+    cstr_free(sig2, true);
+    cstr_free(empty, true);
+    vector_free(stack, true);
+    for (j = 0; j < 3; j++) {
+        cstr_free((cstring*)w.leaves[j].script, true);
+        cstr_free(w.control_blocks[j], true);
+    }
+    vector_free(spent, true);
+    btc_tx_free(tx);
+}
+
+/* the result of an error, or 0 if there is still a signature */
+static int tapscript_error(const btc_tx* tx, const vector* spent, size_t index, const btc_key* key, const uint8_t* leaf_hash, int hashtype)
+{
+    cstring* sig = cstr_new("old signature");
+    const int res = btc_tx_sign_tapscript(tx, spent, NULL, index, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR, hashtype, sig);
+    const int empty = sig->len == 0;
+    cstr_free(sig, true);
+    return empty ? res : 0;
+}
+
+void test_taproot_sign_script_errors()
+{
+    static const btc_rnd_mapper no_random = {no_random_init, failing_random_bytes};
+    static const uint256 leaf_hash = {1};
+    btc_key key, zero_key = {{0}};
+    vector* spent;
+    int res;
+    btc_tx* tx = bip341_tx(&spent);
+    u_assert_int_eq(tx != NULL, 1);
+    u_assert_int_eq(btc_privkey_gen(&key), true);
+
+    u_assert_int_eq(tapscript_error(tx, spent, 0, &zero_key, leaf_hash, SIGHASH_ALL), BTC_SIGN_INVALID_KEY);
+    u_assert_int_eq(tapscript_error(tx, spent, 0, NULL, leaf_hash, SIGHASH_ALL), BTC_SIGN_INVALID_KEY);
+    u_assert_int_eq(tapscript_error(tx, spent, 0, &key, NULL, SIGHASH_ALL), BTC_SIGN_SIGHASH_FAILED);
+    u_assert_int_eq(tapscript_error(tx, spent, 0, &key, leaf_hash, SIGHASH_ANYONECANPAY), BTC_SIGN_SIGHASH_FAILED);
+    u_assert_int_eq(tapscript_error(tx, spent, 3, &key, leaf_hash, SIGHASH_SINGLE), BTC_SIGN_SIGHASH_FAILED);
+    u_assert_int_eq(tapscript_error(tx, spent, 2, &key, leaf_hash, SIGHASH_ALL), BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+    u_assert_int_eq(tapscript_error(tx, spent, 9, &key, leaf_hash, SIGHASH_ALL), BTC_SIGN_INPUTINDEX_OUT_OF_RANGE);
+    u_assert_int_eq(tapscript_error(tx, NULL, 0, &key, leaf_hash, SIGHASH_ALL), BTC_SIGN_INVALID_TX_OR_SCRIPT);
+
+    btc_rnd_set_mapper(no_random);
+    res = tapscript_error(tx, spent, 0, &key, leaf_hash, SIGHASH_ALL);
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(res, BTC_SIGN_FAILED);
+    btc_ecc_stop();
+    res = tapscript_error(tx, spent, 0, &key, leaf_hash, SIGHASH_ALL);
+    const btc_bool started = btc_ecc_start();
+    u_assert_int_eq(started, true);
+    u_assert_int_eq(res, BTC_SIGN_FAILED);
+
+    vector_free(spent, true);
+    btc_tx_free(tx);
+}

@@ -1159,54 +1159,104 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
     return sign_input(tx_in_out, script, amount, privkey, inputindex, sighashtype, true, sigcompact_out, sigder_out, sigder_len_out);
 }
 
-/* signs hash with the tweaked key, if this is the key of the output */
-static enum btc_tx_sign_result sign_with_tweaked_key(const btc_key* key, const uint8_t* merkle_root, const uint8_t* output_key, const uint256 hash, uint8_t* sig64)
-{
-    enum btc_tx_sign_result res = BTC_SIGN_FAILED;
-    uint8_t tweaked[32], tweaked_pubkey[32], aux_rand[32];
-
-    if (btc_taproot_tweak_privkey(key->privkey, merkle_root, tweaked) && btc_ecc_get_xonly_pubkey(tweaked, tweaked_pubkey, NULL)) {
-        if (memcmp(tweaked_pubkey, output_key, sizeof(tweaked_pubkey)) != 0)
-            res = BTC_SIGN_NO_KEY_MATCH;
-        else if (btc_random_bytes(aux_rand, sizeof(aux_rand), 0) && btc_ecc_schnorr_sign(tweaked, hash, aux_rand, sig64))
-            res = BTC_SIGN_OK;
-    }
-    btc_mem_zero(tweaked, sizeof(tweaked));
-    btc_mem_zero(aux_rand, sizeof(aux_rand));
-    return res;
-}
-
-enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype)
+/* the checks that signing with the key and with a script have in common */
+static enum btc_tx_sign_result check_taproot_input(const btc_tx* tx, const vector* spent_outputs, size_t index, const btc_key* key)
 {
     if (!spent_outputs_are_complete(tx, spent_outputs))
         return BTC_SIGN_INVALID_TX_OR_SCRIPT;
     if (index >= tx->vin->len)
         return BTC_SIGN_INPUTINDEX_OUT_OF_RANGE;
-    const uint8_t* output_key = taproot_output_key(vector_idx(spent_outputs, index));
-    if (!output_key)
+    if (!taproot_output_key(vector_idx(spent_outputs, index)))
         return BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
-    if (!btc_privkey_is_valid(key))
-        return BTC_SIGN_INVALID_KEY;
+    return btc_privkey_is_valid(key) ? BTC_SIGN_OK : BTC_SIGN_INVALID_KEY;
+}
 
-    uint256 hash;
-    uint8_t sig[65];
-    if (!btc_tx_sighash_taproot(tx, spent_outputs, cache, index, sighashtype, hash))
-        return BTC_SIGN_SIGHASH_FAILED;
-    const enum btc_tx_sign_result res = sign_with_tweaked_key(key, merkle_root, output_key, hash, sig);
-    if (res != BTC_SIGN_OK)
-        return res;
+/* returns a signature with 64 bytes, or 65 with the hash type, or NULL if it fails */
+static cstring* schnorr_sign(const uint8_t* private_key, const uint256 hash, int sighashtype)
+{
+    uint8_t sig[65], aux_rand[32];
+    const btc_bool ok = btc_random_bytes(aux_rand, sizeof(aux_rand), 0) && btc_ecc_schnorr_sign(private_key, hash, aux_rand, sig);
+    btc_mem_zero(aux_rand, sizeof(aux_rand));
     sig[64] = (uint8_t)sighashtype;
+    return ok ? cstr_new_buf(sig, sighashtype == SIGHASH_DEFAULT ? 64 : 65) : NULL;
+}
 
-    /* the signature is the whole witness, and the script sig of a witness program is empty */
-    btc_tx_in* tx_in = vector_idx(tx->vin, index);
+/* takes the ownership of the witness. The script sig of a witness program is empty */
+static void set_witness(btc_tx_in* tx_in, vector* witness)
+{
     if (tx_in->script_sig)
         cstr_resize(tx_in->script_sig, 0);
     if (tx_in->witness_stack)
-        vector_resize(tx_in->witness_stack, 0);
-    else
-        tx_in->witness_stack = vector_new(1, btc_tx_in_witness_stack_free_cb);
-    vector_add(tx_in->witness_stack, cstr_new_buf(sig, sighashtype == SIGHASH_DEFAULT ? 64 : 65));
+        vector_free(tx_in->witness_stack, true);
+    tx_in->witness_stack = witness;
+}
+
+enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype)
+{
+    uint256 hash;
+    uint8_t tweaked[32], tweaked_pubkey[32];
+    cstring* sig = NULL;
+    enum btc_tx_sign_result res = check_taproot_input(tx, spent_outputs, index, key);
+    if (res != BTC_SIGN_OK)
+        return res;
+    if (!btc_tx_sighash_taproot(tx, spent_outputs, cache, index, sighashtype, hash))
+        return BTC_SIGN_SIGHASH_FAILED;
+
+    res = BTC_SIGN_FAILED;
+    if (btc_taproot_tweak_privkey(key->privkey, merkle_root, tweaked) && btc_ecc_get_xonly_pubkey(tweaked, tweaked_pubkey, NULL)) {
+        /* only sign if this is the key of the output */
+        if (memcmp(tweaked_pubkey, taproot_output_key(vector_idx(spent_outputs, index)), sizeof(tweaked_pubkey)) != 0)
+            res = BTC_SIGN_NO_KEY_MATCH;
+        else if ((sig = schnorr_sign(tweaked, hash, sighashtype)))
+            res = BTC_SIGN_OK;
+    }
+    btc_mem_zero(tweaked, sizeof(tweaked));
+    if (res != BTC_SIGN_OK)
+        return res;
+
+    vector* witness = vector_new(1, btc_tx_in_witness_stack_free_cb);
+    vector_add(witness, sig);
+    set_witness(vector_idx(tx->vin, index), witness);
     return BTC_SIGN_OK;
+}
+
+enum btc_tx_sign_result btc_tx_sign_tapscript(const btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint256 leaf_hash, uint32_t codesep_pos, int sighashtype, cstring* signature)
+{
+    uint256 hash;
+    cstr_resize(signature, 0);
+    const enum btc_tx_sign_result res = check_taproot_input(tx, spent_outputs, index, key);
+    if (res != BTC_SIGN_OK)
+        return res;
+    if (!btc_tx_sighash_tapscript(tx, spent_outputs, cache, index, sighashtype, leaf_hash, codesep_pos, hash))
+        return BTC_SIGN_SIGHASH_FAILED;
+    cstring* sig = schnorr_sign(key->privkey, hash, sighashtype);
+    if (!sig)
+        return BTC_SIGN_FAILED;
+    cstr_append_cstr(signature, sig);
+    cstr_free(sig, true);
+    return BTC_SIGN_OK;
+}
+
+btc_bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent_outputs, size_t index, const vector* stack, const cstring* script, const cstring* control_block)
+{
+    size_t i;
+    if (!spent_outputs_are_complete(tx, spent_outputs) || index >= tx->vin->len)
+        return false;
+    const uint8_t* output_key = taproot_output_key(vector_idx(spent_outputs, index));
+    if (!output_key || !btc_taproot_verify_control_block(output_key, control_block, script))
+        return false;
+    for (i = 0; stack && i < stack->len; i++)
+        if (!vector_idx(stack, i))
+            return false;
+
+    /* copy first: the items can be those of the old witness */
+    vector* witness = vector_new(i + 2, btc_tx_in_witness_stack_free_cb);
+    for (i = 0; stack && i < stack->len; i++)
+        vector_add(witness, cstr_new_cstr(vector_idx(stack, i)));
+    vector_add(witness, cstr_new_cstr(script));
+    vector_add(witness, cstr_new_cstr(control_block));
+    set_witness(vector_idx(tx->vin, index), witness);
+    return true;
 }
 
 enum btc_tx_sign_result btc_tx_sign_input_prevouts(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, int sighashtype)
