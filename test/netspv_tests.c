@@ -11,8 +11,8 @@
 /* Syncs the headers of one "headers" message from a local peer */
 
 static btc_bool test_spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
-    UNUSED(node);
-    UNUSED(newtip);
+    (void)node;
+    (void)newtip;
     /* leave the event loop once this callback returns; nodes are disconnected in btc_spv_client_free */
     event_base_loopbreak(client->nodegroup->event_base);
     /* returning false stops requesting more headers */

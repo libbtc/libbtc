@@ -7,8 +7,6 @@
 #include <btc/wallet.h>
 #include <btc/base58.h>
 
-#include <logdb/logdb.h>
-
 #include "utest.h"
 #include <btc/utils.h>
 #include <unistd.h>

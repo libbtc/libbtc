@@ -85,8 +85,8 @@ static bool showError(const char* er)
 }
 
 btc_bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
-    UNUSED(client);
-    UNUSED(node);
+    (void)client;
+    (void)node;
     if (newtip) {
         printf("New headers tip height %d\n", newtip->height);
     }

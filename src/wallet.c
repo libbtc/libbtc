@@ -53,10 +53,6 @@ uint8_t WALLET_DB_REC_TYPE_TX = 2;
 static const unsigned char file_hdr_magic[4] = {0xA8, 0xF0, 0x11, 0xC5}; /* header magic */
 static const uint32_t current_version = 1;
 
-static const char hdkey_key[] = "hdkey";
-static const char hdmasterkey_key[] = "mstkey";
-static const char tx_key[] = "tx";
-
 
 /* ====================== */
 /* compare btree callback */
@@ -249,47 +245,6 @@ void btc_wallet_free(btc_wallet* wallet)
 
     btc_free(wallet);
 }
-
-//void btc_wallet_logdb_append_cb(void* ctx, logdb_bool load_phase, logdb_record* rec)
-//{
-//    btc_wallet* wallet = (btc_wallet*)ctx;
-//    if (load_phase) {
-//        if (wallet->masterkey == NULL && rec->mode == RECORD_TYPE_WRITE && rec->key->len > strlen(hdmasterkey_key) && memcmp(rec->key->str, hdmasterkey_key, strlen(hdmasterkey_key)) == 0) {
-//            wallet->masterkey = btc_hdnode_new();
-//            btc_hdnode_deserialize(rec->value->str, wallet->chain, wallet->masterkey);
-//        }
-//        if (rec->key->len == strlen(hdkey_key) + sizeof(uint160) && memcmp(rec->key->str, hdkey_key, strlen(hdkey_key)) == 0) {
-//            btc_hdnode* hdnode = btc_hdnode_new();
-//            btc_hdnode_deserialize(rec->value->str, wallet->chain, hdnode);
-
-//            /* rip out the hash from the record key (avoid re-SHA256) */
-//            cstring* keyhash160 = cstr_new_buf(rec->key->str + strlen(hdkey_key), sizeof(uint160));
-
-//            /* add hdnode to the rbtree */
-//            RBTreeInsert(wallet->hdkeys_rbtree, keyhash160, hdnode);
-
-//            if (hdnode->child_num + 1 > wallet->next_childindex)
-//                wallet->next_childindex = hdnode->child_num + 1;
-//        }
-
-//        if (rec->key->len == strlen(tx_key) + BTC_SHA256_DIGEST_LENGTH && memcmp(rec->key->str, tx_key, strlen(tx_key)) == 0) {
-//            btc_wtx* wtx = btc_wallet_wtx_new();
-//            struct const_buffer buf = {rec->value->str, rec->value->len};
-
-//            /* deserialize transaction */
-//            btc_wallet_wtx_deserialize(wtx, &buf);
-
-//            /* rip out the hash from the record key (avoid re-SHA256) */
-//            cstring* wtxhash = cstr_new_buf(rec->key->str + strlen(tx_key), BTC_SHA256_DIGEST_LENGTH);
-
-//            /* add wtx to the rbtree */
-//            RBTreeInsert(wallet->wtxes_rbtree, wtxhash, wtx);
-
-//            /* add to spends */
-//            btc_wallet_add_to_spent(wallet, wtx);
-//        }
-//    }
-//}
 
 btc_bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, btc_bool *created)
 {

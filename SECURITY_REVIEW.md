@@ -79,6 +79,12 @@ How it was checked:
 * ThreadSanitizer reports data races in the old HMAC code and none in the new code.
 * **Not tested:** the SHA256 instructions of x86_64 on a real CPU. That code compiles and matches the portable version when the instructions are emulated in software. At runtime it is only used if it passes a self test.
 
+### 0.5 Removal of logdb
+
+`src/logdb` was removed. Nothing used it any more: the wallet writes its own file, and `headersdb.h` only included the headers. It also didn't provide the crash safety it was meant for: a file with one incomplete record at the end was refused as a whole, and nothing was synced to disk.
+
+The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document, but the files and tests they link to only exist in the git history and in [liblogdb](https://github.com/liblogdb/liblogdb). The planned replacement for the wallet is SQLite.
+
 ---
 
 ## 1. Summary (original review)

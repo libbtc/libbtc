@@ -13,11 +13,6 @@ SET(WITH_WALLET TRUE CACHE BOOL "enable wallet/database functions")
 SET(WITH_NET TRUE CACHE BOOL "enable net functions")
 OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
 SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
-IF(WITH_TOOLS OR WITH_WALLET)
-    SET(WITH_LOGDB TRUE)
-ELSE()
-    SET(WITH_LOGDB FALSE)
-ENDIF()
 
 IF(WITH_NET)
     FIND_LIBRARY(LIBEVENT event_core REQUIRED)
@@ -92,9 +87,6 @@ IF(WITH_WALLET)
 ENDIF()
 IF(WITH_NET)
     ADD_DEFINITIONS(-DWITH_NET=1)
-ENDIF()
-IF(WITH_LOGDB)
-    ADD_DEFINITIONS(-DWITH_LOGDB=1)
 ENDIF()
 # Settings are passed as compiler definitions; the tools still include this header.
 FILE(TOUCH ${CMAKE_CURRENT_BINARY_DIR}/libbtc-config.h)
@@ -238,7 +230,6 @@ TARGET_SOURCES(${LIBBTC_NAME} PRIVATE ${SECP256K1})
 
 INCLUDE_DIRECTORIES(
     include
-    src/logdb/include
     src/secp256k1
     ${CMAKE_CURRENT_BINARY_DIR})
 
@@ -269,32 +260,6 @@ IF(USE_TESTS)
     )
     TARGET_LINK_LIBRARIES(tests ${LIBBTC_NAME})
     ADD_TEST(NAME ${LIBBTC_NAME}_tests COMMAND tests)
-ENDIF()
-
-IF(WITH_LOGDB)
-    TARGET_SOURCES(${LIBBTC_NAME} PRIVATE
-        src/logdb/logdb_core.c
-        src/logdb/logdb_memdb_llist.c
-        src/logdb/logdb_memdb_rbtree.c
-        src/logdb/logdb_rec.c
-        src/logdb/red_black_tree.c
-    )
-    INSTALL(FILES
-        src/logdb/include/logdb/logdb_base.h
-        src/logdb/include/logdb/logdb_core.h
-        src/logdb/include/logdb/logdb_memdb_llist.h
-        src/logdb/include/logdb/logdb_memdb_rbtree.h
-        src/logdb/include/logdb/logdb_rec.h
-        src/logdb/include/logdb/logdb.h
-        src/logdb/include/logdb/red_black_tree.h
-        DESTINATION include/logdb
-    )
-    IF(USE_TESTS)
-        TARGET_SOURCES(tests PRIVATE
-            src/logdb/test/logdb_tests.c
-            src/logdb/test/tests_red_black_tree.c
-        )
-    ENDIF()
 ENDIF()
 
 IF(WITH_WALLET)

@@ -20,7 +20,6 @@ Features
 * Base58Check encoding
 * Native implementations of SHA-256, SHA-512, HMAC-SHA512 and RIPEMD-160, tested against the NIST test vectors
 * Native constant-time AES (256-CBC) implementation, tested against the NIST test vectors
-* Keystore (wallet) databases (through [logdb](https://github.com/liblogdb/liblogdb))
 * Event-based Bitcoin P2P client that connects to multiple nodes from a single thread (requires [libevent](https://github.com/libevent/libevent))
 
 Why libbtc?

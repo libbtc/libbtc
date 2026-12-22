@@ -94,14 +94,6 @@ extern void test_sec_protocol();
 extern void test_netspv();
 #endif
 
-#ifdef WITH_LOGDB
-extern void test_red_black_tree();
-extern void test_logdb_memdb();
-extern void test_logdb_rbtree();
-extern void test_examples();
-extern void test_sec_logdb();
-#endif
-
 int U_TESTS_RUN = 0;
 int U_TESTS_FAIL = 0;
 
@@ -157,14 +149,6 @@ int main()
     u_run_test(test_sec_tx);
     u_run_test(test_sec_script);
     u_run_test(test_sec_btree);
-
-#ifdef WITH_LOGDB
-    u_run_test(test_red_black_tree);
-    u_run_test(test_logdb_memdb);
-    u_run_test(test_logdb_rbtree);
-    u_run_test(test_examples);
-    u_run_test(test_sec_logdb);
-#endif
 
 #ifdef WITH_WALLET
     //u_run_test(test_wallet);
