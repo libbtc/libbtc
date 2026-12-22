@@ -230,6 +230,7 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/segwit_addr.h
         include/btc/serialize.h
         include/btc/sha2.h
+        include/btc/taproot.h
         include/btc/tx.h
         include/btc/utils.h
         include/btc/vector.h
@@ -253,6 +254,7 @@ LIBBTC_ADD_LIBRARY(btc
         src/serialize.c
         src/sha256.c
         src/sha512.c
+        src/taproot.c
         src/tx.c
         src/utils.c
         src/vector.c

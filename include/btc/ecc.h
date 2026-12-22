@@ -96,6 +96,15 @@ LIBBTC_API btc_bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint2
 //!verify Schnorr signature (64 bytes) with x-only public key
 LIBBTC_API btc_bool btc_ecc_schnorr_verify(const uint8_t* xonly, const uint256 hash, const uint8_t* sig64);
 
+//!add tweak * G to an x-only public key, the result is x-only again
+//!parity (may be NULL) is 1 if the result has an odd Y, otherwise 0
+//!returns false (and a zeroed result) if the key or the tweak is invalid
+LIBBTC_API btc_bool btc_ecc_xonly_tweak_add(const uint8_t* xonly, const uint8_t* tweak, uint8_t* xonly_out, int* parity);
+
+//!the same for the private key, which is negated first if its public key has an odd Y
+//!private_key_out can be the same buffer as private_key
+LIBBTC_API btc_bool btc_ecc_private_key_xonly_tweak_add(const uint8_t* private_key, const uint8_t* tweak, uint8_t* private_key_out);
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_ECC_H__

@@ -22,7 +22,7 @@ Features
 
 * Private and public keys, WIF
 * ECDSA signing and verification, including recoverable signatures, with libsecp256k1
-* Schnorr signatures and x-only public keys (BIP340), tagged hashes
+* Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking for Taproot (BIP341)
 * BIP32 hierarchical deterministic keys
 * Addresses: P2PKH, P2SH-P2WPKH and P2WPKH from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
 * Transactions: create, parse, serialize, and calculate the signature hash (original and SegWit version 0)
@@ -37,7 +37,7 @@ A complete library for the same purpose would also have these parts. The list co
 
 | Area | Missing |
 |---|---|
-| Taproot | Key tweaking, the Taproot signature hash (BIP341), Tapscript (BIP342), P2TR addresses from a key (BIP86). Only paying to Taproot addresses works |
+| Taproot | The Taproot signature hash (BIP341), Tapscript (BIP342), P2TR addresses from a key (BIP86). Only paying to Taproot addresses works |
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
 | ECDSA signing | Verifying each new signature as a protection against hardware faults, smaller signatures (low R), a protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |

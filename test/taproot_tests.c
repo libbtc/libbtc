@@ -14,6 +14,7 @@
 #include <btc/random.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
+#include <btc/taproot.h>
 #include <btc/tx.h>
 #include <btc/utils.h>
 #include <btc/vector.h>
@@ -329,4 +330,171 @@ void test_schnorr_without_context()
     u_assert_int_eq(key_valid, true);
     u_assert_int_eq(sig_valid, true);
     u_assert_int_eq(other_msg_valid, false);
+}
+
+/* a random valid private key */
+static btc_bool random_key(uint8_t* key)
+{
+    do {
+        if (!btc_random_bytes(key, 32, 0))
+            return false;
+    } while (!btc_ecc_verify_privatekey(key));
+    return true;
+}
+
+void test_taproot_tweak_vectors()
+{
+    uint8_t internal_key[32], root[32], output_key[32], expected[32], key[32], tweaked[32], xonly[32];
+    int parity, key_parity;
+    size_t i;
+
+    for (i = 0; i < COUNT(bip341_outputs); i++) {
+        const btc_bool has_root = bytes_from_hex(root, 32, bip341_outputs[i].merkle_root);
+        u_assert_int_eq(has_root, bip341_outputs[i].leaf_count > 0);
+        u_assert_int_eq(bytes_from_hex(internal_key, 32, bip341_outputs[i].internal_key), 1);
+        u_assert_int_eq(bytes_from_hex(expected, 32, bip341_outputs[i].output_key), 1);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, has_root ? root : NULL, output_key, &parity), true);
+        u_assert_mem_eq(output_key, expected, 32);
+        /* the lowest bit of a control block is the parity of the output key */
+        if (has_root) {
+            const char digit = bip341_outputs[i].leaves[0].control_block[1];
+            u_assert_int_eq(digit == '0' || digit == '1' || digit == 'a' || digit == 'b', 1);
+            u_assert_int_eq(parity, digit == '1' || digit == 'b');
+        }
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, has_root ? root : NULL, output_key, NULL), true);
+    }
+
+    for (i = 0; i < COUNT(bip341_inputs); i++) {
+        const btc_bool has_root = bytes_from_hex(root, 32, bip341_inputs[i].merkle_root);
+        u_assert_int_eq(bytes_from_hex(key, 32, bip341_inputs[i].private_key), 1);
+        u_assert_int_eq(bytes_from_hex(internal_key, 32, bip341_inputs[i].internal_key), 1);
+        u_assert_int_eq(bytes_from_hex(expected, 32, bip341_inputs[i].tweaked_private_key), 1);
+        u_assert_int_eq(btc_taproot_tweak_privkey(key, has_root ? root : NULL, tweaked), true);
+        u_assert_mem_eq(tweaked, expected, 32);
+
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(tweaked, xonly, &key_parity), true);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, has_root ? root : NULL, output_key, &parity), true);
+        u_assert_mem_eq(output_key, xonly, 32);
+        u_assert_int_eq(parity, key_parity);
+    }
+
+    for (i = 0; i < COUNT(bip86_addresses); i++) {
+        u_assert_int_eq(bytes_from_hex(internal_key, 32, bip86_addresses[i].internal_key), 1);
+        u_assert_int_eq(bytes_from_hex(expected, 32, bip86_addresses[i].output_key), 1);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, NULL, output_key, NULL), true);
+        u_assert_mem_eq(output_key, expected, 32);
+    }
+}
+
+/* tweaking the private key and tweaking the public key have to fit together */
+void test_taproot_tweak_random()
+{
+    uint8_t key[32], root[32], internal_key[32], output_key[32], tweaked[32], xonly[32];
+    int internal_parity, parity, key_parity, seen[2][2] = {{0, 0}, {0, 0}};
+    int i;
+
+    for (i = 0; i < 1000; i++) {
+        const uint8_t* merkle_root = i % 4 ? root : NULL;
+        u_assert_int_eq(random_key(key), true);
+        u_assert_int_eq(btc_random_bytes(root, 32, 0), true);
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, internal_key, &internal_parity), true);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, merkle_root, output_key, &parity), true);
+        u_assert_int_eq(btc_taproot_tweak_privkey(key, merkle_root, tweaked), true);
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(tweaked, xonly, &key_parity), true);
+        u_assert_mem_eq(output_key, xonly, 32);
+        u_assert_int_eq(parity, key_parity);
+        seen[internal_parity][parity]++;
+
+        /* in place */
+        u_assert_int_eq(btc_taproot_tweak_privkey(key, merkle_root, key), true);
+        u_assert_mem_eq(key, tweaked, 32);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, merkle_root, internal_key, NULL), true);
+        u_assert_mem_eq(internal_key, output_key, 32);
+    }
+    u_assert_int_eq(seen[0][0] && seen[0][1] && seen[1][0] && seen[1][1], 1);
+}
+
+/* both functions have to refuse the tweak and return zeros */
+static int tweak_is_refused(const uint8_t* key, const uint8_t* tweak)
+{
+    uint8_t xonly[32], xonly_out[32], key_out[32];
+    int parity = 1;
+    memset(xonly_out, 0xab, 32);
+    memset(key_out, 0xab, 32);
+    return btc_ecc_get_xonly_pubkey(key, xonly, NULL) &&
+           !btc_ecc_xonly_tweak_add(xonly, tweak, xonly_out, &parity) && is_zero(xonly_out, 32) && parity == 0 &&
+           !btc_ecc_private_key_xonly_tweak_add(key, tweak, key_out) && is_zero(key_out, 32);
+}
+
+void test_taproot_tweak_invalid()
+{
+    static const char order[] = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";
+    uint8_t key[32] = {0}, tweak[32], xonly[32], out[32];
+    int parity, seen[2] = {0, 0};
+    uint8_t i;
+
+    /* the tweak has to be smaller than the group order */
+    key[31] = 5;
+    u_assert_int_eq(bytes_from_hex(tweak, 32, order), 1);
+    u_assert_int_eq(tweak_is_refused(key, tweak), 1);
+    memset(tweak, 0xff, 32);
+    u_assert_int_eq(tweak_is_refused(key, tweak), 1);
+
+    /* the result can't be zero. The key counts as negated if Y is odd, so the
+       tweak that belongs to the key d is n - d for an even Y, and d for an odd Y */
+    for (i = 1; i <= 20; i++) {
+        key[31] = i;
+        u_assert_int_eq(btc_ecc_get_xonly_pubkey(key, xonly, &parity), true);
+        if (parity) {
+            memcpy(tweak, key, 32);
+        } else {
+            u_assert_int_eq(bytes_from_hex(tweak, 32, order), 1);
+            tweak[31] -= i;
+        }
+        seen[parity] = 1;
+        u_assert_int_eq(tweak_is_refused(key, tweak), 1);
+        tweak[31]--; /* the next one is valid */
+        u_assert_int_eq(btc_ecc_xonly_tweak_add(xonly, tweak, out, NULL), true);
+        u_assert_int_eq(btc_ecc_private_key_xonly_tweak_add(key, tweak, out), true);
+    }
+    u_assert_int_eq(seen[0] && seen[1], 1);
+
+    /* a public key that isn't on the curve, and one that is larger than the field size */
+    for (i = 5; i <= 14; i += 9) {
+        u_assert_int_eq(bytes_from_hex(xonly, 32, bip340_vectors[i].xonly), 1);
+        memset(out, 0xab, 32);
+        parity = 1;
+        u_assert_int_eq(btc_taproot_tweak_pubkey(xonly, NULL, out, &parity), false);
+        u_assert_int_eq(is_zero(out, 32) && parity == 0, 1);
+    }
+
+    /* an invalid private key */
+    memset(key, 0, 32);
+    memset(out, 0xab, 32);
+    u_assert_int_eq(btc_taproot_tweak_privkey(key, NULL, out), false);
+    u_assert_int_eq(is_zero(out, 32), 1);
+}
+
+/* before btc_ecc_start, only the public key can be tweaked */
+void test_taproot_tweak_without_context()
+{
+    uint8_t key[32], xonly[32], expected[32], out[32], key_out[32];
+    u_assert_int_eq(bytes_from_hex(key, 32, bip341_inputs[0].private_key), 1);
+    u_assert_int_eq(bytes_from_hex(xonly, 32, bip341_outputs[0].internal_key), 1);
+    u_assert_int_eq(bytes_from_hex(expected, 32, bip341_outputs[0].output_key), 1);
+    memset(key_out, 0xab, 32);
+
+    btc_ecc_stop();
+    btc_bool pubkey_ok = btc_taproot_tweak_pubkey(xonly, NULL, out, NULL);
+    btc_bool privkey_ok = btc_taproot_tweak_privkey(key, NULL, key_out);
+    btc_bool tweak_ok = btc_ecc_private_key_xonly_tweak_add(key, xonly, key);
+    btc_bool started = btc_ecc_start();
+
+    u_assert_int_eq(started, true);
+    u_assert_int_eq(pubkey_ok, true);
+    u_assert_mem_eq(out, expected, 32);
+    u_assert_int_eq(privkey_ok, false);
+    u_assert_int_eq(is_zero(key_out, 32), 1);
+    u_assert_int_eq(tweak_ok, false);
+    u_assert_int_eq(is_zero(key, 32), 1);
 }

@@ -12,6 +12,7 @@
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
+#include <btc/taproot.h>
 
 #include <string.h>
 
@@ -186,6 +187,44 @@ static void check_sign(const uint8_t* data, size_t size)
     FUZZ_CHECK(!btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
 }
 
+/* private key, hash and tweak for Taproot. The hash is also the Merkle root. */
+static void check_taproot(const uint8_t* data, size_t size)
+{
+    uint8_t xonly[32], output_key[32], again[32], tweaked[32], sig[64];
+    int parity, again_parity;
+    if (size < 96)
+        return;
+    const uint8_t *key = data, *hash = data + 32, *tweak = data + 64;
+
+    const btc_bool valid = btc_ecc_verify_privatekey(key);
+    FUZZ_CHECK(btc_ecc_get_xonly_pubkey(key, xonly, &parity) == valid);
+    FUZZ_CHECK(btc_ecc_schnorr_sign(key, hash, tweak, sig) == valid);
+    if (!valid) {
+        FUZZ_CHECK(is_zero(xonly, sizeof(xonly)) && is_zero(sig, sizeof(sig)));
+        FUZZ_CHECK(!btc_taproot_tweak_privkey(key, hash, tweaked) && is_zero(tweaked, sizeof(tweaked)));
+        return;
+    }
+    FUZZ_CHECK(btc_ecc_schnorr_verify(xonly, hash, sig));
+    sig[tweak[0] % 64] ^= 1;
+    FUZZ_CHECK(!btc_ecc_schnorr_verify(xonly, hash, sig));
+
+    /* the tweaked private key belongs to the tweaked public key */
+    const btc_bool tweak_ok = btc_ecc_xonly_tweak_add(xonly, tweak, output_key, &parity);
+    FUZZ_CHECK(btc_ecc_private_key_xonly_tweak_add(key, tweak, tweaked) == tweak_ok);
+    if (tweak_ok) {
+        FUZZ_CHECK(btc_ecc_get_xonly_pubkey(tweaked, again, &again_parity));
+        FUZZ_CHECK(memcmp(output_key, again, 32) == 0 && parity == again_parity);
+    } else {
+        FUZZ_CHECK(is_zero(output_key, 32) && is_zero(tweaked, 32));
+    }
+
+    /* a hash that isn't a valid tweak can't be found */
+    FUZZ_CHECK(btc_taproot_tweak_pubkey(xonly, hash, output_key, &parity));
+    FUZZ_CHECK(btc_taproot_tweak_privkey(key, hash, tweaked));
+    FUZZ_CHECK(btc_ecc_get_xonly_pubkey(tweaked, again, &again_parity));
+    FUZZ_CHECK(memcmp(output_key, again, 32) == 0 && parity == again_parity);
+}
+
 /* an arbitrary DER signature */
 static void check_der(const uint8_t* data, size_t size)
 {
@@ -252,6 +291,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     case 5: check_sign(data, size); break;
     case 6: check_der(data, size); break;
     case 7: check_recover(data, size); break;
+    case 8: check_taproot(data, size); break;
     }
     return 0;
 }

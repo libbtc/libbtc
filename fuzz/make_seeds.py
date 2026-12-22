@@ -175,6 +175,10 @@ keys = {
     "der": b"\x06" + SIGNATURE[:-1],
     "der-high-s": b"\x06" + h("3045022011" + "11" * 31 + "022100ff" + "22" * 31),
     "recover": b"\x07" + MESSAGE + b"\x11" * 64 + b"\x04",
+    "taproot": b"\x08" + ONE + MESSAGE + CHAINCODE,
+    "taproot-invalid-key": b"\x08" + ORDER + MESSAGE + CHAINCODE,
+    "taproot-invalid-tweak": b"\x08" + ONE + MESSAGE + ORDER,
+    "taproot-result-zero": b"\x08" + ONE + MESSAGE + ORDER[:-1] + b"\x40",
 }
 
 # ---- P2P messages ----

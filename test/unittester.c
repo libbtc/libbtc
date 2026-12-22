@@ -83,6 +83,10 @@ extern void test_taproot_tagged_hash();
 extern void test_schnorr_bip340();
 extern void test_schnorr_keys();
 extern void test_schnorr_without_context();
+extern void test_taproot_tweak_vectors();
+extern void test_taproot_tweak_random();
+extern void test_taproot_tweak_invalid();
+extern void test_taproot_tweak_without_context();
 extern void test_tool();
 
 #ifdef WITH_WALLET
@@ -159,6 +163,10 @@ int main()
     u_run_test(test_schnorr_bip340);
     u_run_test(test_schnorr_keys);
     u_run_test(test_schnorr_without_context);
+    u_run_test(test_taproot_tweak_vectors);
+    u_run_test(test_taproot_tweak_random);
+    u_run_test(test_taproot_tweak_invalid);
+    u_run_test(test_taproot_tweak_without_context);
 
     u_run_test(test_tool);
 
