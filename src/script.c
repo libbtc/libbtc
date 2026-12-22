@@ -35,6 +35,8 @@
 #include <btc/ripemd160.h>
 #include <btc/serialize.h>
 
+#include "crypto_common.h"
+
 
 /* Reads one opcode and, for push operations, the length of the pushed data.
    On success, data_len bytes are guaranteed to be available in buf. */
@@ -345,12 +347,14 @@ void btc_script_append_pushdata(cstring* script_in, const unsigned char* data, c
         cstr_append_c(script_in, (char)datalen);
     } else if (datalen <= 0xffff) {
         btc_script_append_op(script_in, OP_PUSHDATA2);
-        uint16_t v = htole16(datalen);
-        cstr_append_buf(script_in, &v, sizeof(v));
+        uint8_t v[2];
+        write_le16(v, (uint16_t)datalen);
+        cstr_append_buf(script_in, v, sizeof(v));
     } else {
         btc_script_append_op(script_in, OP_PUSHDATA4);
-        uint32_t v = htole32(datalen);
-        cstr_append_buf(script_in, &v, sizeof(v));
+        uint8_t v[4];
+        write_le32(v, (uint32_t)datalen);
+        cstr_append_buf(script_in, v, sizeof(v));
     }
     cstr_append_buf(script_in, data, datalen);
 }

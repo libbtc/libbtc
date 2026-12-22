@@ -8,6 +8,8 @@
 
 #include <string.h>
 
+#include "crypto_common.h"
+
 void ser_bytes(cstring* s, const void* p, size_t len)
 {
     cstr_append_buf(s, p, len);
@@ -15,14 +17,16 @@ void ser_bytes(cstring* s, const void* p, size_t len)
 
 void ser_u16(cstring* s, uint16_t v_)
 {
-    uint16_t v = htole16(v_);
-    cstr_append_buf(s, &v, sizeof(v));
+    unsigned char v[sizeof(v_)];
+    write_le16(v, v_);
+    cstr_append_buf(s, v, sizeof(v));
 }
 
 void ser_u32(cstring* s, uint32_t v_)
 {
-    uint32_t v = htole32(v_);
-    cstr_append_buf(s, &v, sizeof(v));
+    unsigned char v[sizeof(v_)];
+    write_le32(v, v_);
+    cstr_append_buf(s, v, sizeof(v));
 }
 
 void ser_s32(cstring* s, int32_t v_)
@@ -32,8 +36,9 @@ void ser_s32(cstring* s, int32_t v_)
 
 void ser_u64(cstring* s, uint64_t v_)
 {
-    uint64_t v = htole64(v_);
-    cstr_append_buf(s, &v, sizeof(v));
+    unsigned char v[sizeof(v_)];
+    write_le64(v, v_);
+    cstr_append_buf(s, v, sizeof(v));
 }
 
 void ser_s64(cstring* s, int64_t v_)
@@ -141,45 +146,45 @@ int deser_bytes(void* po, struct const_buffer* buf, size_t len)
 
 int deser_u16(uint16_t* vo, struct const_buffer* buf)
 {
-    uint16_t v;
+    unsigned char v[sizeof(*vo)];
 
-    if (!deser_bytes(&v, buf, sizeof(v)))
+    if (!deser_bytes(v, buf, sizeof(v)))
         return false;
 
-    *vo = le16toh(v);
+    *vo = read_le16(v);
     return true;
 }
 
 int deser_s32(int32_t* vo, struct const_buffer* buf)
 {
-    int32_t v;
+    unsigned char v[sizeof(*vo)];
 
-    if (!deser_bytes(&v, buf, sizeof(v)))
+    if (!deser_bytes(v, buf, sizeof(v)))
         return false;
 
-    *vo = le32toh(v);
+    *vo = (int32_t)read_le32(v);
     return true;
 }
 
 int deser_u32(uint32_t* vo, struct const_buffer* buf)
 {
-    uint32_t v;
+    unsigned char v[sizeof(*vo)];
 
-    if (!deser_bytes(&v, buf, sizeof(v)))
+    if (!deser_bytes(v, buf, sizeof(v)))
         return false;
 
-    *vo = le32toh(v);
+    *vo = read_le32(v);
     return true;
 }
 
 int deser_u64(uint64_t* vo, struct const_buffer* buf)
 {
-    uint64_t v;
+    unsigned char v[sizeof(*vo)];
 
-    if (!deser_bytes(&v, buf, sizeof(v)))
+    if (!deser_bytes(v, buf, sizeof(v)))
         return false;
 
-    *vo = le64toh(v);
+    *vo = read_le64(v);
     return true;
 }
 

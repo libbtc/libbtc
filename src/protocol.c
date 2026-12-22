@@ -26,7 +26,6 @@
 
 #include <btc/protocol.h>
 #include <btc/hash.h>
-#include <btc/portable_endian.h>
 #include <btc/buffer.h>
 #include <btc/memory.h>
 #include <btc/serialize.h>
@@ -71,8 +70,7 @@ cstring* btc_p2p_message_new(const unsigned char netmagic[4], const char* comman
     cstr_append_buf(s, command_null, 12);
 
     /* data length, always 4 bytes */
-    uint32_t data_len_le = htole32(data_len);
-    cstr_append_buf(s, &data_len_le, 4);
+    ser_u32(s, data_len);
 
     /* data checksum (first 4 bytes of the double sha256 hash of the pl) */
     uint256 msghash;
