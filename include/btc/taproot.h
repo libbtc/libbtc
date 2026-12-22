@@ -66,6 +66,17 @@ LIBBTC_API btc_bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t co
 //!Nobody knows its private key. With this key, everybody who sees a spend knows that there is only the script tree
 LIBBTC_API extern const uint8_t btc_taproot_unspendable_key[32];
 
+/* The control block is in the witness of a spend with a script. It has the internal key and
+   the hashes on the way from the script to the Merkle root, 33 + 32 * depth bytes. */
+
+//!get the control block for the script at leaf_index, its old content is replaced
+//!internal_key: x-only, 32 bytes, the same as for btc_taproot_tweak_pubkey
+//!returns false (and an empty control block) if btc_taproot_merkle_root fails, or if the index or the key is invalid
+LIBBTC_API btc_bool btc_taproot_control_block(const btc_tapleaf* leaves, size_t count, size_t leaf_index, const uint8_t* internal_key, cstring* control_block);
+
+//!the check of BIP341: does the output key (32 bytes) belong to this script? The script itself isn't checked
+LIBBTC_API btc_bool btc_taproot_verify_control_block(const uint8_t* output_key, const cstring* control_block, const cstring* script);
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_TAPROOT_H__

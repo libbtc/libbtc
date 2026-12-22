@@ -100,6 +100,7 @@ extern void test_taproot_descriptors();
 extern void test_taproot_core_trees();
 extern void test_taproot_tree_depths();
 extern void test_taproot_tree_errors();
+extern void test_taproot_control_block();
 extern void test_taproot_sighash_cache();
 extern void test_taproot_sighash();
 extern void test_taproot_signatures();
@@ -204,6 +205,7 @@ int main()
     u_run_test(test_taproot_core_trees);
     u_run_test(test_taproot_tree_depths);
     u_run_test(test_taproot_tree_errors);
+    u_run_test(test_taproot_control_block);
     u_run_test(test_taproot_sighash_cache);
     u_run_test(test_taproot_sighash);
     u_run_test(test_taproot_signatures);

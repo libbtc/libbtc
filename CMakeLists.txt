@@ -401,7 +401,7 @@ ENDIF()
 # ---- fuzzing ----
 
 IF(WITH_FUZZ)
-    SET(FUZZ_TARGETS tx script address key)
+    SET(FUZZ_TARGETS tx script address key taproot)
     IF(WITH_NET)
         LIST(APPEND FUZZ_TARGETS p2p)
     ENDIF()

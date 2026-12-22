@@ -181,6 +181,43 @@ keys = {
     "taproot-result-zero": b"\x08" + ONE + MESSAGE + ORDER[:-1] + b"\x40",
 }
 
+# ---- script trees ----
+
+
+def leaf(depth, script=b"\x51", version=0xc0):
+    return bytes([depth, version, len(script)]) + script
+
+
+H = h("50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0")  # nobody knows the private key
+CHECKSIG = h("20" + G[2:] + "ac")
+trees = {
+    "one-script": leaf(0, CHECKSIG),
+    "two-scripts": leaf(1, CHECKSIG) + leaf(1),
+    "right-side": leaf(1) + leaf(2, CHECKSIG) + leaf(2, b""),
+    "left-side": leaf(3) + leaf(3, CHECKSIG) + leaf(2) + leaf(1),
+    "eight-scripts": b"".join(leaf(3, bytes([0x51 + i])) for i in range(8)),
+    "same-scripts": leaf(1) + leaf(1),
+    "other-version": leaf(1, version=0xc2) + leaf(1, version=0),
+    "odd-version": leaf(1, version=0xc1) + leaf(1),
+    "annex-version": leaf(0, version=0x50),
+    "deepest": b"".join(leaf(depth) for depth in range(1, 129)) + leaf(128),
+    "deepest-first": leaf(128) + b"".join(leaf(depth) for depth in range(128, 0, -1)),
+    "too-deep": b"".join(leaf(depth) for depth in range(1, 130)) + leaf(129),
+    "missing-right-side": leaf(1),
+    "missing-left-side": leaf(2) + leaf(1) + leaf(1),
+    "after-the-root": leaf(0) + leaf(0),
+    "unfinished-nodes": (leaf(2) + leaf(1)) * 150,
+    "control-block": b"\xc0" + H,
+    "control-block-odd": b"\xc1" + H + bytes(range(32)),
+    "control-block-invalid-key": b"\xc0" + b"\xff" * 32,
+    "control-block-too-short": b"\xc0" + H[:-1],
+    "control-block-not-32": b"\xc0" + H + bytes(31),
+    "control-block-longest": b"\xc0" + H + bytes(32 * 128),
+    "control-block-too-long": b"\xc0" + H + bytes(32 * 129),
+    "control-block-annex": b"\x50" + H,
+    "empty": b"",
+}
+
 # ---- P2P messages ----
 
 
@@ -228,7 +265,8 @@ messages = {
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "corpus")
-    for target, seeds in [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("p2p", messages)]:
+    for target, seeds in [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees),
+                          ("p2p", messages)]:
         os.makedirs(os.path.join(out, target), exist_ok=True)
         for name, data in seeds.items():
             with open(os.path.join(out, target, name), "wb") as f:

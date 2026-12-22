@@ -70,13 +70,15 @@ void btc_tapbranch_hash(const uint256 a, const uint256 b, uint256 hash)
     btc_sha256_final(&ctx, hash);
 }
 
-btc_bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t count, uint256 root)
+/* path (may be NULL): the hashes that are needed to get from the leaf at leaf_index to the root are appended */
+static btc_bool merkle_root(const btc_tapleaf* leaves, size_t count, size_t leaf_index, cstring* path, uint256 root)
 {
     /* The nodes that wait for their right side. Their depth increases from one to the
        next, so there can't be more than one for each depth. */
     uint256 nodes[BTC_TAPROOT_MAX_DEPTH + 1];
     uint8_t depths[BTC_TAPROOT_MAX_DEPTH + 1];
     size_t len = 0, i;
+    size_t leaf_node = SIZE_MAX; /* the index of the node with this leaf */
 
     btc_hash_clear(root);
     if (!leaves)
@@ -88,8 +90,18 @@ btc_bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t count, uint25
         if (depth > BTC_TAPROOT_MAX_DEPTH || (len && (depth < depths[len - 1] || depths[len - 1] == 0)) ||
             !btc_tapleaf_hash(leaves[i].leaf_version, leaves[i].script, node))
             return false;
+        if (i == leaf_index)
+            leaf_node = len;
         while (len && depths[len - 1] == depth) {
-            btc_tapbranch_hash(nodes[--len], node, node);
+            len--;
+            /* the other side of the branch */
+            if (path && leaf_node == len + 1) {
+                cstr_append_buf(path, nodes[len], sizeof(node));
+                leaf_node = len;
+            } else if (path && leaf_node == len) {
+                cstr_append_buf(path, node, sizeof(node));
+            }
+            btc_tapbranch_hash(nodes[len], node, node);
             depth--;
         }
         memcpy(nodes[len], node, sizeof(node));
@@ -99,4 +111,48 @@ btc_bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t count, uint25
         return false;
     memcpy(root, nodes[0], BTC_HASH_LENGTH);
     return true;
+}
+
+btc_bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t count, uint256 root)
+{
+    return merkle_root(leaves, count, 0, NULL, root);
+}
+
+btc_bool btc_taproot_control_block(const btc_tapleaf* leaves, size_t count, size_t leaf_index, const uint8_t* internal_key, cstring* control_block)
+{
+    uint8_t output_key[32];
+    uint256 root;
+    int parity;
+
+    cstr_resize(control_block, 0);
+    if (!leaves || leaf_index >= count)
+        return false;
+    cstr_append_c(control_block, 0); /* the parity is only known at the end */
+    cstr_append_buf(control_block, internal_key, 32);
+    if (!merkle_root(leaves, count, leaf_index, control_block, root) ||
+        !btc_taproot_tweak_pubkey(internal_key, root, output_key, &parity)) {
+        cstr_resize(control_block, 0);
+        return false;
+    }
+    control_block->str[0] = (char)(leaves[leaf_index].leaf_version | parity);
+    return true;
+}
+
+btc_bool btc_taproot_verify_control_block(const uint8_t* output_key, const cstring* control_block, const cstring* script)
+{
+    uint8_t key[32];
+    uint256 hash;
+    size_t pos;
+    int parity;
+
+    if (!output_key || !control_block || control_block->len < 33 || (control_block->len - 33) % 32 != 0 ||
+        control_block->len > 33 + 32 * BTC_TAPROOT_MAX_DEPTH)
+        return false;
+    const uint8_t* data = (const uint8_t*)control_block->str;
+    if (!btc_tapleaf_hash(data[0] & 0xfe, script, hash))
+        return false;
+    for (pos = 33; pos < control_block->len; pos += 32)
+        btc_tapbranch_hash(hash, data + pos, hash);
+    return btc_taproot_tweak_pubkey(data + 1, hash, key, &parity) && parity == (data[0] & 1) &&
+           memcmp(key, output_key, sizeof(key)) == 0;
 }

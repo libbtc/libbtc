@@ -137,21 +137,9 @@ static void free_leaves(btc_tapleaf* leaves, int count)
 static int control_block_fits(const uint8_t* output_key, const char* control_hex, const char* script_hex)
 {
     cstring* control = cstr_from_hex(control_hex);
-    const uint8_t* block = (const uint8_t*)control->str;
-    int ret = 0;
-    if (control->len >= 33 && control->len <= 33 + 32 * 128 && (control->len - 33) % 32 == 0) {
-        cstring* script = cstr_from_hex(script_hex);
-        uint256 hash;
-        uint8_t key[32];
-        int parity;
-        size_t pos;
-        btc_tapleaf_hash(block[0] & 0xfe, script, hash);
-        for (pos = 33; pos < control->len; pos += 32)
-            btc_tapbranch_hash(hash, block + pos, hash);
-        ret = btc_taproot_tweak_pubkey(block + 1, hash, key, &parity) &&
-              parity == (block[0] & 1) && !memcmp(key, output_key, 32);
-        cstr_free(script, true);
-    }
+    cstring* script = cstr_from_hex(script_hex);
+    const int ret = btc_taproot_verify_control_block(output_key, control, script);
+    cstr_free(script, true);
     cstr_free(control, true);
     return ret;
 }
@@ -841,8 +829,8 @@ void test_taproot_tweaked_signature()
 /* output keys that commit to scripts */
 void test_taproot_commitment()
 {
-    uint8_t output_key[32], expected[32], hash[32];
-    int fit_count = 0, bad_count = 0, other_version_count = 0, root_count = 0;
+    uint8_t output_key[32], internal_key[32], expected[32], hash[32];
+    int fit_count = 0, bad_count = 0, other_version_count = 0, root_count = 0, control_count = 0;
     size_t i;
     int j;
 
@@ -863,11 +851,22 @@ void test_taproot_commitment()
             u_assert_int_eq(bytes_from_hex(expected, 32, bip341_outputs[i].merkle_root), 1);
             u_assert_mem_eq(hash, expected, 32);
             root_count++;
+            /* the control blocks, byte for byte */
+            const int leaf_count = j;
+            u_assert_int_eq(bytes_from_hex(internal_key, 32, bip341_outputs[i].internal_key), 1);
+            cstring* control = cstr_new_sz(33);
+            for (j = 0; j < leaf_count; j++) {
+                u_assert_int_eq(btc_taproot_control_block(leaves, leaf_count, j, internal_key, control), true);
+                u_assert_int_eq(cstr_is_hex(control, bip341_outputs[i].leaves[j].control_block), 1);
+                control_count++;
+            }
+            cstr_free(control, true);
         }
         free_leaves(leaves, j);
     }
 
     u_assert_int_eq(root_count, 6);
+    u_assert_int_eq(control_count, 12);
 
     /* spends with any script, also of leaf versions without a meaning so far */
     for (i = 0; i < COUNT(taproot_spends); i++) {
@@ -1251,6 +1250,102 @@ void test_taproot_tree_errors()
     btc_hash_sngl_sha256(point, sizeof(point), hash);
     u_assert_mem_eq(btc_taproot_unspendable_key, hash, 32);
     u_assert_int_eq(btc_ecc_verify_xonly_pubkey(btc_taproot_unspendable_key), true);
+}
+
+/* every leaf of trees with different forms, and everything that doesn't belong to it */
+void test_taproot_control_block()
+{
+    static const uint8_t trees[][8] = {{1, 0}, {2, 1, 1}, {3, 1, 2, 2}, {4, 2, 2, 2, 2}, {5, 3, 3, 2, 2, 2}, {6, 1, 3, 4, 5, 5, 2}}; /* with the length in front */
+    uint8_t internal_key[32], output_key[32], invalid_key[32];
+    uint256 root;
+    size_t t, i, pos;
+    cstring* control = cstr_new_sz(33);
+    cstring* scripts[7];
+
+    u_assert_int_eq(random_key(internal_key) && btc_ecc_get_xonly_pubkey(internal_key, internal_key, NULL), true);
+    memset(invalid_key, 0xff, sizeof(invalid_key));
+    for (i = 0; i < COUNT(scripts); i++) {
+        scripts[i] = cstr_new_sz(1);
+        btc_script_append_op(scripts[i], (enum opcodetype)(OP_1 + i));
+    }
+    for (t = 0; t < COUNT(trees); t++) {
+        btc_tapleaf leaves[7];
+        const size_t count = trees[t][0];
+        for (i = 0; i < count; i++)
+            leaves[i] = (btc_tapleaf){trees[t][i + 1], (uint8_t)(BTC_TAPSCRIPT_LEAF_VERSION + 2 * i), scripts[i]};
+        u_assert_int_eq(btc_taproot_merkle_root(leaves, count, root), true);
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, root, output_key, NULL), true);
+        for (i = 0; i < count; i++) {
+            u_assert_int_eq(btc_taproot_control_block(leaves, count, i, internal_key, control), true);
+            u_assert_int_eq(control->len, 33 + 32 * (size_t)leaves[i].depth);
+            u_assert_int_eq((uint8_t)control->str[0] & 0xfe, leaves[i].leaf_version);
+            u_assert_mem_eq(control->str + 1, internal_key, 32);
+            u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, leaves[i].script), true);
+            /* another script, and another output */
+            u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, scripts[(i + 1) % 7]), false);
+            u_assert_int_eq(btc_taproot_verify_control_block(root, control, leaves[i].script), false);
+            /* one wrong bit in each byte */
+            for (pos = 0; pos < control->len; pos++) {
+                control->str[pos] ^= 1;
+                u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, leaves[i].script), false);
+                control->str[pos] ^= 1;
+            }
+            cstr_append_c(control, 0);
+            u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, leaves[i].script), false);
+            for (pos = 0; pos < 31; pos++)
+                cstr_append_c(control, 0);
+            u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, leaves[i].script), false);
+        }
+        u_assert_int_eq(btc_taproot_control_block(leaves, count, count, internal_key, control), false);
+        u_assert_int_eq(control->len, 0);
+        cstr_append_c(control, 1);
+        u_assert_int_eq(btc_taproot_control_block(leaves, count, 0, invalid_key, control), false);
+        u_assert_int_eq(control->len, 0);
+        leaves[count - 1].depth++;
+        cstr_append_c(control, 1);
+        u_assert_int_eq(btc_taproot_control_block(leaves, count, 0, internal_key, control), false);
+        u_assert_int_eq(control->len, 0);
+    }
+    u_assert_int_eq(btc_taproot_control_block(NULL, 1, 0, internal_key, control), false);
+
+    /* the largest and the smallest one */
+    btc_tapleaf deep[129];
+    for (i = 0; i < COUNT(deep); i++)
+        deep[i] = (btc_tapleaf){(uint8_t)(i < 128 ? i + 1 : 128), BTC_TAPSCRIPT_LEAF_VERSION, scripts[i % 7]};
+    u_assert_int_eq(btc_taproot_merkle_root(deep, COUNT(deep), root), true);
+    u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, root, output_key, NULL), true);
+    u_assert_int_eq(btc_taproot_control_block(deep, COUNT(deep), 128, internal_key, control), true);
+    u_assert_int_eq(control->len, 33 + 32 * 128);
+    u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, scripts[128 % 7]), true);
+    /* with one more hash than allowed. The output key belongs to it, so only the length is wrong */
+    memset(root, 0, sizeof(root));
+    cstr_resize(control, 33);
+    btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, scripts[0], root);
+    control->str[0] = (char)BTC_TAPSCRIPT_LEAF_VERSION;
+    for (i = 0; i < 129; i++) {
+        uint256 node = {(uint8_t)i};
+        int parity;
+        btc_tapbranch_hash(root, node, root);
+        cstr_append_buf(control, node, sizeof(node));
+        u_assert_int_eq(btc_taproot_tweak_pubkey(internal_key, root, output_key, &parity), true);
+        control->str[0] = (char)(BTC_TAPSCRIPT_LEAF_VERSION | parity);
+        u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, scripts[0]), i < 128);
+        if (i == 0) {
+            /* one byte is missing. It would be zero, as the byte behind the control block */
+            cstr_resize(control, control->len - 1);
+            u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, scripts[0]), false);
+            cstr_append_c(control, 0);
+        }
+    }
+    cstr_resize(control, 32);
+    u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, scripts[0]), false);
+    u_assert_int_eq(btc_taproot_verify_control_block(output_key, NULL, scripts[0]), false);
+    cstr_resize(control, 33);
+    u_assert_int_eq(btc_taproot_verify_control_block(output_key, control, NULL), false);
+    u_assert_int_eq(btc_taproot_verify_control_block(NULL, control, scripts[0]), false);
+    cstr_free(control, true);
+    for (i = 0; i < COUNT(scripts); i++)
+        cstr_free(scripts[i], true);
 }
 
 static const btc_chainparams* chain_by_name(const char* name)
