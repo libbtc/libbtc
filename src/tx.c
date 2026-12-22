@@ -25,6 +25,7 @@
 */
 
 #include <inttypes.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -975,7 +976,8 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result) {
 /* maximal size of a DER encoded signature (without hashtype) */
 #define BTC_TX_MAX_DER_SIG_SIZE 72
 
-enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len_out) {
+/* any_script: also sign if the key doesn't match or if the type of the script is unknown, see btc_tx_sign_input */
+static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, btc_bool any_script, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len_out) {
     if (!tx_in_out || !tx_in_out->vin || !script) {
         return BTC_SIGN_INVALID_TX_OR_SCRIPT;
     }
@@ -1067,6 +1069,11 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
         res = BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
     }
     vector_free(script_pushes, true);
+    if (res != BTC_SIGN_OK && !any_script) {
+        cstr_free(witness_set_scriptsig, true);
+        cstr_free(script_sign, true);
+        return res;
+    }
 
     uint256 sighash;
     memset(sighash, 0, sizeof(sighash));
@@ -1148,6 +1155,10 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
     return res;
 }
 
+enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len_out) {
+    return sign_input(tx_in_out, script, amount, privkey, inputindex, sighashtype, true, sigcompact_out, sigder_out, sigder_len_out);
+}
+
 /* signs hash with the tweaked key, if this is the key of the output */
 static enum btc_tx_sign_result sign_with_tweaked_key(const btc_key* key, const uint8_t* merkle_root, const uint8_t* output_key, const uint256 hash, uint8_t* sig64)
 {
@@ -1196,4 +1207,17 @@ enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_
         tx_in->witness_stack = vector_new(1, btc_tx_in_witness_stack_free_cb);
     vector_add(tx_in->witness_stack, cstr_new_buf(sig, sighashtype == SIGHASH_DEFAULT ? 64 : 65));
     return BTC_SIGN_OK;
+}
+
+enum btc_tx_sign_result btc_tx_sign_input_prevouts(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, int sighashtype)
+{
+    if (!spent_outputs_are_complete(tx, spent_outputs))
+        return BTC_SIGN_INVALID_TX_OR_SCRIPT;
+    if (index >= tx->vin->len || index > INT_MAX)
+        return BTC_SIGN_INPUTINDEX_OUT_OF_RANGE;
+    const btc_tx_out* spent = vector_idx(spent_outputs, index);
+    if (taproot_output_key(spent))
+        return btc_tx_sign_taproot_key(tx, spent_outputs, cache, index, key, NULL, sighashtype);
+    /* only Taproot has SIGHASH_DEFAULT, which means the same as SIGHASH_ALL */
+    return sign_input(tx, spent->script_pubkey, (uint64_t)spent->value, key, (int)index, sighashtype == SIGHASH_DEFAULT ? SIGHASH_ALL : sighashtype, false, NULL, NULL, NULL);
 }

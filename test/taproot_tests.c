@@ -1764,7 +1764,7 @@ void test_taproot_sign_bip341()
     btc_tx_sighash_cache cache;
     vector* spent;
     size_t i;
-    int with_cache;
+    int with_cache, root_count = 0;
     btc_tx* signed_tx = tx_from_hex(bip341_transaction.signed_tx);
     btc_tx* tx = bip341_tx(&spent);
     u_assert_int_eq(tx && signed_tx, 1);
@@ -1779,7 +1779,10 @@ void test_taproot_sign_bip341()
             const btc_bool has_root = bytes_from_hex(root, 32, in->merkle_root);
             u_assert_int_eq(bytes_from_hex(key.privkey, 32, in->private_key), 1);
             btc_rnd_set_mapper(zeros);
-            const enum btc_tx_sign_result res = btc_tx_sign_taproot_key(tx, spent, with_cache ? &cache : NULL, in->index, &key, has_root ? root : NULL, in->hashtype);
+            const enum btc_tx_sign_result res = has_root ?
+                btc_tx_sign_taproot_key(tx, spent, with_cache ? &cache : NULL, in->index, &key, root, in->hashtype) :
+                btc_tx_sign_input_prevouts(tx, spent, with_cache ? &cache : NULL, in->index, &key, in->hashtype);
+            root_count += has_root;
             btc_rnd_set_mapper_default();
             u_assert_int_eq(res, BTC_SIGN_OK);
             u_assert_int_eq(witness_is_hex(tx, in->index, in->witness), 1);
@@ -1787,12 +1790,11 @@ void test_taproot_sign_bip341()
     }
 
     for (i = 0; i < 2; i++) {
-        const int index = i ? 5 : 2;
-        const btc_tx_out* out = vector_idx(spent, index);
         btc_key key = {{0}};
         key.privkey[31] = i ? 3 : 1;
-        u_assert_int_eq(btc_tx_sign_input(tx, out->script_pubkey, (uint64_t)out->value, &key, index, SIGHASH_ALL, NULL, NULL, NULL), BTC_SIGN_OK);
+        u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, &cache, i ? 5 : 2, &key, SIGHASH_ALL), BTC_SIGN_OK);
     }
+    u_assert_int_eq(root_count > 0 && root_count < 2 * (int)COUNT(bip341_inputs), 1);
     u_assert_int_eq(tx->vin->len, COUNT(bip341_inputs) + 2);
     cstring* ser = serialize_tx(tx);
     cstring* expected = serialize_tx(signed_tx);
@@ -1920,5 +1922,94 @@ void test_taproot_sign_bip86()
     u_assert_int_eq(btc_tx_sighash_taproot(tx, funding->vout, NULL, 0, SIGHASH_DEFAULT, hash), true);
     u_assert_int_eq(btc_ecc_schnorr_verify((const uint8_t*)script->str + 2, hash, (const uint8_t*)sig->str), true);
     btc_tx_free(tx);
+    btc_tx_free(funding);
+}
+
+/* the result of an error, or 0 if the transaction has changed */
+static int prevouts_error(btc_tx* tx, const vector* spent, size_t index, const btc_key* key, int hashtype)
+{
+    cstring* before = serialize_tx(tx);
+    const int res = btc_tx_sign_input_prevouts(tx, spent, NULL, index, key, hashtype);
+    cstring* after = serialize_tx(tx);
+    const int same = cstr_equal(before, after);
+    cstr_free(before, true);
+    cstr_free(after, true);
+    return same ? res : 0;
+}
+
+/* a transaction with one input of each type, the last one is a type that libbtc can't sign */
+void test_sign_input_prevouts()
+{
+    static const int hashtypes[] = {SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_ALL | SIGHASH_ANYONECANPAY};
+    char address[BTC_ADDRESS_MAX_SIZE];
+    btc_key key, other_key;
+    btc_pubkey pubkey;
+    uint160 hash160;
+    size_t i, j;
+    btc_tx* tx = btc_tx_new();
+    btc_tx* reference = btc_tx_new();
+    btc_tx* funding = btc_tx_new();
+    vector* spent = funding->vout;
+
+    btc_privkey_init(&key);
+    btc_privkey_init(&other_key);
+    btc_pubkey_init(&pubkey);
+    u_assert_int_eq(btc_privkey_gen(&key) && btc_privkey_gen(&other_key) && btc_pubkey_from_key(&key, &pubkey), true);
+    u_assert_int_eq(btc_tx_add_p2pkh_out(funding, 1000, &pubkey), true);
+    u_assert_int_eq(btc_pubkey_getaddr_p2wpkh(&pubkey, &btc_chainparams_main, address), true);
+    u_assert_int_eq(btc_tx_add_address_out(funding, &btc_chainparams_main, 2000, address), true);
+    u_assert_int_eq(btc_pubkey_getaddr_p2sh_p2wpkh(&pubkey, &btc_chainparams_main, address), true);
+    u_assert_int_eq(btc_tx_add_address_out(funding, &btc_chainparams_main, 3000, address), true);
+    u_assert_int_eq(btc_pubkey_getaddr_p2tr(&pubkey, &btc_chainparams_main, address), true);
+    u_assert_int_eq(btc_tx_add_address_out(funding, &btc_chainparams_main, 4000, address), true);
+    u_assert_int_eq(btc_tx_add_data_out(funding, 0, (const uint8_t*)"data", 4), true);
+    btc_pubkey_get_hash160(&pubkey, hash160);
+    for (i = 0; i < spent->len; i++) {
+        btc_tx_in* in = btc_tx_in_new();
+        in->prevout.n = (uint32_t)i;
+        vector_add(tx->vin, in);
+        u_assert_int_eq(btc_tx_add_p2pkh_hash160_out(tx, 500, hash160), true);
+    }
+    btc_tx_copy(reference, tx);
+
+    for (j = 0; j < COUNT(hashtypes); j++) {
+        const int hashtype = hashtypes[j];
+        for (i = 0; i < 3; i++) {
+            /* ECDSA signatures have no random data: the same as from btc_tx_sign_input */
+            const btc_tx_out* out = vector_idx(spent, i);
+            u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, NULL, i, &key, hashtype), BTC_SIGN_OK);
+            u_assert_int_eq(btc_tx_sign_input(reference, out->script_pubkey, (uint64_t)out->value, &key, (int)i, hashtype ? hashtype : SIGHASH_ALL, NULL, NULL, NULL), BTC_SIGN_OK);
+        }
+        cstring* ser = serialize_tx(tx);
+        cstring* expected = serialize_tx(reference);
+        const int same = cstr_equal(ser, expected);
+        cstr_free(ser, true);
+        cstr_free(expected, true);
+        u_assert_int_eq(same, 1);
+    }
+    uint256 hash;
+    u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, NULL, 3, &key, SIGHASH_DEFAULT), BTC_SIGN_OK);
+    const cstring* sig = vector_idx(((btc_tx_in*)vector_idx(tx->vin, 3))->witness_stack, 0);
+    u_assert_int_eq(sig->len, 64);
+    u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, NULL, 3, SIGHASH_DEFAULT, hash), true);
+    u_assert_int_eq(btc_ecc_schnorr_verify((const uint8_t*)((btc_tx_out*)vector_idx(spent, 3))->script_pubkey->str + 2, hash, (const uint8_t*)sig->str), true);
+
+    /* an error doesn't change the signatures */
+    for (i = 0; i < 4; i++) {
+        u_assert_int_eq(prevouts_error(tx, spent, i, &other_key, SIGHASH_ALL), BTC_SIGN_NO_KEY_MATCH);
+        u_assert_int_eq(prevouts_error(tx, spent, i, NULL, SIGHASH_ALL), BTC_SIGN_INVALID_KEY);
+        u_assert_int_eq(prevouts_error(tx, spent, i, &key, SIGHASH_ANYONECANPAY), BTC_SIGN_SIGHASH_FAILED);
+        u_assert_int_eq(prevouts_error(tx, spent, i, &key, 0x100 | SIGHASH_ALL), BTC_SIGN_SIGHASH_FAILED);
+    }
+    u_assert_int_eq(prevouts_error(tx, spent, 4, &key, SIGHASH_ALL), BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+    u_assert_int_eq(prevouts_error(tx, spent, 5, &key, SIGHASH_ALL), BTC_SIGN_INPUTINDEX_OUT_OF_RANGE);
+    u_assert_int_eq(prevouts_error(tx, NULL, 0, &key, SIGHASH_ALL), BTC_SIGN_INVALID_TX_OR_SCRIPT);
+    u_assert_int_eq(btc_tx_sign_input_prevouts(NULL, spent, NULL, 0, &key, SIGHASH_ALL), BTC_SIGN_INVALID_TX_OR_SCRIPT);
+    /* an output is missing: it isn't needed for P2PKH, but the vector is not the right one */
+    vector_resize(spent, 4);
+    u_assert_int_eq(prevouts_error(tx, spent, 0, &key, SIGHASH_ALL), BTC_SIGN_INVALID_TX_OR_SCRIPT);
+
+    btc_tx_free(tx);
+    btc_tx_free(reference);
     btc_tx_free(funding);
 }

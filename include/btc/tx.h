@@ -146,7 +146,7 @@ LIBBTC_API btc_bool btc_tx_has_witness(const btc_tx *tx);
 enum btc_tx_sign_result {
     BTC_SIGN_UNKNOWN = 0,
     BTC_SIGN_INVALID_KEY = -2,
-    BTC_SIGN_NO_KEY_MATCH = -3, //the key doesn't match the script. btc_tx_sign_input signs anyways, btc_tx_sign_taproot_key doesn't
+    BTC_SIGN_NO_KEY_MATCH = -3, //the key doesn't match the script. btc_tx_sign_input signs anyways, the other functions don't
     BTC_SIGN_SIGHASH_FAILED = -4,
     BTC_SIGN_UNKNOWN_SCRIPT_TYPE = -5,
     BTC_SIGN_INVALID_TX_OR_SCRIPT = -6,
@@ -171,6 +171,14 @@ enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *scri
 //!everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. BTC_SIGN_NO_KEY_MATCH means
 //!that the key and the merkle_root together don't belong to the output
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype);
+
+//!sign an input of any type that libbtc can sign with a single key, and apply the signature (replaces an existing one)
+//!P2PKH, P2WPKH, P2SH-P2WPKH, and P2TR without scripts (BIP86)
+//!the script and the amount come from spent_outputs, see btc_tx_sighash_cache_init. cache (may be NULL) is for P2TR
+//!sighashtype: SIGHASH_DEFAULT for all inputs and outputs, it becomes SIGHASH_ALL if the output isn't P2TR
+//!everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. So, other than with
+//!btc_tx_sign_input, it's possible to try several keys: a wrong one results in BTC_SIGN_NO_KEY_MATCH
+LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input_prevouts(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, int sighashtype);
 
 LIBBTC_END_DECL
 
