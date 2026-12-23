@@ -76,14 +76,16 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 
 | Platform | Status |
 |---|---|
-| Linux, x86_64 | Everything is tested in CI |
-| Linux, 32 bit and big endian (s390x) | The core and the wallet are tested in CI |
-| macOS, arm64 | Everything is tested in CI |
-| Windows, MinGW-w64 | The core and the wallet are tested in CI. Networking isn't supported. Nobody has tested Visual Studio |
-| FreeBSD | The core and the wallet are tested in CI |
+| Linux, x86_64 | The core and networking are tested in CI |
+| Linux, 32 bit and big endian (s390x) | The core is tested in CI |
+| macOS, arm64 | The core and networking are tested in CI |
+| Windows, MinGW-w64 | The core is tested in CI. Networking isn't supported. Nobody has tested Visual Studio |
+| FreeBSD | The core is tested in CI |
 | WebAssembly (WASI) | The core is tested in CI, see below |
 | NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |
 | Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open` and `read`, and [utils.c](../src/utils.c) needs files, `getenv` and `<search.h>`, even if the application provides its own random numbers and allocator |
+
+In CI, the wallet is compiled on Linux, macOS, Windows and FreeBSD, but hardly tested: only the version of its file is checked, because `test_wallet` is disabled in [unittester.c](../test/unittester.c).
 
 ### Rules for portable code
 
