@@ -80,6 +80,11 @@ Documentation
 * [doc/code-style.md](doc/code-style.md): the code style, and how to format your changes
 * [SECURITY_REVIEW.md](SECURITY_REVIEW.md): the findings of a review, and their status
 
+Use of AI
+---------
+
+This project uses [Claude](https://claude.com) Opus 5.6 or newer, to write and review code, update documentation and for security reviews and code style.
+
 Building
 --------
 
