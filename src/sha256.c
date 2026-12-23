@@ -158,7 +158,8 @@ void btc_sha256_transform_portable(uint32_t* s, const unsigned char* chunk, size
 static int sha256_self_test(btc_sha256_transform_fn fn)
 {
     /* Some random input data to test with */
-    static const unsigned char data[641] = "-" // Intentionally not aligned
+    static const unsigned char data[641] =
+        "-" // Intentionally not aligned
         "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do "
         "eiusmod tempor incididunt ut labore et dolore magna aliqua. Et m"
         "olestie ac feugiat sed lectus vestibulum mattis ullamcorper. Mor"

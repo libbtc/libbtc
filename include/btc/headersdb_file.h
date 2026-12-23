@@ -68,19 +68,21 @@ void btc_headersdb_set_checkpoint_start(btc_headers_db* db, uint256 hash, uint32
 
 
 // interface function pointer bindings
+// clang-format off: it takes the casts for multiplications
 static const btc_headers_db_interface btc_headers_db_interface_file = {
     (void* (*)(const btc_chainparams*, bool))btc_headers_db_new,
-    (void (*)(void *))btc_headers_db_free,
-    (bool (*)(void *, const char *))btc_headers_db_load,
-    (void (*)(void* , vector *))btc_headers_db_fill_block_locator,
-    (btc_blockindex *(*)(void* , struct const_buffer *, bool , bool *))btc_headers_db_connect_hdr,
+    (void (*)(void*))btc_headers_db_free,
+    (bool (*)(void*, const char*))btc_headers_db_load,
+    (void (*)(void*, vector*))btc_headers_db_fill_block_locator,
+    (btc_blockindex* (*)(void*, struct const_buffer*, bool, bool*))btc_headers_db_connect_hdr,
 
-    (btc_blockindex* (*)(void *))btc_headersdb_getchaintip,
-    (bool (*)(void *))btc_headersdb_disconnect_tip,
+    (btc_blockindex* (*)(void*))btc_headersdb_getchaintip,
+    (bool (*)(void*))btc_headersdb_disconnect_tip,
 
-    (bool (*)(void *))btc_headersdb_has_checkpoint_start,
-    (void (*)(void *, uint256, uint32_t))btc_headersdb_set_checkpoint_start
+    (bool (*)(void*))btc_headersdb_has_checkpoint_start,
+    (void (*)(void*, uint256, uint32_t))btc_headersdb_set_checkpoint_start
 };
+// clang-format on
 
 #ifdef __cplusplus
 }

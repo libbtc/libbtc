@@ -437,7 +437,7 @@ static void check_sign_tapscript(btc_tx* tx, const cstring* script, size_t index
     const int ok = reference_sighash_taproot(tx, spent, index, hashtype, (cstring*)script, tx->locktime, hash);
 
     FUZZ_CHECK(btc_tx_sign_tapscript(tx, spent, NULL, index, &key, leaf_hash, tx->locktime, hashtype, sig) == (ok ? BTC_SIGN_OK : BTC_SIGN_SIGHASH_FAILED));
-    FUZZ_CHECK(sig->len == (!ok ? 0 : hashtype ? 65 : 64));
+    FUZZ_CHECK(sig->len == (!ok ? 0 : (hashtype ? 65 : 64)));
     FUZZ_CHECK(!ok || btc_ecc_schnorr_verify(pubkey, hash, (const uint8_t*)sig->str));
     vector_add(stack, sig);
     FUZZ_CHECK(btc_tx_set_tapscript_witness(tx, spent, index, stack, script, control));

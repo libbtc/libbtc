@@ -1149,7 +1149,7 @@ static int depths_are_valid(const uint8_t* depths, size_t count)
     memset(root, 0xff, sizeof(root));
     const bool ok = btc_taproot_merkle_root(leaves, count, root);
     cstr_free(script, true);
-    return ok ? !is_zero(root, 32) : is_zero(root, 32) ? 0 : -1;
+    return ok ? !is_zero(root, 32) : (is_zero(root, 32) ? 0 : -1);
 }
 
 /* the depths in script_standard_tests.cpp of Bitcoin Core */
@@ -1161,7 +1161,7 @@ void test_taproot_tree_depths(void)
     size_t count, i, j;
     int code, k, valid_count = 0;
     for (count = 1; count <= 3; count++) {
-        for (code = 0; code < (count == 1 ? 3 : count == 2 ? 9 : 27); code++) {
+        for (code = 0; code < (count == 1 ? 3 : (count == 2 ? 9 : 27)); code++) {
             int expected = 0, rest = code;
             for (i = 0; i < count; i++, rest /= 3)
                 depths[i] = (uint8_t)(rest % 3);
@@ -1955,9 +1955,9 @@ void test_taproot_sign_bip341(void)
             const bool has_root = bytes_from_hex(root, 32, in->merkle_root);
             u_assert_int_eq(bytes_from_hex(key.privkey, 32, in->private_key), 1);
             btc_rnd_set_mapper(zeros);
-            const enum btc_tx_sign_result res = has_root ?
-                btc_tx_sign_taproot_key(tx, spent, with_cache ? &cache : NULL, in->index, &key, root, in->hashtype) :
-                btc_tx_sign_input_prevouts(tx, spent, with_cache ? &cache : NULL, in->index, &key, in->hashtype);
+            const enum btc_tx_sign_result res =
+                has_root ? btc_tx_sign_taproot_key(tx, spent, with_cache ? &cache : NULL, in->index, &key, root, in->hashtype) :
+                           btc_tx_sign_input_prevouts(tx, spent, with_cache ? &cache : NULL, in->index, &key, in->hashtype);
             root_count += has_root;
             btc_rnd_set_mapper_default();
             u_assert_int_eq(res, BTC_SIGN_OK);
@@ -2360,7 +2360,7 @@ void test_taproot_sign_script(void)
     for (j = 0; j < 3; j++) {
         const cstring* item = vector_idx(in->witness_stack, 2 - j);
         u_assert_int_eq(tapscript_sig_is_valid(&w, tx, spent, 0, 1, none, j, j ? SIGHASH_DEFAULT : SIGHASH_ALL, item), j != 1);
-        u_assert_int_eq(item->len, j == 0 ? 65 : j == 1 ? 0 : 64);
+        u_assert_int_eq(item->len, j == 0 ? 65 : (j == 1 ? 0 : 64));
     }
     u_assert_int_eq(witness_item_is(tx, 0, 3, w.leaves[1].script) && witness_item_is(tx, 0, 4, w.control_blocks[1]), 1);
 

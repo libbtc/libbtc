@@ -215,9 +215,9 @@ void test_serialize_str(void)
         const char* expected;
         size_t expected_len;
     } strings[] = {
-        {"abc", 100, "\x03" "abc", 4},
-        {"abc", 3, "\x03" "abc", 4},
-        {"abc", 2, "\x02" "ab", 3},
+        {"abc", 100, "\003abc", 4},
+        {"abc", 3, "\003abc", 4},
+        {"abc", 2, "\002ab", 3},
         {"abc", 0, "\x00", 1},
         {"", 100, "\x00", 1},
     };
@@ -235,7 +235,7 @@ void test_serialize_str(void)
     cstring* s = cstr_new_sz(8);
     ser_str(s, no_end, 3);
     free(no_end);
-    const int ok = s->len == 4 && !memcmp(s->str, "\x03" "xxx", 4);
+    const int ok = s->len == 4 && !memcmp(s->str, "\003xxx", 4);
     cstr_free(s, true);
     u_assert_int_eq(ok, 1);
 }

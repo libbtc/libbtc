@@ -53,7 +53,11 @@
 #define SPV_HEADER_MESSAGES 3
 #define HEADER_SIZE 80
 
-enum round_mode { MODE_MIXED, MODE_BLOCKS, MODE_SPV };
+enum round_mode {
+    MODE_MIXED,
+    MODE_BLOCKS,
+    MODE_SPV
+};
 
 /* where to start with the headers, additionally to the checkpoints of libbtc
    (which end before SegWit) */
@@ -607,7 +611,8 @@ static void hang_handler(int sig)
 {
     (void)(sig);
     static const char msg[] = "FAILED: libbtc hangs, the files of this round are kept\n";
-    if (write(STDOUT_FILENO, msg, sizeof(msg) - 1) < 0) {}
+    const ssize_t written = write(STDOUT_FILENO, msg, sizeof(msg) - 1);
+    (void)written;
     abort();
 }
 

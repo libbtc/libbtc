@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <assert.h>
-#include "limits.h"
+#include <limits.h>
 
 #include <btc/buffer.h>
 
