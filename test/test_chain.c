@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <btc/hash.h>
+#include <btc/memory.h>
 #include <btc/serialize.h>
 #include <btc/validation.h>
 
@@ -46,4 +47,66 @@ void test_next_header(const btc_block_header* prev, uint32_t id, btc_block_heade
     header->timestamp = timestamp;
     header->bits = TEST_EASY_BITS;
     test_mine_header(header, hash_out);
+}
+
+btc_tx* test_tx_new(uint32_t id, uint32_t i)
+{
+    btc_tx* tx = btc_tx_new();
+    btc_tx_in* in = btc_tx_in_new();
+    if (i == 0)
+        in->prevout.n = 0xffffffff; /* with the hash 0, this is a coinbase */
+    else
+        memset(in->prevout.hash, 0x11, sizeof(uint256));
+    in->script_sig = cstr_new_buf(&id, sizeof(id));
+    vector_add(tx->vin, in);
+
+    btc_tx_out* out = btc_tx_out_new();
+    out->value = (int64_t)id * 1000 + i;
+    out->script_pubkey = cstr_new_buf("\x51", 1);
+    vector_add(tx->vout, out);
+    return tx;
+}
+
+void test_block_finish(test_block* block, btc_tx** txs)
+{
+    uint256* hashes = btc_malloc((block->tx_count + 1) * sizeof(uint256));
+    for (uint32_t i = 0; i < block->tx_count; i++)
+        btc_tx_hash(txs[i], hashes[i]);
+    btc_merkle_root(hashes, block->tx_count, block->header.merkle_root);
+    btc_free(hashes);
+    test_mine_header(&block->header, block->hash);
+
+    cstr_free(block->raw, true);
+    block->raw = cstr_new_sz(256);
+    btc_block_header_serialize(block->raw, &block->header);
+    ser_varlen(block->raw, block->tx_count);
+    for (uint32_t i = 0; i < block->tx_count; i++)
+        btc_tx_serialize(block->raw, txs[i], true);
+}
+
+test_block* test_block_new(const btc_block_header* prev, uint32_t timestamp, uint32_t id, uint32_t tx_count)
+{
+    test_block* block = btc_calloc(1, sizeof(*block));
+    block->header.version = 4;
+    btc_block_header_hash(prev, block->header.prev_block);
+    block->header.timestamp = timestamp;
+    block->header.bits = TEST_EASY_BITS;
+    block->tx_count = tx_count;
+
+    btc_tx** txs = btc_malloc((tx_count + 1) * sizeof(*txs));
+    for (uint32_t i = 0; i < tx_count; i++)
+        txs[i] = test_tx_new(id, i);
+    test_block_finish(block, txs);
+    for (uint32_t i = 0; i < tx_count; i++)
+        btc_tx_free(txs[i]);
+    btc_free(txs);
+    return block;
+}
+
+void test_block_free(void* block)
+{
+    if (!block)
+        return;
+    cstr_free(((test_block*)block)->raw, true);
+    btc_free(block);
 }

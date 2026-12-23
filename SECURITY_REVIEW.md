@@ -15,10 +15,10 @@ The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe t
 
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
-| Critical | 2 | 1 | 0 | 1 | 0 |
-| High | 12 | 6 | 0 | 5 | 1 |
-| Medium | 22 | 17 | 3 | 2 | 0 |
-| Low / Info | 25 | 17 | 6 | 2 | 0 |
+| Critical | 2 | 2 | 0 | 0 | 0 |
+| High | 12 | 8 | 0 | 3 | 1 |
+| Medium | 22 | 18 | 2 | 2 | 0 |
+| Low / Info | 25 | 18 | 6 | 1 | 0 |
 
 While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -141,7 +141,7 @@ The code base has many memory-safety bugs. It also has two design gaps that brea
 ## 3. Critical
 
 ### C-1 SPV block handler does not verify the merkle root, so fabricated transactions reach the wallet  **[PoC ✔]**
-> **Status: ⏸ Deferred.** SPV client
+> **Status: ✅ Fixed.** All transactions of a block have to parse, only the first one may be a coinbase, and they have to match the merkle root (including the check for CVE-2012-2459) before the application sees any of them. Only blocks that were requested are accepted, and only from the node that was asked
 
 **Where:** [netspv.c:409-465](https://github.com/libbtc/libbtc/blob/92c44b2050/src/netspv.c#L409-L465)
 
@@ -269,7 +269,7 @@ ASan: `heap-buffer-overflow READ of size 20 … btc_tx_add_address_out tx.c:680`
 **Fix:** build `OP_n <program>` from the real version. Require v0 programs to be 20 or 32 bytes. Implement bech32m for v≥1. Return `true` on success.
 
 ### H-8 SPV `block` handler: transaction count is unbounded and the loop never advances on failure  **[PoC ✔]**
-> **Status: ⏸ Deferred.** SPV client. The count is now capped at 0x02000000 by M-15, the loop itself is unchanged
+> **Status: ✅ Fixed.** The count is limited by the size of the message, and the first transaction that can't be parsed makes the block invalid. Then no callback is called and the node is disconnected
 
 **Where:** [netspv.c:419-454](https://github.com/libbtc/libbtc/blob/92c44b2050/src/netspv.c#L419-L454)
 
@@ -285,7 +285,7 @@ An 85-byte message therefore makes the client allocate, parse and invoke the cal
 **Fix:** bound the count by the remaining bytes (each tx is at least 60 bytes) and by `MAX_BLOCK_WEIGHT`. Stop on the first parse failure and treat the peer as misbehaving. Never call the callback for a tx that failed to parse.
 
 ### H-9 SPV `inv` handler: unbounded loop, ignored return values, and the receive buffer is echoed back
-> **Status: ⏸ Deferred.** SPV client. The count is now capped at 0x02000000 by M-15 and is 0 if it cannot be parsed
+> **Status: ✅ Fixed.** The count (at most 50,000) has to match the size of the message. The client builds its own `getdata` message with at most 500 blocks that it doesn't know
 
 **Where:** [netspv.c:366-407](https://github.com/libbtc/libbtc/blob/92c44b2050/src/netspv.c#L366-L407)
 
@@ -351,7 +351,7 @@ For every red node, `r->left` is `pointer | 1`. The recursion dereferences a mis
 **Fix:** reject commands that are not NUL-padded (Bitcoin Core rule), or copy into a 13-byte buffer. Compare with `strncmp(…, 12)`.
 
 ### M-3 Unconnected and duplicate headers are leaked: remote memory exhaustion
-> **Status: 🟡 Partly fixed.** Nothing is leaked, headers need a valid proof of work, and at most 5,000 are kept in memory. Still open in `netspv.c`: the loop continues after a bad header, and headers and blocks are accepted unsolicited
+> **Status: ✅ Fixed.** Nothing is leaked, headers need a valid proof of work, and at most 5,000 are kept in memory. The first bad header ends the message and the connection. Headers are only accepted from the node that was asked for them
 
 [headersdb_file.c:213-214](https://github.com/libbtc/libbtc/blob/92c44b2050/src/headersdb_file.c#L213-L214) (deserialize fails: leak) and [285-292](https://github.com/libbtc/libbtc/blob/92c44b2050/src/headersdb_file.c#L285-L292) (not connected: the allocated `blockindex` is returned and nobody frees it). Duplicates are not inserted by `tsearch` but are still returned (leaked). In [netspv.c:477-504](https://github.com/libbtc/libbtc/blob/92c44b2050/src/netspv.c#L477-L504), after `btc_node_missbehave()` the loop **keeps processing** the rest of the headers from the misbehaving peer. One 32 MB `headers` message leaks about 400k blockindexes (roughly 70 MB). Every downloaded block also leaks one (its header is already known, so it takes the "fork" path). Headers and blocks are accepted unsolicited and before the version handshake.
 **Fix:** free on every non-connected path. Stop processing on the first bad header. Accept headers only from the peer they were requested from and only after the handshake.
@@ -546,7 +546,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-13 | ✅ Fixed | scripts and hash functions don't depend on the byte order of the host, tested on s390x |
 | L-14 | ✅ Fixed |  |
 | L-15 | ✅ Fixed | rewritten. A file that cannot be used is refused and stays as it is, a damaged end is replaced, and the file is synced once per message instead of per header |
-| L-16 | ⏸ Deferred | SPV client |
+| L-16 | ✅ Fixed | the compiler checks the format of all log messages now, and the library prints nothing by itself |
 | L-17 | ✅ Fixed | the timer has no file descriptor, and failed calls of libevent end the connection |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
 | L-19 | ✅ Fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 updated to v0.8.0 |

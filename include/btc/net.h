@@ -100,9 +100,7 @@ typedef struct btc_node_ {
     int nodeid;
     uint64_t lastping;
     uint64_t time_started_con;
-    uint64_t time_last_request;
     uint64_t time_read_paused; /* since when we don't read, because the peer doesn't read our answers. 0: we do */
-    uint256 last_requested_inv;
 
     cstring* recvBuffer; /* the start of a message that isn't complete yet */
     bool receiving; /* btc_node_receive is working with recvBuffer */
@@ -111,7 +109,9 @@ typedef struct btc_node_ {
     bool version_received;
     bool version_handshake; /* the handshake is complete */
 
+    /* what the peer claims to have */
     unsigned int bestknownheight;
+    uint256 announced_block; /* the last new block it has announced to the SPV client, or zero */
 
     uint32_t hints; /* can be used for user defined state */
 } btc_node;
