@@ -16,9 +16,9 @@ The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe t
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
 | Critical | 2 | 0 | 0 | 2 | 0 |
-| High | 12 | 5 | 0 | 6 | 1 |
-| Medium | 22 | 15 | 3 | 4 | 0 |
-| Low / Info | 25 | 15 | 7 | 3 | 0 |
+| High | 12 | 6 | 0 | 5 | 1 |
+| Medium | 22 | 16 | 3 | 3 | 0 |
+| Low / Info | 25 | 16 | 7 | 2 | 0 |
 
 While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -297,7 +297,7 @@ An 85-byte message therefore makes the client allocate, parse and invoke the cal
 **Fix:** check every `deser_*` result. Bound `count` by `MAX_INV_SZ` and by `buf->len / 36`. Build a new `getdata` containing only the block entries.
 
 ### H-10 Messages are not framed: handlers see the whole remaining receive buffer; checksum never verified  **[PoC ✔]**
-> **Status: ⏸ Deferred.** Network client
+> **Status: ✅ Fixed.** `btc_node_receive` checks the header (network, command, at most 4 MB) and the checksum before a message is used, and every handler and callback gets exactly the payload. Before the handshake, only `version` and `verack` are handled
 
 **Where:** [net.c:101](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L101) (`struct const_buffer cmd_data_buf = {buf.p, buf.len};`), [net.c:82-119](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L82-L119)
 
@@ -475,7 +475,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 [ecc_key.c:182](https://github.com/libbtc/libbtc/blob/92c44b2050/src/ecc_key.c#L182) accepts `*strsize == 66`, but `utils_bin_to_hex` writes 67 bytes (66 hex characters plus the NUL). The header comment even says "at least 66". It also always prints 33 bytes, even for uncompressed keys.
 
 ### M-20 Peer-address handling in net.c
-> **Status: 🟡 Partly fixed.** `btc_p2paddr_to_addr` sets the address family and documents the buffer size; the `net.c` part is deferred
+> **Status: 🟡 Partly fixed.** `btc_p2paddr_to_addr` sets the address family and documents the buffer size, and `btc_node.addr` has room for IPv6. The parsing of address lists and the DNS code are still open
 
 * [net.c:589-603](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L589-L603): `working_str[64]` can be filled completely (`offset < sizeof`) with no terminator. `evutil_parse_sockaddr_port` then reads past it.
 * [net.c:527-528](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L527-L528): `sprintf(def_port, "%d", port)` into `char[6]`. The check is only `port > 99999`, so a negative port overflows the buffer.
@@ -548,7 +548,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-14 | ✅ Fixed |  |
 | L-15 | 🟡 Partly fixed | `return -1` and the version check are fixed, also the same version check in `wallet.c`. Still open: `fopen`, the "test hack" and the `fsync` per header |
 | L-16 | ⏸ Deferred | SPV client |
-| L-17 | ⏸ Deferred | network client |
+| L-17 | ✅ Fixed | the timer has no file descriptor, and failed calls of libevent end the connection |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
 | L-19 | ✅ Fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 updated to v0.8.0 |
 | L-20 | ⏸ Deferred | `bitcoin-spv` |

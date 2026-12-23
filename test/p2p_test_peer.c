@@ -26,11 +26,16 @@ static const char* genesis_block_hex =
     "01"
     "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000";
 
-static void peer_send(test_peer* peer, const char* command, const cstring* payload)
+void test_peer_send(test_peer* peer, const char* command, const void* payload, size_t len)
 {
-    cstring* msg = btc_p2p_message_new(peer->chain->netmagic, command, payload ? payload->str : NULL, payload ? payload->len : 0);
+    cstring* msg = btc_p2p_message_new(peer->chain->netmagic, command, payload, (uint32_t)len);
     bufferevent_write(peer->bev, msg->str, msg->len);
     cstr_free(msg, true);
+}
+
+static void peer_send(test_peer* peer, const char* command, const cstring* payload)
+{
+    test_peer_send(peer, command, payload ? payload->str : NULL, payload ? payload->len : 0);
 }
 
 static void peer_send_version(test_peer* peer)
@@ -115,18 +120,20 @@ static void peer_read_cb(struct bufferevent* bev, void* ctx)
             return; /* wait for the rest of the message */
 
         struct const_buffer payload = {evbuffer_pullup(input, msg_len) + BTC_P2P_HDRSZ, hdr.data_len};
-        if (strncmp(hdr.command, BTC_MSG_VERSION, sizeof(hdr.command)) == 0) {
+        if (peer->on_message && peer->on_message(peer, hdr.command, &payload)) {
+            /* the test has done everything */
+        } else if (strcmp(hdr.command, BTC_MSG_VERSION) == 0) {
             peer_send_version(peer);
             peer_send(peer, BTC_MSG_VERACK, NULL);
             peer_send_ping(peer);
-        } else if (strncmp(hdr.command, BTC_MSG_PONG, sizeof(hdr.command)) == 0) {
+        } else if (strcmp(hdr.command, BTC_MSG_PONG) == 0) {
             if (payload.len == sizeof(ping_nonce) && memcmp(payload.p, ping_nonce, sizeof(ping_nonce)) == 0)
                 peer->pongs++;
-        } else if (strncmp(hdr.command, BTC_MSG_GETHEADERS, sizeof(hdr.command)) == 0) {
+        } else if (strcmp(hdr.command, BTC_MSG_GETHEADERS) == 0) {
             peer_send_headers(peer, &payload);
-        } else if (strncmp(hdr.command, BTC_MSG_GETBLOCKS, sizeof(hdr.command)) == 0) {
+        } else if (strcmp(hdr.command, BTC_MSG_GETBLOCKS) == 0) {
             peer_send_inv(peer);
-        } else if (strncmp(hdr.command, BTC_MSG_GETDATA, sizeof(hdr.command)) == 0) {
+        } else if (strcmp(hdr.command, BTC_MSG_GETDATA) == 0) {
             peer_send(peer, BTC_MSG_BLOCK, peer->genesis_block);
         }
         evbuffer_drain(input, msg_len);
@@ -138,6 +145,7 @@ static void peer_accept_cb(struct evconnlistener* listener, evutil_socket_t fd, 
     (void)(addr);
     (void)(socklen);
     test_peer* peer = (test_peer*)ctx;
+    peer->connections++;
     if (peer->bev) {
         evutil_closesocket(fd);
         return;
@@ -147,7 +155,7 @@ static void peer_accept_cb(struct evconnlistener* listener, evutil_socket_t fd, 
     bufferevent_enable(peer->bev, EV_READ | EV_WRITE);
 }
 
-test_peer* test_peer_new(struct event_base* base, const btc_chainparams* chain)
+static test_peer* peer_new(struct event_base* base, const btc_chainparams* chain, const struct sockaddr* addr, socklen_t addrlen)
 {
     test_peer* peer = btc_calloc(1, sizeof(*peer));
     peer->chain = chain;
@@ -157,19 +165,37 @@ test_peer* test_peer_new(struct event_base* base, const btc_chainparams* chain)
     utils_hex_to_bin(genesis_block_hex, (unsigned char*)peer->genesis_block->str, strlen(genesis_block_hex), &len);
     peer->genesis_block->len = len;
 
-    /* let the system choose a free port */
+    /* the port is 0, so the system chooses a free one */
+    struct sockaddr_storage bound;
+    socklen_t boundlen = sizeof(bound);
+    peer->listener = evconnlistener_new_bind(base, peer_accept_cb, peer, LEV_OPT_CLOSE_ON_FREE, -1, addr, (int)addrlen);
+    if (!peer->listener || getsockname(evconnlistener_get_fd(peer->listener), (struct sockaddr*)&bound, &boundlen) != 0) {
+        test_peer_free(peer);
+        return NULL;
+    }
+    if (addr->sa_family == AF_INET6)
+        snprintf(peer->ipport, sizeof(peer->ipport), "[::1]:%d", ntohs(((struct sockaddr_in6*)&bound)->sin6_port));
+    else
+        snprintf(peer->ipport, sizeof(peer->ipport), "127.0.0.1:%d", ntohs(((struct sockaddr_in*)&bound)->sin_port));
+    return peer;
+}
+
+test_peer* test_peer_new(struct event_base* base, const btc_chainparams* chain)
+{
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t addrlen = sizeof(addr);
-    peer->listener = evconnlistener_new_bind(base, peer_accept_cb, peer, LEV_OPT_CLOSE_ON_FREE, -1, (struct sockaddr*)&addr, sizeof(addr));
-    if (!peer->listener || getsockname(evconnlistener_get_fd(peer->listener), (struct sockaddr*)&addr, &addrlen) != 0) {
-        test_peer_free(peer);
-        return NULL;
-    }
-    snprintf(peer->ipport, sizeof(peer->ipport), "127.0.0.1:%d", ntohs(addr.sin_port));
-    return peer;
+    return peer_new(base, chain, (struct sockaddr*)&addr, sizeof(addr));
+}
+
+test_peer* test_peer_new_ipv6(struct event_base* base, const btc_chainparams* chain)
+{
+    struct sockaddr_in6 addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin6_family = AF_INET6;
+    addr.sin6_addr.s6_addr[15] = 1; /* ::1 */
+    return peer_new(base, chain, (struct sockaddr*)&addr, sizeof(addr));
 }
 
 void test_peer_free(test_peer* peer)

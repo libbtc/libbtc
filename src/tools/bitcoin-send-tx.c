@@ -193,11 +193,10 @@ static bool broadcast_timer_cb(btc_node* node, uint64_t* now)
 
 void broadcast_handshake_done(struct btc_node_* node)
 {
-    char ipaddr[256];
-    struct sockaddr_in* ad = (struct sockaddr_in*)&node->addr;
-    evutil_inet_ntop(node->addr.sa_family, &ad->sin_addr, ipaddr, sizeof(ipaddr));
+    char ipport[BTC_IPPORT_MAX_SIZE];
+    btc_node_get_ipport(node, ipport, sizeof(ipport));
 
-    printf("Successfully connected to peer %d (%s)\n", node->nodeid, ipaddr);
+    printf("Successfully connected to peer %d (%s)\n", node->nodeid, ipport);
     struct broadcast_ctx* ctx = (struct broadcast_ctx*)node->nodegroup->ctx;
     ctx->connected_to_peers++;
 

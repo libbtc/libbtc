@@ -132,6 +132,17 @@ extern void test_wallet_file_version(void);
 #ifdef WITH_NET
 extern void test_net_basics_plus_download_block(void);
 extern void test_net_sigpipe(void);
+extern void test_net_receive_framing(void);
+extern void test_net_receive_invalid(void);
+extern void test_net_handshake(void);
+extern void test_net_disconnect_in_callback(void);
+extern void test_net_receive_memory(void);
+extern void test_net_send_errors(void);
+extern void test_net_replaces_failed_nodes(void);
+extern void test_net_connect_timeout(void);
+extern void test_net_unread_answers(void);
+extern void test_net_addresses(void);
+extern void test_net_ipv6(void);
 extern void test_protocol(void);
 extern void test_protocol_address(void);
 extern void test_protocol_msghdr(void);
@@ -265,6 +276,17 @@ int main(void)
     u_run_test(test_protocol_version_relay);
     u_run_test(test_net_basics_plus_download_block);
     u_run_test(test_net_sigpipe);
+    u_run_test(test_net_receive_framing);
+    u_run_test(test_net_receive_invalid);
+    u_run_test(test_net_handshake);
+    u_run_test(test_net_disconnect_in_callback);
+    u_run_test(test_net_receive_memory);
+    u_run_test(test_net_send_errors);
+    u_run_test(test_net_replaces_failed_nodes);
+    u_run_test(test_net_connect_timeout);
+    u_run_test(test_net_unread_answers);
+    u_run_test(test_net_addresses);
+    u_run_test(test_net_ipv6);
 #endif
 
     btc_ecc_stop();

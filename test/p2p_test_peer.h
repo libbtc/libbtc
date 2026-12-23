@@ -6,6 +6,7 @@
 #ifndef __LIBBTC_TEST_P2P_TEST_PEER_H__
 #define __LIBBTC_TEST_P2P_TEST_PEER_H__
 
+#include <btc/buffer.h>
 #include <btc/chainparams.h>
 #include <btc/cstr.h>
 
@@ -24,18 +25,31 @@ struct bufferevent;
      pong       -> nothing, only counted if it has the right nonce
      getheaders -> headers (connecting to the first block locator, no valid PoW)
      getblocks  -> inv (the genesis block)
-     getdata    -> block (the genesis block) */
+     getdata    -> block (the genesis block)
+
+   A test can replace each of these answers with on_message. */
 typedef struct test_peer_ {
     const btc_chainparams* chain;
     struct evconnlistener* listener;
     struct bufferevent* bev;
-    char ipport[32]; /* where the peer listens */
+    char ipport[64]; /* where the peer listens */
     cstring* genesis_block;
     int pongs; /* correct answers to our ping */
+    int connections; /* how often somebody has connected */
+
+    /* called for each message, return true to not send the usual answer */
+    bool (*on_message)(struct test_peer_* peer, const char* command, const struct const_buffer* payload);
+    void* ctx; /* for on_message */
 } test_peer;
 
 /* returns NULL if listening is not possible */
 test_peer* test_peer_new(struct event_base* base, const btc_chainparams* chain);
+
+/* the same with the IPv6 address ::1, which not every system has */
+test_peer* test_peer_new_ipv6(struct event_base* base, const btc_chainparams* chain);
+
+/* send a message with the right header */
+void test_peer_send(test_peer* peer, const char* command, const void* payload, size_t len);
 
 /* needs to be called before the event base gets freed */
 void test_peer_free(test_peer* peer);

@@ -7,8 +7,15 @@
 #include <btc/utils.h>
 #include "utest.h"
 
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include <event2/buffer.h>
+#include <event2/bufferevent.h>
 #include <event2/event.h>
 
+#include "alloc_count.h"
 #include "p2p_test_peer.h"
 
 /* what happened during the test */
@@ -157,4 +164,647 @@ void test_net_sigpipe(void)
     u_assert_int_eq(write_failed, true);
     u_assert_int_eq(action.sa_handler == SIG_DFL, true);
 #endif
+}
+
+/* ======== one node without a socket ======== */
+
+/* A connected node. The test calls btc_node_receive and reads the answers from other_end */
+typedef struct {
+    btc_node_group* group;
+    btc_node* node;
+    struct bufferevent* other_end;
+    cstring* parsed; /* what parse_cmd_cb got: "command:size " for each message */
+    cstring* posted; /* the same for postcmd_cb */
+    int handshakes;
+    int state_changes;
+    const char* disconnect_at; /* disconnect in the callback for this command */
+    bool disconnect_in_parse;
+} fake_node;
+
+static void append_message(cstring* list, const btc_p2p_msg_hdr* hdr, const struct const_buffer* buf)
+{
+    char text[64];
+    snprintf(text, sizeof(text), "%s:%u ", hdr->command, (unsigned int)buf->len);
+    cstr_append_buf(list, text, strlen(text));
+}
+
+static bool fake_parse_cmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
+{
+    fake_node* fake = node->nodegroup->ctx;
+    append_message(fake->parsed, hdr, buf);
+    deser_skip(buf, buf->len); /* must not have an influence on the others */
+    if (fake->disconnect_in_parse && strcmp(hdr->command, fake->disconnect_at) == 0)
+        btc_node_disconnect(node);
+    return true;
+}
+
+static void fake_postcmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
+{
+    fake_node* fake = node->nodegroup->ctx;
+    append_message(fake->posted, hdr, buf);
+    if (fake->disconnect_at && !fake->disconnect_in_parse && strcmp(hdr->command, fake->disconnect_at) == 0)
+        btc_node_group_shutdown(node->nodegroup);
+}
+
+static void fake_handshake_done(btc_node* node)
+{
+    fake_node* fake = node->nodegroup->ctx;
+    fake->handshakes++;
+}
+
+static void fake_state_changed(btc_node* node)
+{
+    fake_node* fake = node->nodegroup->ctx;
+    fake->state_changes++;
+}
+
+static void fake_node_start(fake_node* fake)
+{
+    memset(fake, 0, sizeof(*fake));
+    fake->group = btc_node_group_new(&btc_chainparams_main);
+    fake->group->ctx = fake;
+    fake->group->parse_cmd_cb = fake_parse_cmd;
+    fake->group->postcmd_cb = fake_postcmd;
+    fake->group->handshake_done_cb = fake_handshake_done;
+    fake->group->node_connection_state_changed_cb = fake_state_changed;
+    fake->parsed = cstr_new_sz(64);
+    fake->posted = cstr_new_sz(64);
+
+    struct bufferevent* pair[2];
+    bufferevent_pair_new(fake->group->event_base, BEV_OPT_CLOSE_ON_FREE, pair);
+    fake->node = btc_node_new();
+    btc_node_set_ipport(fake->node, "127.0.0.1:8333");
+    btc_node_group_add_node(fake->group, fake->node);
+    fake->node->event_bev = pair[0];
+    fake->node->state = NODE_CONNECTED;
+    bufferevent_enable(pair[0], EV_READ | EV_WRITE);
+    bufferevent_enable(pair[1], EV_READ | EV_WRITE);
+    fake->other_end = pair[1];
+}
+
+static void fake_node_stop(fake_node* fake)
+{
+    bufferevent_free(fake->other_end);
+    btc_node_group_free(fake->group);
+    cstr_free(fake->parsed, true);
+    cstr_free(fake->posted, true);
+}
+
+/* the commands the node has sent since the last call, "command:size " for each message */
+static void fake_node_sent(fake_node* fake, char* text, size_t size)
+{
+    struct evbuffer* input = bufferevent_get_input(fake->other_end);
+    struct const_buffer buf;
+    size_t len = 0;
+    text[0] = 0;
+    event_base_loop(fake->group->event_base, EVLOOP_NONBLOCK);
+    buf.len = evbuffer_get_length(input);
+    buf.p = evbuffer_pullup(input, -1);
+    while (buf.len >= BTC_P2P_HDRSZ && len < size) {
+        btc_p2p_msg_hdr hdr;
+        btc_p2p_deser_msghdr(&hdr, &buf);
+        deser_skip(&buf, hdr.data_len);
+        len += snprintf(text + len, size - len, "%s:%u ", hdr.command, hdr.data_len);
+    }
+    evbuffer_drain(input, evbuffer_get_length(input));
+}
+
+static void add_message(cstring* stream, const char* command, const void* data, size_t len)
+{
+    cstring* msg = btc_p2p_message_new(btc_chainparams_main.netmagic, command, data, (uint32_t)len);
+    cstr_append_cstr(stream, msg);
+    cstr_free(msg, true);
+}
+
+static void add_version(cstring* stream, uint64_t services, int32_t height)
+{
+    btc_p2p_version_msg msg;
+    btc_p2p_msg_version_init(&msg, NULL, NULL, "a \x1b[31mpeer", true);
+    msg.services = services;
+    msg.start_height = height;
+    cstring* payload = cstr_new_sz(256);
+    btc_p2p_msg_version_ser(&msg, payload);
+    add_message(stream, BTC_MSG_VERSION, payload->str, payload->len);
+    cstr_free(payload, true);
+}
+
+static cstring* new_handshake(void)
+{
+    cstring* stream = cstr_new_sz(1024);
+    add_version(stream, BTC_NODE_NETWORK, 1234);
+    add_message(stream, BTC_MSG_VERACK, NULL, 0);
+    return stream;
+}
+
+/* H-10: every callback gets exactly one message, no matter how the data arrives */
+void test_net_receive_framing(void)
+{
+    static const char expected[] = "version:97 verack:0 ping:8 unknown:300 getcfcheckpt:3 inv:0 ";
+    uint8_t data[300];
+    char sent[64];
+    memset(data, 'x', sizeof(data));
+
+    cstring* stream = new_handshake();
+    add_message(stream, BTC_MSG_PING, "12345678", 8);
+    add_message(stream, "unknown", data, sizeof(data));
+    add_message(stream, BTC_MSG_GETCFCHECKPT, "abc", 3);
+    add_message(stream, BTC_MSG_INV, NULL, 0);
+
+    for (size_t piece = 1; piece <= stream->len; piece += piece < 50 ? 1 : 37) {
+        fake_node fake;
+        fake_node_start(&fake);
+        bool connected = true;
+        for (size_t pos = 0; pos < stream->len; pos += piece) {
+            const size_t len = stream->len - pos < piece ? stream->len - pos : piece;
+            connected = connected && btc_node_receive(fake.node, stream->str + pos, len);
+        }
+        const size_t left = fake.node->recvBuffer->len;
+        const bool same = strcmp(fake.parsed->str, expected) == 0 && strcmp(fake.posted->str, expected) == 0;
+        const int handshakes = fake.handshakes;
+        const unsigned int height = fake.node->bestknownheight;
+        fake_node_sent(&fake, sent, sizeof(sent));
+        fake_node_stop(&fake);
+
+        u_assert_int_eq(connected, true);
+        u_assert_int_eq(same, true);
+        u_assert_int_eq((int)left, 0);
+        u_assert_int_eq(handshakes, 1);
+        u_assert_int_eq(height, 1234);
+        u_assert_str_eq(sent, "verack:0 pong:8 ");
+    }
+    cstr_free(stream, true);
+}
+
+/* sends a handshake and then the data, returns true if the peer was thrown out without a callback for the data */
+static bool is_refused(const void* data, size_t len)
+{
+    fake_node fake;
+    fake_node_start(&fake);
+    cstring* stream = new_handshake();
+    const bool handshake = btc_node_receive(fake.node, stream->str, stream->len);
+    cstr_append_buf(stream, data, len);
+    cstr_resize(fake.parsed, 0);
+    const bool connected = btc_node_receive(fake.node, data, len);
+    const bool refused = handshake && !connected && fake.parsed->len == 0 && fake.state_changes == 1 &&
+                         fake.node->state == (NODE_MISSBEHAVED | NODE_DISCONNECTED) && !fake.node->event_bev &&
+                         fake.node->recvBuffer->len == 0 && !btc_node_receive(fake.node, "x", 1);
+    cstr_free(stream, true);
+    fake_node_stop(&fake);
+    return refused;
+}
+
+void test_net_receive_invalid(void)
+{
+    cstring* msg = btc_p2p_message_new(btc_chainparams_main.netmagic, BTC_MSG_PONG, "12345678", 8);
+    u_assert_int_eq(is_refused(msg->str, msg->len), false);
+    u_assert_int_eq(is_refused(msg->str, msg->len - 1), false); /* not complete yet */
+
+    /* a different network, a character after the end of the command, the checksum, the payload */
+    static const uint8_t positions[] = {0, 3, 15, 20, 23, 24, 31};
+    for (size_t i = 0; i < sizeof(positions); i++) {
+        msg->str[positions[i]] ^= 1;
+        u_assert_int_eq(is_refused(msg->str, msg->len), true);
+        msg->str[positions[i]] ^= 1;
+    }
+
+    /* Too large: refused at once, and not after 4 MB have been stored */
+    const uint32_t sizes[] = {BTC_MAX_P2P_MSG_SIZE, BTC_MAX_P2P_MSG_SIZE + 1, 0xffffffff};
+    for (int i = 0; i < 3; i++) {
+        for (int byte = 0; byte < 4; byte++)
+            msg->str[16 + byte] = (char)(sizes[i] >> (8 * byte));
+        u_assert_int_eq(is_refused(msg->str, BTC_P2P_HDRSZ), i > 0);
+    }
+    cstr_free(msg, true);
+
+    /* a ping needs 8 bytes. Before the messages were separated, it took them from the next one */
+    cstring* stream = cstr_new_sz(64);
+    add_message(stream, BTC_MSG_PING, NULL, 0);
+    add_message(stream, BTC_MSG_PONG, "12345678", 8);
+    fake_node fake;
+    char sent[64];
+    fake_node_start(&fake);
+    cstring* handshake = new_handshake();
+    btc_node_receive(fake.node, handshake->str, handshake->len);
+    fake_node_sent(&fake, sent, sizeof(sent));
+    const bool connected = btc_node_receive(fake.node, stream->str, stream->len);
+    const bool only_ping = strcmp(fake.parsed->str, "version:97 verack:0 ping:0 ") == 0;
+    fake_node_stop(&fake);
+    cstr_free(handshake, true);
+    cstr_free(stream, true);
+    u_assert_int_eq(connected, false);
+    u_assert_int_eq(only_ping, true);
+}
+
+/* what happens if messages arrive in the wrong order or twice */
+void test_net_handshake(void)
+{
+    fake_node fake;
+    char sent[64];
+    cstring* stream = cstr_new_sz(1024);
+
+    /* nothing is accepted before the handshake, but it isn't an error */
+    fake_node_start(&fake);
+    add_message(stream, BTC_MSG_PING, "12345678", 8);
+    add_message(stream, BTC_MSG_INV, "x", 1);
+    add_version(stream, BTC_NODE_NETWORK | BTC_NODE_COMPACT_FILTERS, -5);
+    add_message(stream, BTC_MSG_INV, "x", 1);
+    u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), true);
+    u_assert_str_eq(fake.parsed->str, "ping:8 inv:1 version:97 inv:1 ");
+    u_assert_str_eq(fake.posted->str, "version:97 ");
+    fake_node_sent(&fake, sent, sizeof(sent));
+    u_assert_str_eq(sent, "verack:0 ");
+    u_assert_int_eq(fake.node->version_handshake, false);
+    u_assert_int_eq(fake.node->bestknownheight, 0); /* and not 4 billion */
+    u_assert_int_eq((int)fake.node->services, BTC_NODE_NETWORK | BTC_NODE_COMPACT_FILTERS);
+
+    /* repeated messages have no effect */
+    cstr_resize(stream, 0);
+    add_message(stream, BTC_MSG_VERACK, NULL, 0);
+    add_message(stream, BTC_MSG_VERACK, NULL, 0);
+    add_version(stream, BTC_NODE_NETWORK, 77);
+    add_message(stream, BTC_MSG_INV, "x", 1);
+    cstr_resize(fake.posted, 0);
+    u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), true);
+    u_assert_int_eq(fake.handshakes, 1);
+    u_assert_int_eq(fake.node->bestknownheight, 0);
+    u_assert_str_eq(fake.posted->str, "verack:0 verack:0 version:97 inv:1 ");
+    fake_node_sent(&fake, sent, sizeof(sent));
+    u_assert_str_eq(sent, "");
+    fake_node_stop(&fake);
+
+    /* verack without version */
+    fake_node_start(&fake);
+    cstr_resize(stream, 0);
+    add_message(stream, BTC_MSG_VERACK, NULL, 0);
+    u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), false);
+    u_assert_int_eq(fake.node->state, NODE_MISSBEHAVED | NODE_DISCONNECTED);
+    u_assert_int_eq(fake.handshakes, 0);
+    fake_node_stop(&fake);
+
+    /* a version message that is too short */
+    fake_node_start(&fake);
+    cstr_resize(stream, 0);
+    add_message(stream, BTC_MSG_VERSION, "1234", 4);
+    u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), false);
+    u_assert_int_eq(fake.node->state, NODE_MISSBEHAVED | NODE_DISCONNECTED);
+    fake_node_stop(&fake);
+
+    /* a node without the full chain is useless, but it hasn't done anything wrong */
+    fake_node_start(&fake);
+    cstr_resize(stream, 0);
+    add_version(stream, BTC_NODE_COMPACT_FILTERS, 100);
+    add_message(stream, BTC_MSG_VERACK, NULL, 0);
+    u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), false);
+    u_assert_int_eq(fake.node->state, NODE_ERRORED | NODE_DISCONNECTED);
+    u_assert_int_eq(fake.state_changes, 1);
+    u_assert_int_eq(fake.handshakes, 0);
+    u_assert_str_eq(fake.posted->str, "");
+    fake_node_stop(&fake);
+    cstr_free(stream, true);
+}
+
+/* a callback can disconnect the node while it handles a message */
+void test_net_disconnect_in_callback(void)
+{
+    static const char* commands[] = {BTC_MSG_VERSION, BTC_MSG_VERACK, BTC_MSG_PING};
+    static const char* expected[] = {"version:97 ", "version:97 verack:0 ", "version:97 verack:0 ping:8 "};
+    cstring* stream = new_handshake();
+    add_message(stream, BTC_MSG_PING, "12345678", 8);
+    add_message(stream, BTC_MSG_INV, NULL, 0);
+
+    for (int i = 0; i < 6; i++) {
+        fake_node fake;
+        fake_node_start(&fake);
+        fake.disconnect_at = commands[i / 2];
+        fake.disconnect_in_parse = i % 2;
+        const bool connected = btc_node_receive(fake.node, stream->str, stream->len);
+        const bool stopped = strcmp(fake.parsed->str, expected[i / 2]) == 0;
+        const bool clean = fake.node->state == NODE_DISCONNECTED && !fake.node->event_bev && fake.node->recvBuffer->len == 0;
+        const int state_changes = fake.state_changes;
+        fake_node_stop(&fake);
+        u_assert_int_eq(connected, false);
+        u_assert_int_eq(stopped, true);
+        u_assert_int_eq(clean, true);
+        u_assert_int_eq(state_changes, 0); /* the application did it, so it doesn't have to be told */
+    }
+    cstr_free(stream, true);
+}
+
+/* the memory for the data of a peer is limited, and doesn't stay longer than necessary */
+void test_net_receive_memory(void)
+{
+    const size_t size = 3000000;
+    uint8_t* data = btc_calloc(1, size);
+    cstring* large = cstr_new_sz(size + 100);
+    add_message(large, "unknown", data, size);
+    btc_free(data);
+    cstring* handshake = new_handshake();
+
+    alloc_count_start();
+    fake_node fake;
+    fake_node_start(&fake);
+    bool ok = btc_node_receive(fake.node, handshake->str, handshake->len);
+    const long before = alloc_count_in_use();
+    for (int i = 0; i < 3; i++)
+        ok = ok && btc_node_receive(fake.node, large->str, large->len);
+    const size_t after_message = fake.node->recvBuffer->alloc;
+
+    /* the connection ends in the middle of a message */
+    ok = ok && btc_node_receive(fake.node, large->str, large->len - 1);
+    const size_t during_message = fake.node->recvBuffer->alloc;
+    btc_node_disconnect(fake.node);
+    const size_t after_disconnect = fake.node->recvBuffer->alloc;
+    const long after = alloc_count_in_use();
+    fake_node_stop(&fake);
+    const long after_free = alloc_count_in_use();
+    alloc_count_stop();
+
+    cstr_free(handshake, true);
+    cstr_free(large, true);
+    u_assert_int_eq(ok, true);
+    u_assert_int_eq(during_message >= size, true);
+    u_assert_int_eq(after_message <= 65536, true);
+    u_assert_int_eq(after_disconnect <= 65536, true);
+    u_assert_int_eq((int)(after - before), 0);
+    u_assert_int_eq((int)after_free, 0);
+}
+
+/* messages that can't be sent */
+void test_net_send_errors(void)
+{
+    fake_node fake;
+    char sent[64];
+    fake_node_start(&fake);
+    cstring* msg = btc_p2p_message_new(btc_chainparams_main.netmagic, BTC_MSG_VERACK, NULL, 0);
+    fake.group->log_write_cb = net_write_log_printf;
+
+    u_assert_int_eq(btc_node_send(fake.node, btc_p2p_message_new(btc_chainparams_main.netmagic, "command is too long", NULL, 0)), false);
+    cstring* short_data = cstr_new_buf("abc", 3); /* must not read a command from it for the log */
+    u_assert_int_eq(btc_node_send(fake.node, short_data), true);
+    cstr_free(short_data, true);
+    event_base_loop(fake.group->event_base, EVLOOP_NONBLOCK);
+    u_assert_int_eq((int)evbuffer_get_length(bufferevent_get_input(fake.other_end)), 3);
+    evbuffer_drain(bufferevent_get_input(fake.other_end), 3);
+    u_assert_int_eq(btc_node_send(fake.node, msg), true);
+    fake_node_sent(&fake, sent, sizeof(sent));
+    u_assert_str_eq(sent, "verack:0 ");
+
+    btc_node_disconnect(fake.node);
+    u_assert_int_eq(btc_node_send(fake.node, msg), false);
+    fake_node_stop(&fake);
+    cstr_free(msg, true);
+    btc_node_free(NULL);
+    btc_node_group_free(NULL);
+}
+
+/* ======== nodes with a socket ======== */
+
+/* runs the loop until condition is true, returns false if that doesn't happen within 30 seconds */
+#define RUN_UNTIL(base, condition)                         \
+    do {                                                   \
+        const time_t start_ = time(NULL);                  \
+        while (!(condition) && time(NULL) - start_ < 30) { \
+            const struct timeval tick_ = {0, 10000};       \
+            event_base_loopexit((base), &tick_);           \
+            event_base_dispatch(base);                     \
+        }                                                  \
+    } while (0)
+
+static bool peer_is_silent(test_peer* peer, const char* command, const struct const_buffer* payload)
+{
+    (void)peer;
+    (void)command;
+    (void)payload;
+    return true;
+}
+
+static bool peer_sends_garbage(test_peer* peer, const char* command, const struct const_buffer* payload)
+{
+    (void)payload;
+    if (strcmp(command, BTC_MSG_VERSION) == 0)
+        bufferevent_write(peer->bev, "HTTP/1.1 400 Bad Request\r\n\r\n", 28);
+    return true;
+}
+
+static bool peer_hangs_up(test_peer* peer, const char* command, const struct const_buffer* payload)
+{
+    (void)command;
+    (void)payload;
+    shutdown(bufferevent_getfd(peer->bev), 2); /* both directions */
+    return true;
+}
+
+static uint64_t skip_time; /* seconds */
+
+static bool timer_in_the_future(btc_node* node, uint64_t* now)
+{
+    (void)node;
+    *now += skip_time;
+    return true;
+}
+
+/* A node that fails for any reason gets replaced by the next one. Before, that only happened after an error of
+   the socket: three peers that violate the protocol were enough to leave the client without a connection */
+void test_net_replaces_failed_nodes(void)
+{
+    btc_node_group* group = btc_node_group_new(NULL);
+    group->desired_amount_connected_nodes = 1;
+    group->periodic_timer_cb = timer_in_the_future;
+    skip_time = 0;
+
+    /* in groups of 3, because the client connects to 3 candidates if it needs 1 */
+    test_peer* peers[10];
+    for (int i = 0; i < 10; i++) {
+        peers[i] = test_peer_new(group->event_base, group->chainparams);
+        u_assert_int_eq(peers[i] != NULL, true);
+        add_node(group, peers[i]->ipport);
+        peers[i]->on_message = i < 3 ? peer_sends_garbage : i < 6 ? peer_hangs_up :
+                                                        i < 9     ? peer_is_silent :
+                                                                    NULL;
+    }
+    u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
+    RUN_UNTIL(group->event_base, btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED) == 3 && peers[8]->connections > 0);
+    for (size_t i = 0; i < 9; i++) {
+        const btc_node* node = vector_idx(group->nodes, i);
+        const uint32_t expected = i < 3 ? NODE_MISSBEHAVED | NODE_DISCONNECTED :
+                                  i < 6 ? NODE_ERRORED | NODE_DISCONNECTED | NODE_DISCONNECTED_FROM_REMOTE_PEER :
+                                          NODE_CONNECTED;
+        /* how the system reports the end of the connection isn't always the same */
+        u_assert_int_eq(node->state & ~(uint32_t)NODE_DISCONNECTED_FROM_REMOTE_PEER, expected & ~(uint32_t)NODE_DISCONNECTED_FROM_REMOTE_PEER);
+    }
+    u_assert_int_eq(peers[9]->connections, 0); /* not needed yet */
+
+    /* these three never finish the handshake. The timers don't have to be waited for */
+    skip_time = 50;
+    for (size_t i = 6; i < 9; i++)
+        event_active(((btc_node*)vector_idx(group->nodes, i))->timer_event, EV_TIMEOUT, 1);
+    event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    u_assert_int_eq(btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED), 3);
+    skip_time = 70;
+    for (size_t i = 6; i < 9; i++)
+        event_active(((btc_node*)vector_idx(group->nodes, i))->timer_event, EV_TIMEOUT, 1);
+    event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    skip_time = 0;
+    for (size_t i = 6; i < 9; i++)
+        u_assert_int_eq(((btc_node*)vector_idx(group->nodes, i))->state, NODE_ERRORED | NODE_TIMEOUT | NODE_DISCONNECTED);
+
+    const btc_node* last = vector_idx(group->nodes, 9);
+    RUN_UNTIL(group->event_base, last->version_handshake);
+    u_assert_int_eq(last->version_handshake, true);
+
+    /* nobody is left */
+    group->desired_amount_connected_nodes = 2;
+    u_assert_int_eq(btc_node_group_connect_next_nodes(group), false);
+
+    /* the loop ends without connections */
+    btc_node_group_shutdown(group);
+    for (int i = 0; i < 10; i++)
+        test_peer_free(peers[i]);
+    btc_node_group_event_loop(group);
+    btc_node_group_free(group);
+}
+
+/* no answer within 10 seconds, simulated with a node that is never told about its connection */
+void test_net_connect_timeout(void)
+{
+    btc_node_group* group = btc_node_group_new(NULL);
+    group->periodic_timer_cb = timer_in_the_future;
+    test_peer* peer = test_peer_new(group->event_base, group->chainparams);
+    add_node(group, peer->ipport);
+    btc_node* node = vector_idx(group->nodes, 0);
+    u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
+    u_assert_int_eq(node->state, NODE_CONNECTING);
+    bufferevent_disable(node->event_bev, EV_READ | EV_WRITE);
+
+    skip_time = 5;
+    event_active(node->timer_event, EV_TIMEOUT, 1);
+    event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    const uint32_t state_before = node->state;
+    skip_time = 15;
+    if (node->timer_event)
+        event_active(node->timer_event, EV_TIMEOUT, 1);
+    event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    skip_time = 0;
+    const uint32_t state_after = node->state;
+    test_peer_free(peer);
+    btc_node_group_free(group);
+    u_assert_int_eq(state_before, NODE_CONNECTING);
+    u_assert_int_eq(state_after, NODE_ERRORED | NODE_TIMEOUT | NODE_DISCONNECTED);
+}
+
+/* the socket of the client only takes a little, so that the rest stays in the memory of libbtc */
+static void use_small_socket_buffer(btc_node* node)
+{
+    const int size = 4096;
+    if ((node->state & NODE_CONNECTED) && node->event_bev)
+        setsockopt(bufferevent_getfd(node->event_bev), SOL_SOCKET, SO_SNDBUF, (const void*)&size, sizeof(size));
+}
+
+#define TEST_PINGS 150000
+
+static bool peer_floods(test_peer* peer, const char* command, const struct const_buffer* payload)
+{
+    int* pongs = peer->ctx;
+    (void)payload;
+    if (strcmp(command, BTC_MSG_PONG) == 0)
+        (*pongs)++;
+    if (strcmp(command, BTC_MSG_VERACK) != 0)
+        return strcmp(command, BTC_MSG_VERSION) != 0; /* the usual handshake */
+
+    /* and now many questions, without reading the answers */
+    const int size = 4096;
+    setsockopt(bufferevent_getfd(peer->bev), SOL_SOCKET, SO_RCVBUF, (const void*)&size, sizeof(size));
+    bufferevent_disable(peer->bev, EV_READ);
+    for (int i = 0; i < TEST_PINGS; i++)
+        test_peer_send(peer, BTC_MSG_PING, "12345678", 8);
+    return true;
+}
+
+/* a peer that doesn't read our answers can't fill the memory */
+void test_net_unread_answers(void)
+{
+    int pongs = 0;
+    btc_node_group* group = btc_node_group_new(NULL);
+    group->node_connection_state_changed_cb = use_small_socket_buffer;
+    group->periodic_timer_cb = timer_in_the_future;
+    skip_time = 0;
+    test_peer* peer = test_peer_new(group->event_base, group->chainparams);
+    peer->on_message = peer_floods;
+    peer->ctx = &pongs;
+    add_node(group, peer->ipport);
+    btc_node* node = vector_idx(group->nodes, 0);
+    btc_node_group_connect_next_nodes(group);
+
+    RUN_UNTIL(group->event_base, node->time_read_paused > 0);
+    u_assert_int_eq(node->time_read_paused > 0, true);
+    for (int i = 0; i < 20; i++)
+        event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    /* the limit, and the answers to what was already in the receive buffer */
+    u_assert_int_eq(evbuffer_get_length(bufferevent_get_output(node->event_bev)) < 1200000, true);
+    u_assert_int_eq(node->state, NODE_CONNECTED);
+
+    /* it continues as soon as the peer reads, and nothing gets lost (one ping belongs to the usual handshake) */
+    bufferevent_enable(peer->bev, EV_READ);
+    RUN_UNTIL(group->event_base, pongs == TEST_PINGS + 1);
+    u_assert_int_eq(pongs, TEST_PINGS + 1);
+    u_assert_int_eq(node->time_read_paused == 0, true);
+
+    /* a peer that never reads gets disconnected */
+    node->time_read_paused = time(NULL);
+    skip_time = 50;
+    event_active(node->timer_event, EV_TIMEOUT, 1);
+    event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    u_assert_int_eq(node->state, NODE_CONNECTED);
+    node->time_read_paused = time(NULL);
+    skip_time = 70;
+    event_active(node->timer_event, EV_TIMEOUT, 1);
+    event_base_loop(group->event_base, EVLOOP_NONBLOCK);
+    skip_time = 0;
+    u_assert_int_eq(node->state, NODE_ERRORED | NODE_TIMEOUT | NODE_DISCONNECTED);
+
+    test_peer_free(peer);
+    btc_node_group_free(group);
+}
+
+/* IPv6 addresses didn't fit into the struct */
+void test_net_addresses(void)
+{
+    char ipport[BTC_IPPORT_MAX_SIZE];
+    btc_node* node = btc_node_new();
+    u_assert_int_eq(btc_node_get_ipport(node, ipport, sizeof(ipport)), false);
+    u_assert_str_eq(ipport, "");
+
+    static const char* valid[] = {"1.2.3.4:8333", "255.255.255.255:65535", "[2001:db8::1]:18333", "[2001:db8:1111:2222:3333:4444:5555:6666]:65535"};
+    for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); i++) {
+        u_assert_int_eq(btc_node_set_ipport(node, valid[i]), true);
+        u_assert_int_eq(btc_node_get_ipport(node, ipport, sizeof(ipport)), true);
+        u_assert_str_eq(ipport, valid[i]);
+    }
+    u_assert_int_eq(btc_node_get_ipport(node, ipport, strlen(valid[3])), false); /* no room for the NUL */
+
+    /* the old address stays */
+    static const char* invalid[] = {"", "1.2.3:8333", "1.2.3.4:65536", "[2001:db8::1:8333", "localhost:8333"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+        u_assert_int_eq(btc_node_set_ipport(node, invalid[i]), false);
+    u_assert_int_eq(btc_node_set_ipport(node, NULL), false);
+    u_assert_int_eq(btc_node_get_ipport(node, ipport, sizeof(ipport)), true);
+    u_assert_str_eq(ipport, valid[3]);
+    btc_node_free(node);
+}
+
+void test_net_ipv6(void)
+{
+    btc_node_group* group = btc_node_group_new(NULL);
+    test_peer* peer = test_peer_new_ipv6(group->event_base, group->chainparams);
+    if (peer) {
+        add_node(group, peer->ipport);
+        const btc_node* node = vector_idx(group->nodes, 0);
+        btc_node_group_connect_next_nodes(group);
+        RUN_UNTIL(group->event_base, node->version_handshake);
+        u_assert_int_eq(node->version_handshake, true);
+    } else {
+        printf("this system has no IPv6, skipped\n");
+    }
+    test_peer_free(peer);
+    btc_node_group_free(group);
 }

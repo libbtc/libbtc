@@ -280,6 +280,7 @@ static void received_cb(struct evbuffer* buffer, const struct evbuffer_cb_info* 
     if (info->n_added == 0)
         return;
 
+    peer->handling = false; /* the read callback is done with the last data */
     check_nothing_pending(peer);
 
     struct evbuffer_ptr pos;
@@ -307,7 +308,7 @@ static bool parse_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const
     const char* payload = peer->stream->str + peer->cursor + BTC_P2P_HDRSZ;
     stats.messages++;
 
-    if (size == 0 || memcmp(&expected, hdr, sizeof(expected)) != 0 || buf->len < hdr->data_len ||
+    if (size == 0 || memcmp(&expected, hdr, sizeof(expected)) != 0 || buf->len != hdr->data_len ||
         memcmp(buf->p, payload, hdr->data_len) != 0) {
         fail(peer, "delivered message doesn't match the received data");
         btc_node_disconnect(node);
@@ -517,8 +518,7 @@ static void spv_message(live_peer* peer, btc_node* node, btc_p2p_msg_hdr* hdr, s
     }
 
     headers_info info;
-    struct const_buffer payload = {buf->p, hdr->data_len};
-    const bool valid = parse_headers(payload, 0, &info);
+    const bool valid = parse_headers(*buf, 0, &info);
     const btc_blockindex* tip = live.client->headers_db->getchaintip(live.client->headers_db_ctx);
     const uint32_t height = tip->height;
     const bool connects = valid && info.count > 0 && memcmp(info.prev, tip->hash, sizeof(uint256)) == 0;
@@ -547,14 +547,8 @@ static void handle_message(live_peer* peer, btc_node* node, btc_p2p_msg_hdr* hdr
     if (peer->finished)
         return;
 
-    if (is_command(hdr, BTC_MSG_VERSION)) {
-        if (!(node->state & NODE_CONNECTED)) {
-            /* libbtc disconnects from peers that don't have the full chain */
-            stats.not_full_node++;
-            finish_peer(peer);
-        }
+    if (is_command(hdr, BTC_MSG_VERSION))
         return;
-    }
     if (is_command(hdr, BTC_MSG_VERACK)) {
         stats.handshakes++;
         if (!live.spv)
@@ -564,14 +558,11 @@ static void handle_message(live_peer* peer, btc_node* node, btc_p2p_msg_hdr* hdr
     if (live.spv) {
         spv_message(peer, node, hdr, buf);
     } else {
-        struct const_buffer payload = {buf->p, hdr->data_len};
-        if (buf->len < hdr->data_len)
-            return; /* already consumed by libbtc, e.g. a ping */
-        blocks_message(peer, node, hdr, payload);
+        blocks_message(peer, node, hdr, *buf);
     }
 }
 
-/* libbtc calls this at the end of the handling of a message */
+/* libbtc calls this at the end of the handling of a message, if the peer is still connected */
 static void postcmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
 {
     live_peer* peer = peer_of(node);
@@ -589,7 +580,9 @@ static void state_changed(struct btc_node_* node)
         suspect(peer, "libbtc marked the peer as misbehaving");
         finish_peer(peer);
     } else if (node->state & NODE_ERRORED) {
-        if (peer->attached)
+        if (node->version_received && !(node->services & BTC_NODE_NETWORK))
+            stats.not_full_node++; /* libbtc disconnects from peers that don't have the full chain */
+        else if (peer->attached)
             stats.closed_by_peer++;
         else
             stats.connect_errors++;
