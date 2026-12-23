@@ -2,16 +2,17 @@
 
 **Scope:** all first-party C code that the CMake build compiled at the reviewed commit: `src/*.c`, `src/logdb/*.c`, `src/tools/*.c` and `include/btc/*.h`. I also read the parts of vendored `trezor-crypto` that libbtc called (base58, segwit_addr, hasher, memzero) and the libsecp256k1 glue. I did not audit libsecp256k1 itself. `logdb` and `trezor-crypto` have been removed since.
 **Commit reviewed:** `92c44b2` (master), 2026-12-21.
-**Status of the findings:** commit `41a473d6` (master), 2026-12-23 (see [section 0](#0-status-after-the-fixes))
+**Status of the findings:** commit `e87cff78` (branch `net-stability`), 2026-12-23 (see [section 0](#0-status-after-the-fixes))
 
 ---
 
 ## 0. Status after the fixes
 
-The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe the reviewed commit `92c44b2`, and their links lead to the code of that commit. The status below each heading describes the current code.
+The core library is fixed on `master`, the network client on the branch `net-stability`. Sections 1 to 6 and Appendix A describe the reviewed commit `92c44b2`, and their links lead to the code of that commit. The status below each heading describes the current code.
 
 **In scope:** keys, BIP32, base58/bech32, scripts, transactions, signing, serialization, RNG, memory helpers, AES, the P2P message codec (`protocol.c`), `bitcointool`, option parsing of `bitcoin-send-tx`, CMake and tests.
-**Out of scope for now (research code):** the wallet (`wallet.c`) and the SPV/network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`). Only a few of their problems are fixed: the leaked block headers (a part of M-3), two parts of L-15, the byte order, and `SIGPIPE`, which could end the process when a peer closed the connection. **Do not rely on the wallet or the SPV client for real funds: both critical findings and six high findings are still open there.**
+**Fixed in a second step:** the network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`, `bitcoin-send-tx.c`). The SPV client, its headers database and the handling of connections were rewritten. All findings about them are fixed, except for a part of M-21 (see [0.8](#08-the-network-client)).
+**Out of scope for now (research code):** the wallet (`wallet.c`). **Do not rely on it for real funds:** three high findings are still open there. The network client is safe to run against malicious peers as far as we know, but it hasn't been used much, so it stays experimental.
 
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
@@ -20,7 +21,7 @@ The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe t
 | Medium | 22 | 18 | 2 | 2 | 0 |
 | Low / Info | 25 | 20 | 5 | 0 | 0 |
 
-While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. See [section 7](#7-additional-findings).
+While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. See [section 7](#7-additional-findings).
 
 ### 0.1 Still open in the core
 
@@ -47,6 +48,11 @@ While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. S
 * `struct btc_btree_node` is gone, `btc_btree_tdestroy` is a normal library function, `btc_decode_op_n` was removed, `btc_script_build_witnessprogram` was added.
 * `bitcointool`: wrong numbers, unknown commands and trailing transaction data are errors. `hdderive` keeps the depth of the parent key. `hdprintkey` prints the real P2WPKH address.
 * CMake: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2` (option `WITH_FORTIFY`), RELRO/now link flags on Linux and other Unix systems, implicit function declarations and insecure format strings are errors.
+
+* Network client: `btc_spv_client_discover_peers` returns `bool`, false if there is no usable address. An address without a port gets the default one of the chain. `btc_node_receive` is new and takes the bytes of a peer without a socket. [doc/architecture.md](doc/architecture.md#changes-for-existing-users) has the complete list.
+* The strings of `btc_get_peers_from_dns` have to be freed with `btc_free`.
+* The headers database has a new interface in `headersdb.h`. `headersdb_file.h` only contains `btc_headers_db_interface_file`. The format of the file is the same, but headers in it are checked while loading.
+* `bitcoin-spv`: every option that needs a value gets one now, `--timeout` was removed, and the exit code is 1 after an error.
 
 ### 0.3 How the fixes were checked
 
@@ -82,7 +88,7 @@ How it was checked:
 
 ### 0.5 Split into three libraries
 
-The networking and wallet code, which contains all open critical and high findings, is not part of `libbtc` any more. It is in `libbtc_net` and `libbtc_wallet`, and both are off by default. See [doc/architecture.md](doc/architecture.md). None of the open findings is fixed by this.
+The networking and wallet code is not part of `libbtc` any more. It is in `libbtc_net` and `libbtc_wallet`, and both are off by default. See [doc/architecture.md](doc/architecture.md). None of the findings was fixed by this.
 
 ### 0.6 Removal of logdb
 
@@ -92,7 +98,34 @@ The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document
 
 ### 0.7 Fuzz targets
 
-Six libFuzzer targets cover transactions, scripts, addresses, keys, Taproot and the P2P message parsers (`protocol.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). The message handlers in `net.c` and `netspv.c` and the wallet, which contain all open critical and high findings, are not covered.
+Seven libFuzzer targets cover transactions, scripts, addresses, keys, Taproot, the P2P message parsers (`protocol.c`) and the network client (`net.c`, `netspv.c`, `headersdb_file.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). The wallet, which contains all open high findings, is not covered.
+
+### 0.8 The network client
+
+What it does now:
+
+* Every message has to have the right network, size and checksum. A handler gets exactly the bytes of its message. Before the handshake, everything else is ignored.
+* Every header needs a valid proof of work, the right difficulty, and a time after the median of the last 11 blocks. It must not contradict a checkpoint. The chain with the most work wins.
+* The transactions of a block are compared with the merkle root of its header before the application gets any of them.
+* Only data that was requested from this peer is used. A peer that doesn't answer or breaks the rules is replaced.
+* Memory is limited: one message per peer (4 MB), 1 MB of answers that a peer doesn't read, and 5,000 headers.
+
+What an SPV client can't do: it can't check if a transaction is valid, only that miners have put work into its block. **Payments need confirmations.**
+
+What is missing:
+
+* **The last checkpoint is block 403,200 from 2016**, and there is no minimum for the total work. If all peers of a new client belong to an attacker, a chain with a low difficulty that starts there is accepted. An honest peer is enough to prevent it, because its chain has more work.
+* There is no diversity of peers (M-21). An attacker who controls all of them can hide new blocks.
+* Forks longer than about 144 blocks aren't followed. The application isn't told that a block isn't part of the best chain any more, it has to compare the chain itself.
+* The connection isn't encrypted, BIP324 is missing.
+* On Windows, networking doesn't work, because `WSAStartup` isn't called.
+
+How it was checked:
+
+* The unit tests cover every finding. They use peers in the same process, no internet. Of 77 deliberate mistakes in a copy of the code, the tests found 74. The other three only matter after an error of the disk, or only limit an allocation.
+* The calculations (proof of work, difficulty, merkle root) gave the same result as an implementation in Python in 200,000 random comparisons.
+* A sync with the real network: all headers from block 403,201 to 981,342 are valid for the new code, and the blocks of the last hours were downloaded.
+* The fuzz target `fuzz_net`, see [doc/fuzzing.md](doc/fuzzing.md), and `test/live_peers.c` with random peers under ASan.
 
 ---
 
@@ -561,7 +594,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 
 ## 7. Additional findings
 
-Found while fixing the core library, all of them are fixed. ✔ means that the problem was reproduced with the original code.
+Found while fixing the library, N-26 and later in the network client. All of them are fixed. ✔ means that the problem was reproduced with the original code.
 
 | ID | Severity | Where | Issue | PoC |
 |---|---|---|---|---|
@@ -590,6 +623,16 @@ Found while fixing the core library, all of them are fixed. ✔ means that the p
 | N-23 | **High** | trezor-crypto `hmac.c` | HMAC-SHA512 kept the key pad in a `static` buffer. Threads deriving BIP32 keys at the same time got **wrong keys without an error**: 112 of 6000 derivations with 4 threads. Funds sent to such a key could be lost. | ✔ |
 | N-24 | Medium | trezor-crypto `base58.c` | Decoded private keys (WIF, xprv) were left on the stack. |  |
 | N-25 | Low | trezor-crypto `base58.c` | `btc_base58_encode` and `btc_base58_decode` used stack arrays with a size chosen by the caller, so large inputs could overflow the stack. |  |
+| N-26 | Medium | `netspv.c` | If a peer didn't answer in time, the client could disconnect a different one. It then waited for the first one forever. |  |
+| N-27 | Medium | `netspv.c` | A known block counted as a new one. Its transactions were reported to the application again whenever a peer sent it. |  |
+| N-28 | Medium | `headersdb_file.c` | Only the last 145 headers stayed in memory, but the headers of a fork could still point to one that was freed. |  |
+| N-29 | Medium | `net.c` | A peer that sends requests, but doesn't read the answers, could fill the memory. |  |
+| N-30 | Medium | `net.c` | A peer that never finished the handshake kept its connection forever. A few of them could block the client. |  |
+| N-31 | Low | `net.c` | A peer that was disconnected for its behaviour wasn't replaced. |  |
+| N-32 | Low | `netspv.c` | The transactions of the first new block after the headers weren't reported, only its header was used. | ✔ |
+| N-33 | Low | `headersdb_file.c` | The first header of a file was used without a check, so a file of a different chain was accepted. |  |
+| N-34 | Low | `bitcoin-spv` | The long options lost their value: `--ips` and `--dbfile` were ignored, `--maxnodes` crashed. |  |
+| N-35 | Low | `bitcoin-send-tx` | Answered every request with the transaction, also if the peer had asked for a different one. |  |
 
 ---
 
@@ -598,13 +641,12 @@ Found while fixing the core library, all of them are fixed. ✔ means that the p
 This list only contains what is still open.
 
 1. **Fail closed, without `assert`.** The core and `net.c` have no `assert` any more. New checks should be real ones: release builds define `NDEBUG` and remove every `assert`.
-2. **Use bounded parsing in the network client.** The core does it already. Keep a single `const_buffer` cursor per message, sized to `hdr.data_len`. Check every `deser_*` return value. Cap every count by the bytes remaining and by protocol limits: `MAX_INV_SZ`=50000, `MAX_HEADERS_RESULTS`=2000, `MAX_BLOCK_WEIGHT`.
-3. **Rebuild the SPV security model.** Verify proof-of-work and difficulty, select by cumulative work, enforce checkpoints and minimum chain work, verify merkle roots (and later BIP157/158 filters), accept only solicited data from the peer it was requested from, require the handshake first, maintain a peer manager with diverse sources and several DNS seeds, and use a misbehaviour score.
-4. **Redesign key storage.** Use an authenticated and encrypted wallet file with mode 0600, framed records, no secrets in logs, BIP44/84 hardened accounts, a persisted next index, and secrets wiped with `btc_mem_zero`.
-5. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, RELRO/now, and errors for implicit declarations and insecure format strings. Still missing: `-Wall -Wextra -Wformat=2 -Wconversion -Wvla -Wmissing-prototypes`, `-D_FORTIFY_SOURCE=3`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
-6. **Fuzz the network client and the wallet.** Sanitizers and fuzzers run in CI (see [0.7](#07-fuzz-targets)), but there is no target for `read_cb` (via a bufferevent pair) and `btc_wallet_load`.
-7. **Make the API safer.** Every function that writes into a caller buffer should take its size and return an error or the length written. [0.1](#01-still-open-in-the-core) lists the most important ones that don't.
-8. **Use one allocator.** The core routes everything through `btc_malloc`/`btc_free`. The wallet, the network code and `bitcoin-spv` still have vectors that free their elements with `free`, and libc allocates the nodes of `tsearch`.
+2. **Finish the SPV security model.** [0.8](#08-the-network-client) lists what is missing: newer checkpoints or a minimum chain work, a peer manager with diverse sources, a callback for blocks that aren't part of the best chain any more, and later BIP157/158 filters and BIP324.
+3. **Redesign key storage.** Use an authenticated and encrypted wallet file with mode 0600, framed records, no secrets in logs, BIP44/84 hardened accounts, a persisted next index, and secrets wiped with `btc_mem_zero`.
+4. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, RELRO/now, and errors for implicit declarations and insecure format strings. Still missing: `-Wall -Wextra -Wformat=2 -Wconversion -Wvla -Wmissing-prototypes`, `-D_FORTIFY_SOURCE=3`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
+5. **Fuzz the wallet.** Sanitizers and fuzzers run in CI (see [0.7](#07-fuzz-targets)), but there is no target for `btc_wallet_load`.
+6. **Make the API safer.** Every function that writes into a caller buffer should take its size and return an error or the length written. [0.1](#01-still-open-in-the-core) lists the most important ones that don't.
+7. **Use one allocator.** The core and the network client route everything through `btc_malloc`/`btc_free`. The wallet still has vectors that free their elements with `free`, and libc allocates the nodes of `tsearch`.
 
 ---
 

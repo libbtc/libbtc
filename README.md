@@ -11,7 +11,7 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 | Part | Status | Dependencies |
 |---|---|---|
 | `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
-| `libbtc_net`, P2P and SPV client | **Experimental.** It trusts its peers: a malicious one can invent payments | [libevent](https://github.com/libevent/libevent) |
+| `libbtc_net`, P2P and SPV client | **Experimental.** It checks the proof of work and the transactions of every block. [What is missing](SECURITY_REVIEW.md#08-the-network-client) | [libevent](https://github.com/libevent/libevent) |
 | `libbtc_wallet` | **Experimental, not for real funds.** Balances don't work, keys are stored unencrypted | none |
 | `bitcointool` and other tools | Examples | |
 

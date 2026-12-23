@@ -25,7 +25,7 @@ libbtc is three libraries and a few example tools. This document explains where 
 | Library | CMake target and option | Status | Depends on | What to expect |
 |---|---|---|---|---|
 | `libbtc` | `btc`, always built | stable | the C library | Reviewed, fuzzed, tested with the official vectors of the BIPs |
-| `libbtc_net` | `btc_net`, `WITH_NET=ON` | **experimental** | `btc`, libevent | The SPV client trusts its peers, see below. The API is going to change |
+| `libbtc_net` | `btc_net`, `WITH_NET=ON` | **experimental** | `btc`, libevent | Checks everything a peer sends, tested against malicious peers. New and not used much yet. The API is going to change |
 | `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc` | **Not for real funds.** It is going to be rewritten |
 
 Three rules keep the parts independent:
@@ -36,10 +36,10 @@ Three rules keep the parts independent:
 
 ### Why the experimental parts are off by default
 
-A default setting is a recommendation. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is still open in the networking and wallet code. The two most important examples:
+A default setting is a recommendation. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is still open in the networking and wallet code:
 
-* The SPV client doesn't check the proof of work of block headers and doesn't compare the transactions of a block with its merkle root. **Every peer can invent payments** (C-1 and C-2).
-* The wallet frees a transaction twice when it is added (H-1), and it stores all private keys unencrypted (H-3).
+* The network client was rewritten in large parts. It checks the proof of work and the transactions of every block, but it doesn't choose its peers carefully, and [some other things](../SECURITY_REVIEW.md#08-the-network-client) are missing.
+* **The wallet isn't safe.** It frees a transaction twice when it is added (H-1), and it stores all private keys unencrypted (H-3).
 
 Whoever wants to sign a transaction shouldn't get this code without asking for it. It also adds the only external dependency.
 
@@ -275,5 +275,21 @@ These changes break the API or the build of an application. They are collected f
 | `bitcointool` printed no Taproot address | `pubfrompriv`, `addrfrompub`, `hdprintkey` and `hdderive` print an additional line with it, which matters if a script reads the output |
 | `bitcointool -c sign` always printed the hash of the original algorithm | It prints the hash that gets signed, which is a different one for P2WPKH and P2SH-P2WPKH. Without the private key, the one of P2SH is unknown |
 | `bitcointool -c sign` printed a hash for a Taproot script (`-s`) | It returns an error, use `--prevouts` |
+
+These changes only concern `libbtc_net`:
+
+| Before | Now |
+|---|---|
+| `btc_spv_client_discover_peers` returned nothing, `btc_node_group_add_peers_by_ip_or_seed` almost always true | Both return false if there is no usable address |
+| The strings of `btc_get_peers_from_dns` were freed with `free` | They need `btc_free` |
+| An address without a port couldn't be used | It gets the default port of the chain |
+| `btc_node.addr` was a `struct sockaddr`, IPv4 only | `struct sockaddr_storage`. `btc_node_get_ipport` writes it as text |
+| `parse_cmd_cb` and `postcmd_cb` got the rest of the receive buffer | They get exactly the payload of one message. Messages before the end of the handshake aren't passed on to `postcmd_cb`, except for `version` and `verack` |
+| `btc_node_missbehave` only disconnected the node | It also connects to another one if necessary |
+| The SPV client reported a transaction as soon as it arrived | Only after the complete block was checked. The new callback `block_connected` is called before |
+| `bitcoin-spv` and the SPV client printed blocks to stdout | Only `bitcoin-spv` does. The library writes nothing except for the log |
+| `<btc/headersdb_file.h>` contained the functions of the database | Only `btc_headers_db_interface_file`. The interface in `headersdb.h` has changed, the file format hasn't |
+| `NULLHASH`, `MSG_TYPE_MASK` | Removed |
+| `bitcoin-spv --timeout` had no effect | Removed |
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

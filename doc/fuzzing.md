@@ -167,8 +167,9 @@ The first version of `fuzz_net` missed three mistakes in a replay. A crash would
 | The same, `fuzz_taproot`, after script trees and control blocks were added | 2.9 million | none |
 | The same, `fuzz_tx`, after spending with a script was added | 0.3 million | none |
 | macOS arm64, all six targets with the finished Taproot code, 3 processes per target for 500 seconds | 135 million | none |
+| macOS arm64, `fuzz_net` after the network client was rewritten, 3 processes for 500 seconds | 17.8 million | none |
 
-In the last run, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
+In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
