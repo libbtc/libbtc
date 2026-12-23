@@ -23,7 +23,7 @@ struct bufferevent;
 
      version    -> version, verack, ping
      pong       -> nothing, only counted if it has the right nonce
-     getheaders -> headers (connecting to the first block locator, no valid PoW)
+     getheaders -> headers (after the first hash of the locator, valid on regtest)
      getblocks  -> inv (the genesis block)
      getdata    -> block (the genesis block)
 

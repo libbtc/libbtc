@@ -177,6 +177,7 @@ typedef struct {
     cstring* posted; /* the same for postcmd_cb */
     int handshakes;
     int state_changes;
+    unsigned int sum; /* of the bytes that were read after disconnecting */
     const char* disconnect_at; /* disconnect in the callback for this command */
     bool disconnect_in_parse;
 } fake_node;
@@ -188,13 +189,22 @@ static void append_message(cstring* list, const btc_p2p_msg_hdr* hdr, const stru
     cstr_append_buf(list, text, strlen(text));
 }
 
+/* a callback can still read the message after it has disconnected the node */
+static void fake_read_all(fake_node* fake, const struct const_buffer* buf)
+{
+    for (size_t i = 0; i < buf->len; i++)
+        fake->sum += ((const uint8_t*)buf->p)[i];
+}
+
 static bool fake_parse_cmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
 {
     fake_node* fake = node->nodegroup->ctx;
     append_message(fake->parsed, hdr, buf);
-    deser_skip(buf, buf->len); /* must not have an influence on the others */
-    if (fake->disconnect_in_parse && strcmp(hdr->command, fake->disconnect_at) == 0)
+    if (fake->disconnect_in_parse && strcmp(hdr->command, fake->disconnect_at) == 0) {
         btc_node_disconnect(node);
+        fake_read_all(fake, buf);
+    }
+    deser_skip(buf, buf->len); /* must not have an influence on the others */
     return true;
 }
 
@@ -202,8 +212,10 @@ static void fake_postcmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buff
 {
     fake_node* fake = node->nodegroup->ctx;
     append_message(fake->posted, hdr, buf);
-    if (fake->disconnect_at && !fake->disconnect_in_parse && strcmp(hdr->command, fake->disconnect_at) == 0)
+    if (fake->disconnect_at && !fake->disconnect_in_parse && strcmp(hdr->command, fake->disconnect_at) == 0) {
         btc_node_group_shutdown(node->nodegroup);
+        fake_read_all(fake, buf);
+    }
 }
 
 static void fake_handshake_done(btc_node* node)
@@ -466,13 +478,17 @@ void test_net_handshake(void)
 /* a callback can disconnect the node while it handles a message */
 void test_net_disconnect_in_callback(void)
 {
-    static const char* commands[] = {BTC_MSG_VERSION, BTC_MSG_VERACK, BTC_MSG_PING};
-    static const char* expected[] = {"version:97 ", "version:97 verack:0 ", "version:97 verack:0 ping:8 "};
+    static const char* commands[] = {BTC_MSG_VERSION, BTC_MSG_VERACK, BTC_MSG_PING, "large"};
+    static const char* expected[] = {"version:97 ", "version:97 verack:0 ", "version:97 verack:0 ping:8 ", "version:97 verack:0 ping:8 large:100000 "};
+    uint8_t* large = btc_calloc(1, 100000);
+    memset(large, 1, 100000);
     cstring* stream = new_handshake();
     add_message(stream, BTC_MSG_PING, "12345678", 8);
+    add_message(stream, "large", large, 100000);
     add_message(stream, BTC_MSG_INV, NULL, 0);
+    btc_free(large);
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
         fake_node fake;
         fake_node_start(&fake);
         fake.disconnect_at = commands[i / 2];
@@ -481,7 +497,10 @@ void test_net_disconnect_in_callback(void)
         const bool stopped = strcmp(fake.parsed->str, expected[i / 2]) == 0;
         const bool clean = fake.node->state == NODE_DISCONNECTED && !fake.node->event_bev && fake.node->recvBuffer->len == 0;
         const int state_changes = fake.state_changes;
+        const unsigned int sum = fake.sum;
         fake_node_stop(&fake);
+        if (i >= 6)
+            u_assert_int_eq(sum, 100000);
         u_assert_int_eq(connected, false);
         u_assert_int_eq(stopped, true);
         u_assert_int_eq(clean, true);

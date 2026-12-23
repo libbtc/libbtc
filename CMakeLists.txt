@@ -467,10 +467,12 @@ IF(USE_TESTS)
     ENDIF()
     IF(WITH_NET)
         TARGET_SOURCES(tests PRIVATE
+            test/headersdb_tests.c
             test/net_tests.c
             test/netspv_tests.c
             test/p2p_test_peer.c
             test/protocol_tests.c
+            test/test_chain.c
             test/validation_tests.c
         )
         TARGET_LINK_LIBRARIES(tests PRIVATE btc_net)

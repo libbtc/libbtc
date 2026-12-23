@@ -214,35 +214,20 @@ void btc_net_spv_fill_block_locator(btc_spv_client* client, vector* blocklocator
 
             int64_t min_timestamp = client->oldest_item_of_interest - BLOCK_GAP_TO_DEDUCT_TO_START_SCAN_FROM * BLOCKS_DELTA_IN_S; /* ensure we going back ~144 blocks */
             for (int i = (sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0])) - 1; i >= 0; i--) {
-                const btc_checkpoint* cp = &btc_mainnet_checkpoint_array[i];
-                if (btc_mainnet_checkpoint_array[i].timestamp < min_timestamp) {
-                    uint256* hash = btc_calloc(1, sizeof(uint256));
-                    utils_uint256_sethex((char*)btc_mainnet_checkpoint_array[i].hash, (uint8_t*)hash);
-                    vector_add(blocklocators, (void*)hash);
-
-                    if (!client->headers_db->has_checkpoint_start(client->headers_db_ctx)) {
-                        client->headers_db->set_checkpoint_start(client->headers_db_ctx, *hash, btc_mainnet_checkpoint_array[i].height);
-                    }
-                }
-            }
-            if (blocklocators->len > 0) {
-                // return if we could fill up the blocklocator with checkpoints
-                return;
+                /* the locator then starts at the checkpoint */
+                if (btc_mainnet_checkpoint_array[i].timestamp < min_timestamp &&
+                    client->headers_db->set_checkpoint_start(client->headers_db_ctx, &btc_mainnet_checkpoint_array[i]))
+                    break;
             }
         }
-        uint256* hash = btc_calloc(1, sizeof(uint256));
-        memcpy(hash, &client->chainparams->genesisblockhash, sizeof(uint256));
-        vector_add(blocklocators, (void*)hash);
-        client->nodegroup->log_write_cb("Setting blocklocator with genesis block\n");
-    } else {
-        client->headers_db->fill_blocklocator_tip(client->headers_db_ctx, blocklocators);
     }
+    client->headers_db->fill_blocklocator_tip(client->headers_db_ctx, blocklocators);
 }
 
 void btc_net_spv_node_request_headers_or_blocks(btc_node* node, bool blocks)
 {
     // request next headers
-    vector* blocklocators = vector_new(1, free);
+    vector* blocklocators = vector_new(1, btc_free);
 
     btc_net_spv_fill_block_locator((btc_spv_client*)node->nodegroup->ctx, blocklocators);
 
@@ -375,11 +360,13 @@ void btc_net_spv_post_cmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buf
         }
     }
     if (strcmp(hdr->command, BTC_MSG_BLOCK) == 0) {
-        bool connected;
-        btc_blockindex* pindex = client->headers_db->connect_hdr(client->headers_db_ctx, buf, false, &connected);
-        /* deserialize the p2p header */
+        btc_block_header header;
+        btc_blockindex* pindex;
+        if (!btc_block_header_deserialize(&header, buf))
+            return;
+        const bool connected = client->headers_db->connect_hdr(client->headers_db_ctx, &header, &pindex) == BTC_HEADER_CONNECTED;
         if (!pindex) {
-            /* deserialization failed */
+            client->nodegroup->log_write_cb("Could not connect the block of node %d\n", node->nodeid);
             return;
         }
 
@@ -447,10 +434,9 @@ void btc_net_spv_post_cmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buf
 
         unsigned int connected_headers = 0;
         for (unsigned int i = 0; i < amount_of_headers; i++) {
-            bool connected;
-            btc_blockindex* pindex = client->headers_db->connect_hdr(client->headers_db_ctx, buf, false, &connected);
-            /* deserialize the p2p header */
-            if (!pindex) {
+            btc_block_header header;
+            btc_blockindex* pindex;
+            if (!btc_block_header_deserialize(&header, buf)) {
                 client->nodegroup->log_write_cb("Header deserialization failed (node %d)\n", node->nodeid);
                 return;
             }
@@ -461,7 +447,8 @@ void btc_net_spv_post_cmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buf
                 return;
             }
 
-            if (!connected) {
+            client->headers_db->connect_hdr(client->headers_db_ctx, &header, &pindex);
+            if (!pindex) {
                 /* error, header sequence missmatch
                    mark node as missbehaving */
                 client->nodegroup->log_write_cb("Got invalid headers (not in sequence) from node %d\n", node->nodeid);
@@ -489,6 +476,7 @@ void btc_net_spv_post_cmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buf
             }
         }
         btc_blockindex* chaintip = client->headers_db->getchaintip(client->headers_db_ctx);
+        client->headers_db->commit(client->headers_db_ctx);
 
         client->nodegroup->log_write_cb("Connected %d headers\n", connected_headers);
         client->nodegroup->log_write_cb("Chaintip at height %d\n", chaintip->height);

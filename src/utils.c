@@ -73,6 +73,7 @@
 
 #else /* _WIN32 */
 
+#include <fcntl.h>
 #include <unistd.h>
 
 #endif
@@ -284,22 +285,21 @@ void btc_get_default_datadir(cstring* path_out)
 #endif
 }
 
-void btc_file_commit(FILE* file)
+bool btc_file_commit(FILE* file)
 {
-    if (!file)
-        return;
-    fflush(file); // harmless if redundantly called
+    if (!file || fflush(file) != 0) /* harmless if redundantly called */
+        return false;
 #ifdef _WIN32
-    HANDLE hFile = (HANDLE)_get_osfhandle(_fileno(file));
-    FlushFileBuffers(hFile);
+    return FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file))) != 0;
+#elif defined(__linux__) || defined(__NetBSD__)
+    return fdatasync(fileno(file)) == 0;
 #else
-#if defined(__linux__) || defined(__NetBSD__)
-    fdatasync(fileno(file));
-#elif defined(__APPLE__) && defined(F_FULLFSYNC)
-    fcntl(fileno(file), F_FULLFSYNC, 0);
-#else
-    fsync(fileno(file));
+#ifdef F_FULLFSYNC
+    /* on macOS, fsync leaves the data in the cache of the disk. Not every file system supports this */
+    if (fcntl(fileno(file), F_FULLFSYNC, 0) != -1)
+        return true;
 #endif
+    return fsync(fileno(file)) == 0;
 #endif
 }
 

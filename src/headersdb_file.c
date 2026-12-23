@@ -25,337 +25,518 @@
 */
 
 #include <btc/headersdb_file.h>
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
 #include <btc/block.h>
+#include <btc/buffer.h>
+#include <btc/cstr.h>
+#include <btc/memory.h>
 #include <btc/serialize.h>
 #include <btc/utils.h>
-
-#include <sys/stat.h>
-
-#include <search.h>
+#include <btc/validation.h>
 
 #include "crypto_common.h"
 
 static const unsigned char file_hdr_magic[4] = {0xA8, 0xF0, 0x11, 0xC5}; /* header magic */
 static const uint32_t current_version = 1;
 
-int btc_header_compare(const void* l, const void* r)
+#define FILE_START_SIZE 8    /* magic and version */
+#define RECORD_SIZE 116      /* hash, height and header */
+#define HASH_TABLE_SIZE 256  /* a power of 2 */
+#define MEDIAN_TIME_BLOCKS 11
+
+/* The last headers stay in memory, a reorganization can't be longer than this. Old headers are not removed
+   one by one but in groups */
+static const uint32_t BTC_HEADERS_IN_MEMORY = 144;
+static const uint32_t BTC_HEADERS_TO_REMOVE = 36;
+/* limit for forks, they are cheap to create on test networks */
+static const size_t BTC_MAX_HEADERS_IN_MEMORY = 5000;
+/* the time of a header can be 2 hours in the future */
+static const int64_t BTC_MAX_FUTURE_TIME_S = 2 * 60 * 60;
+/* with pow_allow_min_difficulty, a block with the lowest difficulty is valid after this time */
+static const uint32_t BTC_MIN_DIFFICULTY_DELAY_S = 20 * 60;
+
+typedef struct header_entry {
+    btc_blockindex index; /* has to be the first one, see entry_of */
+    uint256 chainwork;    /* of the chain up to this header */
+
+    /* what is necessary to calculate the next difficulty, without the headers of the last two weeks */
+    uint32_t interval_time; /* time of the first block of the interval */
+    uint32_t interval_bits; /* the last target that isn't an exception for test networks */
+
+    struct header_entry* next; /* with the same place in the hash table */
+} header_entry;
+
+typedef struct {
+    const btc_chainparams* chainparams;
+    header_entry* table[HASH_TABLE_SIZE];
+    size_t count;
+
+    header_entry* tip;
+    uint32_t bottom_height; /* there is nothing below in memory */
+    uint256 start_hash; /* genesis or checkpoint */
+    uint32_t start_height;
+
+    bool use_file;
+    FILE* file;
+    bool write_failed;
+    const char* error;
+} headers_db;
+
+/* =================================== */
+/* HEADERS IN MEMORY */
+/* =================================== */
+
+static header_entry* entry_of(btc_blockindex* index)
 {
-    const btc_blockindex* lm = l;
-    const btc_blockindex* lr = r;
-
-    uint8_t* hashA = (uint8_t*)lm->hash;
-    uint8_t* hashB = (uint8_t*)lr->hash;
-
-    /* byte per byte compare */
-    for (unsigned int i = 0; i < sizeof(uint256); i++) {
-        uint8_t iA = hashA[i];
-        uint8_t iB = hashB[i];
-        if (iA > iB)
-            return -1;
-        else if (iA < iB)
-            return 1;
-    }
-
-    return 0;
+    return (header_entry*)index;
 }
 
-btc_headers_db* btc_headers_db_new(const btc_chainparams* chainparams, bool inmem_only)
+/* The first bytes of a hash are random. The last ones are zero because of the proof of work */
+static header_entry** table_slot(headers_db* db, const uint256 hash)
 {
-    btc_headers_db* db;
-    db = btc_calloc(1, sizeof(*db));
-
-    db->read_write_file = !inmem_only;
-    db->use_binary_tree = true;
-    db->max_hdr_in_mem = 144;
-
-    db->genesis.height = 0;
-    db->genesis.prev = NULL;
-    memcpy(db->genesis.hash, chainparams->genesisblockhash, BTC_HASH_LENGTH);
-    db->chaintip = &db->genesis;
-    db->chainbottom = &db->genesis;
-
-    if (db->use_binary_tree) {
-        db->tree_root = 0;
-    }
-
-    return db;
+    return &db->table[hash[0] % HASH_TABLE_SIZE];
 }
 
-void btc_headers_db_free(btc_headers_db* db)
+static header_entry* find_entry(headers_db* db, const uint256 hash)
 {
-    if (!db)
-        return;
-
-    if (db->headers_tree_file) {
-        fclose(db->headers_tree_file);
-        db->headers_tree_file = NULL;
-    }
-
-    if (db->tree_root) {
-        btc_btree_tdestroy(db->tree_root, btc_free);
-        db->tree_root = NULL;
-    }
-
-    btc_free(db);
+    header_entry* entry = *table_slot(db, hash);
+    while (entry && memcmp(entry->index.hash, hash, BTC_HASH_LENGTH) != 0)
+        entry = entry->next;
+    return entry;
 }
 
-bool btc_headers_db_load(btc_headers_db* db, const char* file_path)
+static header_entry* add_entry(headers_db* db, const btc_block_header* header, const uint256 hash, header_entry* parent)
 {
-    if (!db->read_write_file) {
-        /* stop at this point if we do inmem only */
-        return true;
-    }
+    header_entry* entry = btc_calloc(1, sizeof(*entry));
+    header_entry** slot = table_slot(db, hash);
+    entry->next = *slot;
+    *slot = entry;
+    db->count++;
 
-    char* file_path_local = (char*)file_path;
-    cstring* path_ret = cstr_new_sz(1024);
-    if (!file_path) {
-        btc_get_default_datadir(path_ret);
-        char* filename = "/headers.db";
-        cstr_append_buf(path_ret, filename, strlen(filename));
-        cstr_append_c(path_ret, 0);
-        file_path_local = path_ret->str;
-    }
-
-    struct stat buffer;
-    bool create = true;
-    if (stat(file_path_local, &buffer) == 0)
-        create = false;
-
-    db->headers_tree_file = fopen(file_path_local, create ? "a+b" : "r+b");
-    cstr_free(path_ret, true);
-    if (create) {
-        // write file-header-magic
-        fwrite(file_hdr_magic, 4, 1, db->headers_tree_file);
-        uint8_t v[sizeof(current_version)];
-        write_le32(v, current_version);
-        fwrite(v, sizeof(v), 1, db->headers_tree_file); /* uint32_t, LE */
-    } else {
-        // check file-header-magic
-        uint8_t buf[sizeof(file_hdr_magic) + sizeof(current_version)];
-        if ((uint32_t)buffer.st_size < (uint32_t)(sizeof(file_hdr_magic) + sizeof(current_version)) ||
-            fread(buf, sizeof(file_hdr_magic) + sizeof(current_version), 1, db->headers_tree_file) != 1 ||
-            memcmp(buf, file_hdr_magic, sizeof(file_hdr_magic))) {
-            fprintf(stderr, "Error reading database file\n");
-            return false;
-        }
-        if (read_le32(buf + sizeof(file_hdr_magic)) > current_version) {
-            fprintf(stderr, "Unsupported file version\n");
-            return false;
+    btc_block_header_copy(&entry->index.header, header);
+    memcpy(entry->index.hash, hash, BTC_HASH_LENGTH);
+    entry->interval_time = header->timestamp;
+    entry->interval_bits = header->bits;
+    if (parent) {
+        entry->index.prev = &parent->index;
+        entry->index.height = parent->index.height + 1;
+        memcpy(entry->chainwork, parent->chainwork, sizeof(entry->chainwork));
+        if (entry->index.height % BTC_DIFFICULTY_INTERVAL != 0) {
+            entry->interval_time = parent->interval_time;
+            if (header->bits == db->chainparams->pow_limit_bits)
+                entry->interval_bits = parent->interval_bits;
         }
     }
-    bool firstblock = true;
-    size_t connected_headers_count = 0;
-    if (db->headers_tree_file && !create) {
-        while (!feof(db->headers_tree_file)) {
-            uint8_t buf_all[32 + 4 + 80];
-            if (fread(buf_all, sizeof(buf_all), 1, db->headers_tree_file) == 1) {
-                struct const_buffer cbuf_all = {buf_all, sizeof(buf_all)};
+    btc_chainwork_add(entry->chainwork, header->bits);
+    return entry;
+}
 
-                // load all
-
-                /* deserialize the p2p header */
-                uint256 hash;
-                uint32_t height;
-                deser_u256(hash, &cbuf_all);
-                deser_u32(&height, &cbuf_all);
-                if (height >= 1120874) {
-                    // TODO: test hack, remove me
-                    continue;
-                }
-                bool connected;
-                if (firstblock) {
-                    btc_blockindex* chainheader = btc_calloc(1, sizeof(btc_blockindex));
-                    chainheader->height = height;
-                    if (!btc_block_header_deserialize(&chainheader->header, &cbuf_all)) {
-                        btc_free(chainheader);
-                        fprintf(stderr, "Error: Invalid data found.\n");
-                        return false;
-                    }
-                    btc_block_header_hash(&chainheader->header, (uint8_t*)&chainheader->hash);
-                    chainheader->prev = NULL;
-                    db->chaintip = chainheader;
-                    if (db->use_binary_tree) {
-                        /* the tree owns the headers (see btc_headers_db_free) */
-                        tsearch(chainheader, &db->tree_root, btc_header_compare);
-                    }
-                    firstblock = false;
-                } else {
-                    btc_headers_db_connect_hdr(db, &cbuf_all, true, &connected);
-                    if (!connected) {
-                        printf("Connecting header failed (at height: %d)\n", db->chaintip->height);
-                    } else {
-                        connected_headers_count++;
-                    }
-                }
+/* remove all headers below min_height */
+static void remove_entries(headers_db* db, uint32_t min_height)
+{
+    for (int i = 0; i < HASH_TABLE_SIZE; i++) {
+        header_entry** place = &db->table[i];
+        while (*place) {
+            header_entry* entry = *place;
+            if (entry->index.height < min_height) {
+                *place = entry->next;
+                btc_free(entry);
+                db->count--;
+                continue;
             }
+            if (entry->index.height == min_height)
+                entry->index.prev = NULL; /* removed now, or already before */
+            place = &entry->next;
         }
     }
-    printf("Connected %ld headers, now at height: %d\n", connected_headers_count, db->chaintip->height);
-    return (db->headers_tree_file != NULL);
+    db->bottom_height = min_height;
 }
 
-bool btc_headers_db_write(btc_headers_db* db, btc_blockindex* blockindex)
+/* replace everything by the first header of the chain */
+static void set_start(headers_db* db, const btc_block_header* header, const uint256 hash, uint32_t height)
 {
-    cstring* rec = cstr_new_sz(100);
-    ser_u256(rec, blockindex->hash);
-    ser_u32(rec, blockindex->height);
-    btc_block_header_serialize(rec, &blockindex->header);
-    size_t res = fwrite(rec->str, rec->len, 1, db->headers_tree_file);
-    btc_file_commit(db->headers_tree_file);
-    cstr_free(rec, true);
-    return (res == 1);
+    remove_entries(db, UINT32_MAX);
+    db->tip = add_entry(db, header, hash, NULL);
+    db->tip->index.height = height;
+    db->bottom_height = height;
+    db->start_height = height;
+    memcpy(db->start_hash, hash, BTC_HASH_LENGTH);
 }
 
-btc_blockindex* btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buffer* buf, bool load_process, bool* connected)
+/* =================================== */
+/* CONSENSUS RULES */
+/* =================================== */
+
+static uint32_t expected_bits(const headers_db* db, const header_entry* parent, uint32_t timestamp)
 {
-    *connected = false;
+    const btc_block_header* last = &parent->index.header;
+    if ((parent->index.height + 1) % BTC_DIFFICULTY_INTERVAL == 0)
+        return btc_next_target_bits(parent->interval_time, last->timestamp, last->bits, db->chainparams);
+    if (!db->chainparams->pow_allow_min_difficulty)
+        return last->bits;
+    if (timestamp > (uint64_t)last->timestamp + BTC_MIN_DIFFICULTY_DELAY_S)
+        return db->chainparams->pow_limit_bits;
+    return parent->interval_bits;
+}
 
-    /* A peer can send as many headers as it wants, so only new headers of the chain get memory */
-    btc_blockindex received = {0};
-    if (!btc_block_header_deserialize(&received.header, buf))
-        return NULL;
-
-    /* calculate block hash */
-    btc_block_header_hash(&received.header, received.hash);
-
-    btc_blockindex* connect_at = NULL;
-    btc_blockindex* fork_from_block = NULL;
-    /* try to connect it to the chain tip */
-    if (memcmp(received.header.prev_block, db->chaintip->hash, BTC_HASH_LENGTH) == 0) {
-        connect_at = db->chaintip;
-    } else {
-        // check if we know the prevblock
-        fork_from_block = btc_headersdb_find(db, received.header.prev_block);
-        if (fork_from_block) {
-            /* block found */
-            printf("Block found on a fork...\n");
-            connect_at = fork_from_block;
-        }
+/* the time has to be later than the median of the last 11 blocks */
+static bool is_time_too_old(const header_entry* parent, uint32_t timestamp)
+{
+    uint32_t times[MEDIAN_TIME_BLOCKS]; /* sorted */
+    int count = 0;
+    const btc_blockindex* index = &parent->index;
+    for (; index && count < MEDIAN_TIME_BLOCKS; index = index->prev) {
+        int i = count++;
+        for (; i > 0 && times[i - 1] > index->header.timestamp; i--)
+            times[i] = times[i - 1];
+        times[i] = index->header.timestamp;
     }
-
-    if (connect_at != NULL) {
-        /* the tree owns the headers, and has each of them only once */
-        btc_blockindex* blockindex = btc_headersdb_find(db, received.hash);
-        if (!blockindex) {
-            blockindex = btc_calloc(1, sizeof(*blockindex));
-            *blockindex = received;
-            if (db->use_binary_tree)
-                tsearch(blockindex, &db->tree_root, btc_header_compare);
-        }
-
-        /* TODO: check claimed PoW */
-        blockindex->prev = connect_at;
-        blockindex->height = connect_at->height + 1;
-
-        /* TODO: check if we should switch to the fork with most work (instead of height) */
-        if (blockindex->height > db->chaintip->height) {
-            if (fork_from_block) {
-                /* TODO: walk back to the fork point and call reorg callback */
-                printf("Switch to the fork!\n");
-            }
-            db->chaintip = blockindex;
-        }
-        /* store in db */
-        if (!load_process && db->read_write_file) {
-            if (!btc_headers_db_write(db, blockindex)) {
-                fprintf(stderr, "Error writing blockheader to database\n");
-            }
-        }
-
-        if (db->max_hdr_in_mem > 0) {
-            // de-allocate no longer required headers
-            // keep them only on-disk
-            btc_blockindex* scan_tip = db->chaintip;
-            for (unsigned int i = 0; i < db->max_hdr_in_mem + 1; i++) {
-                if (scan_tip->prev)
-                    scan_tip = scan_tip->prev;
-                else {
-                    break;
-                }
-
-                if (scan_tip && i == db->max_hdr_in_mem && scan_tip != &db->genesis) {
-                    if (scan_tip->prev && scan_tip->prev != &db->genesis) {
-                        tdelete(scan_tip->prev, &db->tree_root, btc_header_compare);
-                        btc_free(scan_tip->prev);
-
-                        scan_tip->prev = NULL;
-                        db->chainbottom = scan_tip;
-                    }
-                }
-            }
-        }
-        *connected = true;
-        return blockindex;
-    }
-
-    // TODO, add to orphans
-    char hex[65] = {0};
-    utils_bin_to_hex(received.hash, BTC_HASH_LENGTH, hex);
-    printf("Failed connecting header at height %d (%s)\n", db->chaintip->height, hex);
-    db->unconnected = received;
-    return &db->unconnected;
+    /* directly after a checkpoint, the blocks before it are unknown */
+    if (count < MEDIAN_TIME_BLOCKS && parent->index.height + 1 != (uint32_t)count)
+        return false;
+    return timestamp <= times[count / 2];
 }
 
-void btc_headers_db_fill_block_locator(btc_headers_db* db, vector* blocklocators)
+static bool contradicts_checkpoint(const headers_db* db, uint32_t height, const uint256 hash)
 {
-    btc_blockindex* scan_tip = db->chaintip;
-    if (scan_tip->height > 0) {
-        for (int i = 0; i < 10; i++) {
-            // TODO: try to share memory and avoid heap allocation
-            uint256* hash = btc_calloc(1, sizeof(uint256));
-            memcpy(hash, scan_tip->hash, sizeof(uint256));
-
-            vector_add(blocklocators, (void*)hash);
-            if (scan_tip->prev)
-                scan_tip = scan_tip->prev;
-            else
-                break;
+    if (height % BTC_DIFFICULTY_INTERVAL != 0 || memcmp(db->chainparams->genesisblockhash, btc_chainparams_main.genesisblockhash, BTC_HASH_LENGTH) != 0)
+        return false;
+    for (size_t i = 0; i < sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]); i++) {
+        if (btc_mainnet_checkpoint_array[i].height == height) {
+            uint256 expected;
+            utils_uint256_sethex((char*)btc_mainnet_checkpoint_array[i].hash, expected);
+            return memcmp(expected, hash, BTC_HASH_LENGTH) != 0;
         }
-    }
-}
-
-btc_blockindex* btc_headersdb_find(btc_headers_db* db, uint256 hash)
-{
-    if (db->use_binary_tree) {
-        btc_blockindex key; /* only the hash is compared */
-        memcpy(key.hash, hash, sizeof(key.hash));
-        void* node = tfind(&key, &db->tree_root, btc_header_compare);
-        return node ? *(btc_blockindex**)node : NULL;
-    }
-    return NULL;
-}
-
-btc_blockindex* btc_headersdb_getchaintip(btc_headers_db* db)
-{
-    return db->chaintip;
-}
-
-bool btc_headersdb_disconnect_tip(btc_headers_db* db)
-{
-    if (db->chaintip->prev) {
-        btc_blockindex* oldtip = db->chaintip;
-        db->chaintip = db->chaintip->prev;
-        /* disconnect/remove the chaintip */
-        tdelete(oldtip, &db->tree_root, btc_header_compare);
-        btc_free(oldtip);
-        return true;
     }
     return false;
 }
 
-bool btc_headersdb_has_checkpoint_start(btc_headers_db* db)
+static bool is_valid(const headers_db* db, const header_entry* parent, const btc_block_header* header, const uint256 hash)
 {
-    return (db->chainbottom->height != 0);
+    return btc_check_proof_of_work(hash, header->bits, db->chainparams) &&
+           header->bits == expected_bits(db, parent, header->timestamp) &&
+           !is_time_too_old(parent, header->timestamp) &&
+           !contradicts_checkpoint(db, parent->index.height + 1, hash);
 }
 
-void btc_headersdb_set_checkpoint_start(btc_headers_db* db, uint256 hash, uint32_t height)
+/* =================================== */
+/* FILE */
+/* =================================== */
+
+/* after a gap in the file, the headers behind it couldn't be loaded any more */
+static void stop_writing(headers_db* db)
 {
-    db->chainbottom = btc_calloc(1, sizeof(btc_blockindex));
-    db->chainbottom->height = height;
-    memcpy(db->chainbottom->hash, hash, sizeof(uint256));
-    db->chaintip = db->chainbottom;
-    if (db->use_binary_tree) {
-        /* the tree owns the headers (see btc_headers_db_free) */
-        tsearch(db->chainbottom, &db->tree_root, btc_header_compare);
+    fclose(db->file);
+    db->file = NULL;
+    db->write_failed = true;
+}
+
+static void write_header(headers_db* db, const btc_blockindex* index)
+{
+    if (!db->file)
+        return;
+
+    cstring* record = cstr_new_sz(RECORD_SIZE + 1);
+    ser_u256(record, index->hash);
+    ser_u32(record, index->height);
+    btc_block_header_serialize(record, &index->header);
+    if (fwrite(record->str, record->len, 1, db->file) != 1)
+        stop_writing(db);
+    cstr_free(record, true);
+}
+
+/* what would happen to a header that isn't in memory */
+static enum btc_headers_db_result check_new_header(const headers_db* db, const header_entry* parent, const btc_block_header* header, const uint256 hash, bool loading)
+{
+    if (!parent)
+        return BTC_HEADER_NO_PARENT;
+    if (!is_valid(db, parent, header, hash))
+        return BTC_HEADER_INVALID;
+    if (!loading && header->timestamp > (int64_t)time(NULL) + BTC_MAX_FUTURE_TIME_S)
+        return BTC_HEADER_POSTPONED;
+    if (db->count >= BTC_MAX_HEADERS_IN_MEMORY && parent != db->tip)
+        return BTC_HEADER_POSTPONED;
+    return BTC_HEADER_CONNECTED;
+}
+
+static enum btc_headers_db_result connect_header(headers_db* db, const btc_block_header* header, bool loading, btc_blockindex** index_out)
+{
+    uint256 hash;
+    btc_block_header_hash(header, hash);
+    *index_out = NULL;
+
+    header_entry* entry = find_entry(db, hash);
+    const bool is_new = !entry;
+    if (is_new) {
+        header_entry* parent = find_entry(db, header->prev_block);
+        const enum btc_headers_db_result result = check_new_header(db, parent, header, hash, loading);
+        if (result != BTC_HEADER_CONNECTED)
+            return result;
+        entry = add_entry(db, header, hash, parent);
+        if (!loading)
+            write_header(db, &entry->index);
+    }
+    *index_out = &entry->index;
+
+    /* the first one wins if there are two chains with the same work */
+    const bool is_best = btc_target_compare(entry->chainwork, db->tip->chainwork) > 0;
+    if (is_best) {
+        db->tip = entry;
+        if (entry->index.height > db->bottom_height + BTC_HEADERS_IN_MEMORY + BTC_HEADERS_TO_REMOVE)
+            remove_entries(db, entry->index.height - BTC_HEADERS_IN_MEMORY);
+    }
+    return is_new || is_best ? BTC_HEADER_CONNECTED : BTC_HEADER_KNOWN;
+}
+
+static bool set_checkpoint(headers_db* db, const btc_checkpoint* checkpoint)
+{
+    btc_block_header header;
+    uint256 hash;
+    if (db->count != 1 || checkpoint->height % BTC_DIFFICULTY_INTERVAL != 0)
+        return false;
+
+    /* the rest of the header is unknown, but not necessary to continue the chain */
+    memset(&header, 0, sizeof(header));
+    header.timestamp = checkpoint->timestamp;
+    header.bits = checkpoint->target;
+    utils_uint256_sethex((char*)checkpoint->hash, hash);
+    set_start(db, &header, hash, checkpoint->height);
+    return true;
+}
+
+/* the first header of a file belongs to the genesis block or to a checkpoint */
+static bool find_start(headers_db* db, const btc_block_header* first)
+{
+    if (memcmp(first->prev_block, db->start_hash, BTC_HASH_LENGTH) == 0)
+        return true;
+    if (memcmp(db->chainparams->genesisblockhash, btc_chainparams_main.genesisblockhash, BTC_HASH_LENGTH) != 0)
+        return false;
+    for (size_t i = 0; i < sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]); i++) {
+        uint256 hash;
+        utils_uint256_sethex((char*)btc_mainnet_checkpoint_array[i].hash, hash);
+        if (memcmp(first->prev_block, hash, BTC_HASH_LENGTH) == 0)
+            return set_checkpoint(db, &btc_mainnet_checkpoint_array[i]);
+    }
+    return false;
+}
+
+/* returns an error, or NULL */
+static const char* read_records(headers_db* db)
+{
+    uint8_t record[RECORD_SIZE];
+    long end = FILE_START_SIZE; /* of the records that can be used */
+    while (fread(record, sizeof(record), 1, db->file) == 1) {
+        struct const_buffer buf = {record + BTC_HASH_LENGTH + 4, sizeof(record) - BTC_HASH_LENGTH - 4};
+        btc_block_header header;
+        btc_blockindex* index;
+        uint256 hash;
+        btc_block_header_deserialize(&header, &buf);
+        btc_block_header_hash(&header, hash);
+        const bool damaged = memcmp(hash, record, BTC_HASH_LENGTH) != 0;
+        if (end == FILE_START_SIZE && (damaged || !find_start(db, &header)))
+            return "the headers file is damaged or belongs to a different chain";
+        if (damaged || connect_header(db, &header, true, &index) == BTC_HEADER_INVALID)
+            break;
+        end += RECORD_SIZE;
+    }
+    if (ferror(db->file))
+        return "can't read the headers file";
+
+    /* Continue after the last valid record. This is also necessary to write after reading */
+    return fseek(db->file, end, SEEK_SET) == 0 ? NULL : "can't write the headers file";
+}
+
+/* returns an error, or NULL */
+static const char* open_file(headers_db* db, const char* path)
+{
+    uint8_t start[FILE_START_SIZE];
+    db->file = fopen(path, "r+b");
+    if (!db->file && errno == ENOENT)
+        db->file = fopen(path, "w+b");
+    if (!db->file)
+        return "can't open or create the headers file";
+
+    const size_t len = fread(start, 1, sizeof(start), db->file);
+    if (len == 0 && !ferror(db->file)) {
+        memcpy(start, file_hdr_magic, sizeof(file_hdr_magic));
+        write_le32(start + sizeof(file_hdr_magic), current_version);
+        if (fseek(db->file, 0, SEEK_SET) != 0 || fwrite(start, sizeof(start), 1, db->file) != 1 || !btc_file_commit(db->file))
+            return "can't write the headers file";
+        return NULL;
+    }
+    if (len != sizeof(start) || memcmp(start, file_hdr_magic, sizeof(file_hdr_magic)) != 0)
+        return "this isn't a headers file";
+    if (read_le32(start + sizeof(file_hdr_magic)) > current_version)
+        return "the headers file was written by a newer version";
+    return read_records(db);
+}
+
+/* =================================== */
+/* INTERFACE */
+/* =================================== */
+
+static void set_genesis(headers_db* db)
+{
+    const btc_chainparams* chain = db->chainparams;
+    btc_block_header header;
+    memset(&header, 0, sizeof(header));
+    header.version = 1;
+    memcpy(header.merkle_root, chain->genesis_merkle_root, sizeof(header.merkle_root));
+    header.timestamp = chain->genesis_timestamp;
+    header.bits = chain->pow_limit_bits;
+    header.nonce = chain->genesis_nonce;
+    set_start(db, &header, chain->genesisblockhash, 0);
+}
+
+static void* headers_db_init(const btc_chainparams* chainparams, bool inmem_only)
+{
+    headers_db* db = btc_calloc(1, sizeof(*db));
+    db->chainparams = chainparams;
+    db->use_file = !inmem_only;
+    db->error = "";
+    set_genesis(db);
+    return db;
+}
+
+static void headers_db_free(void* ctx)
+{
+    headers_db* db = ctx;
+    if (!db)
+        return;
+    if (db->file)
+        fclose(db->file);
+    remove_entries(db, UINT32_MAX);
+    btc_free(db);
+}
+
+static bool headers_db_load(void* ctx, const char* filename)
+{
+    headers_db* db = ctx;
+    if (!db->use_file)
+        return true;
+    if (db->file || db->count != 1) {
+        db->error = "there are already headers";
+        return false;
+    }
+
+    cstring* path = cstr_new(filename);
+    if (!filename) {
+        btc_get_default_datadir(path);
+        cstr_append_buf(path, "/headers.db", strlen("/headers.db"));
+    }
+    const char* error = open_file(db, path->str);
+    cstr_free(path, true);
+    if (error) {
+        db->error = error;
+        if (db->file)
+            fclose(db->file);
+        db->file = NULL;
+        set_genesis(db);
+    }
+    return !error;
+}
+
+static void headers_db_fill_blocklocator(void* ctx, vector* blocklocators)
+{
+    headers_db* db = ctx;
+    const btc_blockindex* index = &db->tip->index;
+    const uint8_t* last = NULL;
+    uint32_t step = 1;
+    /* the last 10 headers, then with larger and larger gaps */
+    for (int count = 1; index; count++) {
+        uint8_t* hash = btc_malloc(BTC_HASH_LENGTH);
+        memcpy(hash, index->hash, BTC_HASH_LENGTH);
+        vector_add(blocklocators, hash);
+        last = hash;
+        if (count >= 10)
+            step *= 2;
+        for (uint32_t i = 0; index && i < step; i++)
+            index = index->prev;
+    }
+    if (memcmp(last, db->start_hash, BTC_HASH_LENGTH) != 0) {
+        uint8_t* hash = btc_malloc(BTC_HASH_LENGTH);
+        memcpy(hash, db->start_hash, BTC_HASH_LENGTH);
+        vector_add(blocklocators, hash);
     }
 }
+
+static enum btc_headers_db_result headers_db_connect(void* ctx, const btc_block_header* header, btc_blockindex** index_out)
+{
+    return connect_header(ctx, header, false, index_out);
+}
+
+static enum btc_headers_db_result headers_db_check(void* ctx, const btc_block_header* header)
+{
+    headers_db* db = ctx;
+    uint256 hash;
+    btc_block_header_hash(header, hash);
+    if (find_entry(db, hash))
+        return BTC_HEADER_KNOWN;
+    return check_new_header(db, find_entry(db, header->prev_block), header, hash, false);
+}
+
+static btc_blockindex* headers_db_get_tip(void* ctx)
+{
+    headers_db* db = ctx;
+    return &db->tip->index;
+}
+
+static btc_blockindex* headers_db_find(void* ctx, const uint256 hash)
+{
+    header_entry* entry = find_entry(ctx, hash);
+    return entry ? &entry->index : NULL;
+}
+
+static bool headers_db_disconnect_tip(void* ctx)
+{
+    headers_db* db = ctx;
+    if (!db->tip->index.prev)
+        return false;
+    db->tip = entry_of(db->tip->index.prev);
+    return true;
+}
+
+static bool headers_db_has_checkpoint_start(void* ctx)
+{
+    const headers_db* db = ctx;
+    return db->start_height != 0;
+}
+
+static bool headers_db_set_checkpoint_start(void* ctx, const btc_checkpoint* checkpoint)
+{
+    return set_checkpoint(ctx, checkpoint);
+}
+
+static bool headers_db_commit(void* ctx)
+{
+    headers_db* db = ctx;
+    if (db->file && !btc_file_commit(db->file))
+        stop_writing(db);
+    return !db->write_failed;
+}
+
+static const char* headers_db_last_error(void* ctx)
+{
+    const headers_db* db = ctx;
+    return db->error;
+}
+
+const btc_headers_db_interface btc_headers_db_interface_file = {
+    headers_db_init,
+    headers_db_free,
+    headers_db_load,
+    headers_db_fill_blocklocator,
+    headers_db_connect,
+    headers_db_check,
+    headers_db_get_tip,
+    headers_db_find,
+    headers_db_disconnect_tip,
+    headers_db_has_checkpoint_start,
+    headers_db_set_checkpoint_start,
+    headers_db_commit,
+    headers_db_last_error};

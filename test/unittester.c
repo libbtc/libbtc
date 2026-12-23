@@ -156,8 +156,17 @@ extern void test_protocol_msghdr(void);
 extern void test_protocol_version_relay(void);
 extern void test_sec_protocol(void);
 extern void test_netspv(void);
-extern void test_headersdb_file_version(void);
 extern void test_headersdb_connect(void);
+extern void test_headersdb_fork(void);
+extern void test_headersdb_pruning(void);
+extern void test_headersdb_rules(void);
+extern void test_headersdb_difficulty(void);
+extern void test_headersdb_checkpoint(void);
+extern void test_headersdb_file(void);
+extern void test_headersdb_file_damaged(void);
+extern void test_headersdb_file_refused(void);
+extern void test_headersdb_file_write_error(void);
+extern void test_headersdb_locator(void);
 extern void test_headersdb_memory(void);
 #endif
 
@@ -273,9 +282,19 @@ int main(void)
 #ifdef WITH_NET
     u_run_test(test_sec_protocol);
     u_run_test(test_netspv);
-    u_run_test(test_headersdb_file_version);
+
     u_run_test(test_headersdb_connect);
+    u_run_test(test_headersdb_fork);
+    u_run_test(test_headersdb_pruning);
+    u_run_test(test_headersdb_rules);
+    u_run_test(test_headersdb_difficulty);
     u_run_test(test_headersdb_memory);
+    u_run_test(test_headersdb_checkpoint);
+    u_run_test(test_headersdb_file);
+    u_run_test(test_headersdb_file_damaged);
+    u_run_test(test_headersdb_file_refused);
+    u_run_test(test_headersdb_file_write_error);
+    u_run_test(test_headersdb_locator);
 
     u_run_test(test_protocol);
     u_run_test(test_protocol_address);

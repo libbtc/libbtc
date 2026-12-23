@@ -4,6 +4,7 @@
  **********************************************************************/
 
 #include "p2p_test_peer.h"
+#include "test_chain.h"
 
 #include <btc/block.h>
 #include <btc/memory.h>
@@ -65,6 +66,7 @@ static void peer_send_headers(test_peer* peer, struct const_buffer* getheaders)
     uint256 stop_hash;
     btc_block_header header;
     memset(&header, 0, sizeof(header));
+    header.bits = TEST_EASY_BITS;
 
     vector* locators = vector_new(1, free);
     if (btc_p2p_deser_msg_getheaders(locators, stop_hash, getheaders) && locators->len > 0) {
@@ -75,11 +77,10 @@ static void peer_send_headers(test_peer* peer, struct const_buffer* getheaders)
         cstring* payload = cstr_new_sz(2048);
         ser_varlen(payload, TEST_PEER_HEADERS);
         for (unsigned int i = 0; i < TEST_PEER_HEADERS; i++) {
+            uint256 hash;
+            test_mine_header(&header, hash);
             btc_block_header_serialize(payload, &header);
             ser_varlen(payload, 0); /* amount of transactions */
-
-            uint256 hash;
-            btc_block_header_hash(&header, hash);
             memcpy(header.prev_block, hash, BTC_HASH_LENGTH);
             header.timestamp += 600;
         }

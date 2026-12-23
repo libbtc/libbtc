@@ -15,10 +15,10 @@ The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe t
 
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
-| Critical | 2 | 0 | 0 | 2 | 0 |
+| Critical | 2 | 1 | 0 | 1 | 0 |
 | High | 12 | 6 | 0 | 5 | 1 |
 | Medium | 22 | 17 | 3 | 2 | 0 |
-| Low / Info | 25 | 16 | 7 | 2 | 0 |
+| Low / Info | 25 | 17 | 6 | 2 | 0 |
 
 While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -34,7 +34,6 @@ While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. S
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
 * AES-CBC has no authentication. Callers need their own MAC.
 * `btc_tx_in_copy` leaks an existing script or witness of the destination, and `btc_tx_out_copy` an existing script.
-* On macOS `btc_file_commit` never uses `F_FULLFSYNC` (missing include). Fixing it would slow down the header sync a lot, so it stays until the SPV client is reworked.
 * The wallet unit test is still disabled. Only the version of the wallet file is tested.
 
 ### 0.2 API and behaviour changes
@@ -157,7 +156,7 @@ Start parsing 1 transactions...  sync_transaction(pos=0): vin=1 vout=1 value=210
 **Fix:** compute the merkle root (txids, double-SHA256 tree, including the CVE-2012-2459 duplicate-leaf check) and reject the block if it differs. Only accept blocks that were requested, and only from the peer they were requested from. Check that the payload length equals the bytes consumed.
 
 ### C-2 Headers are accepted without proof-of-work; the chain with the most headers wins  **[PoC ✔]**
-> **Status: ⏸ Deferred.** SPV client
+> **Status: ✅ Fixed.** Every header needs a valid proof of work and exactly the difficulty that the consensus rules demand. Its time is checked (median of the last 11 blocks, at most 2 hours in the future), and the checkpoints. The chain with the most work wins. The rules were checked with 578,144 headers of the main chain (from the last checkpoint, 403,200, to height 981,344). Headers can only be compared with the last ~144 ones, so a longer reorganization is not possible
 
 **Where:** [headersdb_file.c:236-248](https://github.com/libbtc/libbtc/blob/92c44b2050/src/headersdb_file.c#L236-L248) (`/* TODO: check claimed PoW */`, `/* TODO: ... most work (instead of height) */`)
 
@@ -352,7 +351,7 @@ For every red node, `r->left` is `pointer | 1`. The recursion dereferences a mis
 **Fix:** reject commands that are not NUL-padded (Bitcoin Core rule), or copy into a 13-byte buffer. Compare with `strncmp(…, 12)`.
 
 ### M-3 Unconnected and duplicate headers are leaked: remote memory exhaustion
-> **Status: 🟡 Partly fixed.** Nothing is leaked any more: only new headers that connect to a known one get memory (`695c51d7`). Still open in `netspv.c`: the loop continues after a bad header, and headers and blocks are accepted unsolicited and before the handshake. Because the proof of work isn't checked (C-2), a peer can still fill the memory with forks: headers that connect to a known one, but aren't part of the best chain
+> **Status: 🟡 Partly fixed.** Nothing is leaked, headers need a valid proof of work, and at most 5,000 are kept in memory. Still open in `netspv.c`: the loop continues after a bad header, and headers and blocks are accepted unsolicited
 
 [headersdb_file.c:213-214](https://github.com/libbtc/libbtc/blob/92c44b2050/src/headersdb_file.c#L213-L214) (deserialize fails: leak) and [285-292](https://github.com/libbtc/libbtc/blob/92c44b2050/src/headersdb_file.c#L285-L292) (not connected: the allocated `blockindex` is returned and nobody frees it). Duplicates are not inserted by `tsearch` but are still returned (leaked). In [netspv.c:477-504](https://github.com/libbtc/libbtc/blob/92c44b2050/src/netspv.c#L477-L504), after `btc_node_missbehave()` the loop **keeps processing** the rest of the headers from the misbehaving peer. One 32 MB `headers` message leaks about 400k blockindexes (roughly 70 MB). Every downloaded block also leaks one (its header is already known, so it takes the "fork" path). Headers and blocks are accepted unsolicited and before the version handshake.
 **Fix:** free on every non-connected path. Stop processing on the first bad header. Accept headers only from the peer they were requested from and only after the handshake.
@@ -546,7 +545,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-12 | ✅ Fixed |  |
 | L-13 | ✅ Fixed | scripts and hash functions don't depend on the byte order of the host, tested on s390x |
 | L-14 | ✅ Fixed |  |
-| L-15 | 🟡 Partly fixed | `return -1` and the version check are fixed, also the same version check in `wallet.c`. Still open: `fopen`, the "test hack" and the `fsync` per header |
+| L-15 | ✅ Fixed | rewritten. A file that cannot be used is refused and stays as it is, a damaged end is replaced, and the file is synced once per message instead of per header |
 | L-16 | ⏸ Deferred | SPV client |
 | L-17 | ✅ Fixed | the timer has no file descriptor, and failed calls of libevent end the connection |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
