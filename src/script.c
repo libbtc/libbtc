@@ -37,31 +37,35 @@
 
 #include "crypto_common.h"
 
-/* Reads one opcode and, for push operations, the length of the pushed data.
-   On success, data_len bytes are guaranteed to be available in buf. */
-static bool btc_script_read_op(struct const_buffer* buf, unsigned char* opcode, uint32_t* data_len)
+/* Reads the next operation. op->data points into the script, it is not a copy. */
+static bool btc_script_read_op(struct const_buffer* buf, btc_script_op* op)
 {
-    *data_len = 0;
-    if (!deser_bytes(opcode, buf, 1))
+    unsigned char opcode;
+    uint32_t data_len = 0;
+    if (!deser_bytes(&opcode, buf, 1))
         return false;
 
-    if (*opcode < OP_PUSHDATA1) {
-        *data_len = *opcode;
-    } else if (*opcode == OP_PUSHDATA1) {
+    if (opcode < OP_PUSHDATA1) {
+        data_len = opcode;
+    } else if (opcode == OP_PUSHDATA1) {
         uint8_t v8;
         if (!deser_bytes(&v8, buf, 1))
             return false;
-        *data_len = v8;
-    } else if (*opcode == OP_PUSHDATA2) {
+        data_len = v8;
+    } else if (opcode == OP_PUSHDATA2) {
         uint16_t v16;
         if (!deser_u16(&v16, buf))
             return false;
-        *data_len = v16;
-    } else if (*opcode == OP_PUSHDATA4) {
-        if (!deser_u32(data_len, buf))
+        data_len = v16;
+    } else if (opcode == OP_PUSHDATA4) {
+        if (!deser_u32(&data_len, buf))
             return false;
     }
-    return *data_len <= buf->len;
+
+    op->op = opcode;
+    op->data = data_len > 0 ? (unsigned char*)buf->p : NULL;
+    op->datalen = data_len;
+    return deser_skip(buf, data_len);
 }
 
 bool btc_script_copy_without_op_codeseperator(const cstring* script_in, cstring* script_out)
@@ -72,14 +76,13 @@ bool btc_script_copy_without_op_codeseperator(const cstring* script_in, cstring*
     struct const_buffer buf = {script_in->str, script_in->len};
     while (buf.len > 0) {
         const unsigned char* op_start = buf.p;
-        unsigned char opcode;
-        uint32_t data_len;
+        btc_script_op op;
 
-        if (!btc_script_read_op(&buf, &opcode, &data_len) || !deser_skip(&buf, data_len))
+        if (!btc_script_read_op(&buf, &op))
             return false;
 
         /* copy the opcode together with its push length and data */
-        if (opcode != OP_CODESEPARATOR)
+        if (op.op != OP_CODESEPARATOR)
             cstr_append_buf(script_out, op_start, (const unsigned char*)buf.p - op_start);
     }
 
@@ -122,17 +125,15 @@ bool btc_script_get_ops(const cstring* script_in, vector* ops_out)
 
     struct const_buffer buf = {script_in->str, script_in->len};
     while (buf.len > 0) {
-        unsigned char opcode;
-        uint32_t data_len;
-        if (!btc_script_read_op(&buf, &opcode, &data_len))
+        btc_script_op read;
+        if (!btc_script_read_op(&buf, &read))
             return false;
 
         btc_script_op* op = btc_script_op_new();
-        op->op = opcode;
-        if (data_len > 0) {
-            op->data = btc_malloc(data_len);
-            deser_bytes(op->data, &buf, data_len);
-            op->datalen = data_len;
+        *op = read;
+        if (read.datalen > 0) {
+            op->data = btc_malloc(read.datalen);
+            memcpy(op->data, read.data, read.datalen);
         }
         vector_add(ops_out, op);
     }
@@ -238,9 +239,12 @@ static unsigned int btc_script_op_smallint(const btc_script_op* op)
     return (op->op >= OP_1 && op->op <= OP_16) ? op->op - OP_1 + 1 : 0;
 }
 
+/* m, up to 16 public keys, n, OP_CHECKMULTISIG. No other standard script has more operations. */
+enum { BTC_SCRIPT_MAX_STANDARD_OPS = 1 + 16 + 2 };
+
 bool btc_script_is_multisig(const vector* ops)
 {
-    if ((ops->len < 4) || (ops->len > (16 + 3)) ||
+    if ((ops->len < 4) || (ops->len > BTC_SCRIPT_MAX_STANDARD_OPS) ||
         !btc_script_is_op(vector_idx(ops, ops->len - 1), OP_CHECKMULTISIG))
         return false;
 
@@ -274,24 +278,28 @@ enum btc_tx_out_type btc_script_classify_ops(const vector* ops)
 
 enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out)
 {
-    // INFO: could be speed up by not forming a vector
-    //       and directly parse the script cstring
-
     enum btc_tx_out_type tx_out_type = BTC_TX_NONSTANDARD;
-    vector* ops = vector_new(10, btc_script_op_free_cb);
-    if (!btc_script_get_ops(script, ops)) {
+
+    /* Every output of a block is classified, so this doesn't use the heap like btc_script_get_ops:
+       the operations and the list are on the stack, and their data stays in the script. */
+    btc_script_op op[BTC_SCRIPT_MAX_STANDARD_OPS];
+    void* op_ptrs[BTC_SCRIPT_MAX_STANDARD_OPS];
+    vector ops = {op_ptrs, 0, BTC_SCRIPT_MAX_STANDARD_OPS, NULL};
+    struct const_buffer buf = {script->str, script->len};
+    while (buf.len > 0) {
         /* a script that can't be parsed can't be spent */
-        vector_free(ops, true);
-        return BTC_TX_NONSTANDARD;
+        if (ops.len == ops.alloc || !btc_script_read_op(&buf, &op[ops.len]))
+            return BTC_TX_NONSTANDARD;
+        vector_add(&ops, &op[ops.len]);
     }
 
-    if (btc_script_is_pubkeyhash(ops, data_out))
+    if (btc_script_is_pubkeyhash(&ops, data_out))
         tx_out_type = BTC_TX_PUBKEYHASH;
-    if (btc_script_is_scripthash(ops, data_out))
+    if (btc_script_is_scripthash(&ops, data_out))
         tx_out_type = BTC_TX_SCRIPTHASH;
-    if (btc_script_is_pubkey(ops, data_out))
+    if (btc_script_is_pubkey(&ops, data_out))
         tx_out_type = BTC_TX_PUBKEY;
-    if (btc_script_is_multisig(ops))
+    if (btc_script_is_multisig(&ops))
         tx_out_type = BTC_TX_MULTISIG;
     uint8_t version = 0;
     uint8_t witness_program[40] = {0};
@@ -313,7 +321,6 @@ enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out
             }
         }
     }
-    vector_free(ops, true);
     return tx_out_type;
 }
 

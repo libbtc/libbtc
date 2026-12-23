@@ -16,6 +16,7 @@
 #include <btc/script.h>
 #include <btc/utils.h>
 #include "../src/tools/commontools.h"
+#include "alloc_count.h"
 #include "utest.h"
 
 #include <btc/bip32.h>
@@ -1378,4 +1379,141 @@ void test_scripts(void)
     cstr_free(script_data_p2pk, true);
     cstr_free(script_data_p2pkh, true);
     vector_free(vec, true);
+}
+
+/* the type of a script according to its list of operations, plus the witness programs */
+static enum btc_tx_out_type classify_by_ops(const cstring* script)
+{
+    enum btc_tx_out_type type = BTC_TX_NONSTANDARD;
+    vector* ops = vector_new(8, btc_script_op_free_cb);
+    uint8_t version, program[40];
+    int len;
+    if (btc_script_get_ops(script, ops))
+        type = btc_script_classify_ops(ops);
+    vector_free(ops, true);
+    if (btc_script_is_witnessprogram(script, &version, program, &len)) {
+        if (version == 0 && len == 20)
+            type = BTC_TX_WITNESS_V0_PUBKEYHASH;
+        if (version == 0 && len == 32)
+            type = BTC_TX_WITNESS_V0_SCRIPTHASH;
+        if (version == 1 && len == 32)
+            type = BTC_TX_WITNESS_V1_TAPROOT;
+    }
+    return type;
+}
+
+/* btc_script_classify works on the stack. The result has to be the same as with a list of operations on the heap */
+void test_script_classify(void)
+{
+#define KEY33 "02e485fdaa062387c0bbb5ab711a093b6635299ec155b7b852fce6b992d5adbfec"
+#define KEY65 "042f462d3245d2f3a015f7f9505f763ee1080cab36191d07ae9e6509f71bb68818719e6fb41c019bf48ae11c45b024d476e19b6963103ce8647fc15fee513b15c7"
+#define DATA20 "751e76e8199196d454941c45d1b3a323f1433bd6"
+#define DATA32 "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    static const struct {
+        const char* hex;
+        enum btc_tx_out_type type;
+        const char* data; /* what data_out gets */
+    } tests[] = {
+        {"76a914" DATA20 "88ac", BTC_TX_PUBKEYHASH, DATA20},
+        {"a914" DATA20 "87", BTC_TX_SCRIPTHASH, DATA20},
+        {"21" KEY33 "ac", BTC_TX_PUBKEY, KEY33},
+        {"41" KEY65 "ac", BTC_TX_PUBKEY, KEY65},
+        {"0014" DATA20, BTC_TX_WITNESS_V0_PUBKEYHASH, DATA20},
+        {"0020" DATA32, BTC_TX_WITNESS_V0_SCRIPTHASH, DATA32},
+        {"5120" DATA32, BTC_TX_WITNESS_V1_TAPROOT, DATA32},
+        {"5121" KEY33 "51ae", BTC_TX_MULTISIG, NULL},
+        {"5221" KEY33 "41" KEY65 "21" KEY33 "53ae", BTC_TX_MULTISIG, NULL},
+        /* no witness program of a known type */
+        {"5220" DATA32, BTC_TX_NONSTANDARD, NULL},
+        {"0002aabb", BTC_TX_NONSTANDARD, NULL},
+        /* OP_CHECKMULTISIG without keys */
+        {"5151ae", BTC_TX_NONSTANDARD, NULL},
+        {"51ae", BTC_TX_NONSTANDARD, NULL},
+        {"ae", BTC_TX_NONSTANDARD, NULL},
+        {"", BTC_TX_NONSTANDARD, NULL}};
+
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        uint8_t script_bin[256], expected[65];
+        int len = 0, expected_len = 0;
+        utils_hex_to_bin(tests[i].hex, script_bin, strlen(tests[i].hex), &len);
+        if (tests[i].data)
+            utils_hex_to_bin(tests[i].data, expected, strlen(tests[i].data), &expected_len);
+        cstring* script = cstr_new_buf(script_bin, len);
+
+        alloc_count_start();
+        const enum btc_tx_out_type type = btc_script_classify(script, NULL);
+        alloc_count_stop();
+        u_assert_int_eq(type, tests[i].type);
+        u_assert_int_eq(alloc_count_requests(), 0);
+        u_assert_int_eq(classify_by_ops(script), tests[i].type);
+
+        /* new data is added to the old */
+        vector* data = vector_new(1, btc_free);
+        vector_add(data, btc_calloc(1, 1));
+        u_assert_int_eq(btc_script_classify(script, data), tests[i].type);
+        u_assert_int_eq(data->len, tests[i].data ? 2 : 1);
+        if (tests[i].data)
+            u_assert_mem_eq(vector_idx(data, 1), expected, expected_len);
+        vector_free(data, true);
+
+        /* every byte with every value, and every length. The sanitizers find reads behind the end */
+        for (int pos = 0; pos < len; pos++) {
+            const char original = script->str[pos];
+            for (int value = 0; value < 256; value++) {
+                script->str[pos] = (char)value;
+                u_assert_int_eq(btc_script_classify(script, NULL), classify_by_ops(script));
+            }
+            script->str[pos] = original;
+
+            uint8_t* part = btc_malloc(pos);
+            memcpy(part, script_bin, pos);
+            cstring shorter = {(char*)part, pos, pos};
+            u_assert_int_eq(btc_script_classify(&shorter, NULL), classify_by_ops(&shorter));
+            btc_free(part);
+        }
+        for (int value = 0; value < 256; value++) {
+            cstring* longer = cstr_new_cstr(script);
+            cstr_append_c(longer, (char)value);
+            u_assert_int_eq(btc_script_classify(longer, NULL), classify_by_ops(longer));
+            cstr_free(longer, true);
+        }
+        cstr_free(script, true);
+    }
+
+    /* m of n, with up to 18 keys. Only 1 <= m <= n <= 16 is valid, and more operations than that don't fit on the stack */
+    uint8_t key[33];
+    int len;
+    utils_hex_to_bin(KEY33, key, 66, &len);
+    for (int keys = 0; keys <= 18; keys++) {
+        for (int m = 0; m <= 18; m++) {
+            for (int n = 0; n <= 18; n++) {
+                cstring* script = cstr_new_sz(0);
+                btc_script_append_op(script, (enum opcodetype)(OP_1 - 1 + m));
+                for (int i = 0; i < keys; i++)
+                    btc_script_append_pushdata(script, key, sizeof(key));
+                btc_script_append_op(script, (enum opcodetype)(OP_1 - 1 + n));
+                btc_script_append_op(script, OP_CHECKMULTISIG);
+                const bool valid = m >= 1 && m <= n && n == keys && n <= 16;
+                u_assert_int_eq(btc_script_classify(script, NULL), valid ? BTC_TX_MULTISIG : BTC_TX_NONSTANDARD);
+                u_assert_int_eq(classify_by_ops(script), valid ? BTC_TX_MULTISIG : BTC_TX_NONSTANDARD);
+                cstr_free(script, true);
+            }
+        }
+    }
+
+    /* the operations of btc_script_get_ops have their own copy of the data */
+    cstring* script = cstr_new_sz(0);
+    btc_script_append_pushdata(script, key, sizeof(key));
+    vector* ops = vector_new(1, btc_script_op_free_cb);
+    u_assert_int_eq(btc_script_get_ops(script, ops), true);
+    memset(script->str, 0, script->len);
+    cstr_free(script, true);
+    const btc_script_op* op = vector_idx(ops, 0);
+    u_assert_int_eq(op->datalen, sizeof(key));
+    u_assert_mem_eq(op->data, key, sizeof(key));
+    vector_free(ops, true);
+#undef KEY33
+#undef KEY65
+#undef DATA20
+#undef DATA32
 }
