@@ -683,7 +683,8 @@ void test_net_replaces_failed_nodes(void)
     btc_node_group_free(group);
 }
 
-/* no answer within 10 seconds, simulated with a node that is never told about its connection */
+/* no answer within 10 seconds, simulated with a node that is never told about its connection. On Linux, a local
+   connection is complete immediately, so it isn't enough to ignore the socket */
 void test_net_connect_timeout(void)
 {
     btc_node_group* group = btc_node_group_new(NULL);
@@ -693,7 +694,7 @@ void test_net_connect_timeout(void)
     btc_node* node = vector_idx(group->nodes, 0);
     u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
     u_assert_int_eq(node->state, NODE_CONNECTING);
-    bufferevent_disable(node->event_bev, EV_READ | EV_WRITE);
+    bufferevent_setcb(node->event_bev, NULL, NULL, NULL, NULL);
 
     skip_time = 5;
     event_active(node->timer_event, EV_TIMEOUT, 1);
@@ -711,12 +712,16 @@ void test_net_connect_timeout(void)
     u_assert_int_eq(state_after, NODE_ERRORED | NODE_TIMEOUT | NODE_DISCONNECTED);
 }
 
+static void set_socket_buffer(struct bufferevent* bev, int option, int size)
+{
+    setsockopt(bufferevent_getfd(bev), SOL_SOCKET, option, (const void*)&size, sizeof(size));
+}
+
 /* the socket of the client only takes a little, so that the rest stays in the memory of libbtc */
 static void use_small_socket_buffer(btc_node* node)
 {
-    const int size = 4096;
     if ((node->state & NODE_CONNECTED) && node->event_bev)
-        setsockopt(bufferevent_getfd(node->event_bev), SOL_SOCKET, SO_SNDBUF, (const void*)&size, sizeof(size));
+        set_socket_buffer(node->event_bev, SO_SNDBUF, 4096);
 }
 
 #define TEST_PINGS 150000
@@ -731,8 +736,7 @@ static bool peer_floods(test_peer* peer, const char* command, const struct const
         return strcmp(command, BTC_MSG_VERSION) != 0; /* the usual handshake */
 
     /* and now many questions, without reading the answers */
-    const int size = 4096;
-    setsockopt(bufferevent_getfd(peer->bev), SOL_SOCKET, SO_RCVBUF, (const void*)&size, sizeof(size));
+    set_socket_buffer(peer->bev, SO_RCVBUF, 4096);
     bufferevent_disable(peer->bev, EV_READ);
     for (int i = 0; i < TEST_PINGS; i++)
         test_peer_send(peer, BTC_MSG_PING, "12345678", 8);
@@ -763,6 +767,8 @@ void test_net_unread_answers(void)
     u_assert_int_eq(node->state, NODE_CONNECTED);
 
     /* it continues as soon as the peer reads, and nothing gets lost (one ping belongs to the usual handshake) */
+    set_socket_buffer(node->event_bev, SO_SNDBUF, 1 << 18); /* Linux is very slow with small buffers */
+    set_socket_buffer(peer->bev, SO_RCVBUF, 1 << 18);
     bufferevent_enable(peer->bev, EV_READ);
     RUN_UNTIL(group->event_base, pongs == TEST_PINGS + 1);
     u_assert_int_eq(pongs, TEST_PINGS + 1);
