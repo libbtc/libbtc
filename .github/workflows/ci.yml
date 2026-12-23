@@ -36,7 +36,7 @@ jobs:
             no_libevent: true
             cmake_args: -DWITH_BENCH=ON -DLIBBTC_PROFILE=fast
             tests: 4
-            size_limits: --max-library 1400000 --max-ram 5120 --max-program 1360000
+            size_limits: --max-library 1420000 --max-ram 5120 --max-program 1360000
 
           - name: Linux, gcc, profile small, size
             os: ubuntu-latest
@@ -91,7 +91,7 @@ jobs:
             os: ubuntu-latest
             cc: s390x-linux-gnu-gcc
             no_libevent: true
-            packages: gcc-s390x-linux-gnu qemu-user-static
+            packages: gcc-s390x-linux-gnu qemu-user qemu-user-binfmt
             cmake_args: >-
               -DWITH_WALLET=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
               -DCMAKE_EXE_LINKER_FLAGS=-static

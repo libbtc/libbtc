@@ -128,9 +128,11 @@ CI builds both profiles on Linux and fails if one of them gets larger than this:
 
 | | `fast` | `small` |
 |---|---|---|
-| Library | 1,400,000 | 155,000 |
+| Library | 1,420,000 | 155,000 |
 | Static RAM of the library | 5,120 | 5,120 |
 | Program that signs | 1,360,000 | 115,000 |
+
+The numbers in CI are larger than the ones above, because Ubuntu 26.04 has GCC 15 and enables more hardening flags by default: the library of `fast` has 1,405,454 bytes there, and the program that signs 1,341,009.
 
 A limit is not a goal. It is there to make growth a decision: whoever needs more changes the limit in [ci.yml](../.github/workflows/ci.yml), and explains why.
 
