@@ -488,31 +488,33 @@ class Walkthrough:
         self.chapter("10. Read the block chain")
         self.explain("""
             `bitcoin-spv` gets the chain over the P2P network. It first downloads the headers of the blocks, which are only 80 bytes each. When it gets to the blocks
-            of the last hour, it continues with complete blocks. All of ours are that new.
+            of the last two hours, it continues with complete blocks. All of ours are that new.
             """)
 
         def summary(output):
-            lines = [line for line in output.replace("\n)", ")").splitlines() if line] # the date has a line break
+            lines = [line for line in output.splitlines() if line]
             return "\n".join(lines[:6] + ["..."] + lines[-3:])
 
         height, tip = self.core("getblockcount"), self.core("getbestblockhash")
         tx_count = len(self.core("getblock", tip)["tx"])
-        for name, args in (("in memory", ["-f", "0"]), ("with a new headers.db", []), ("with the headers.db of the last run", [])):
-            if name.startswith("with the"):
-                self.explain("""
-                    The headers are in `headers.db` now, so the next run only gets what is new. We mine another block first: if there is nothing new,
-                    `bitcoin-spv` waits until a second node confirms that, and we only have one.
-                    """)
+        old_headers = "with the headers.db of the last run"
+        for name, args in (("in memory", ["-f", "0"]), ("with a new headers.db", []), (old_headers, []), (old_headers + ", and nothing new", [])):
+            if name == old_headers:
+                self.explain("The headers are in `headers.db` now, so the next run only gets what is new. We mine another block first.")
                 self.mine()
                 height += 1
             output = self.tool("bitcoin-spv", "--regtest", *args, "-i", self.peer, "scan", show=summary if name == "in memory" else False)
             heights = [int(h) for h in re.findall(r"^Downloaded new block .* at height (\d+) ", output, re.M)]
-            first = height if name.startswith("with the") else 2
-            self.check("%s: blocks %d to %d, in the right order" % (name.capitalize(), first, height), heights, list(range(first, height + 1)))
-            self.check("%s: the sync ends at Core's height" % name.capitalize(), "Sync completed, at height %d\n" % height in output, True)
+            name = name[0].upper() + name[1:]
+            if name.endswith("nothing new"):
+                self.check("%s: no block is downloaded" % name, heights, [])
+            else:
+                first = height if name.startswith("With the") else 1
+                self.check("%s: blocks %d to %d, in the right order" % (name, first, height), heights, list(range(first, height + 1)))
+            self.check("%s: the sync ends at Core's height" % name, "Sync completed, at height %d\n" % height in output, True)
         self.explain("""
-            **Don't trust the result.** This client is experimental. It doesn't check the proof of work, and it doesn't compare the transactions with the header. A malicious
-            node could invent blocks and payments. See C-1 and C-2 in [SECURITY_REVIEW.md](../SECURITY_REVIEW.md).
+            The client checks the proof of work of every header, and compares the transactions of a block with it. It can't check if a transaction is valid, and it can't know
+            if a node hides something. This client is still experimental. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is missing.
             """)
 
     def not_covered(self):
