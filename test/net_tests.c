@@ -808,3 +808,94 @@ void test_net_ipv6(void)
     test_peer_free(peer);
     btc_node_group_free(group);
 }
+
+void test_net_address_list(void)
+{
+    char ipport[BTC_IPPORT_MAX_SIZE];
+    char too_long[200];
+    alloc_count_start();
+    btc_node_group* group = btc_node_group_new(NULL);
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, ""), false);
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, " , ,"), false);
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, "localhost:8333,1.2.3.4:99999"), false);
+
+    /* the buffer for one address had 64 bytes, but no place for the zero at the end */
+    for (size_t len = 60; len < sizeof(too_long); len++) {
+        memset(too_long, '1', len);
+        too_long[len] = 0;
+        u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, too_long), false);
+    }
+    /* and what didn't fit was cut off: this must not become the port 8333 */
+    snprintf(too_long, sizeof(too_long), "1.2.3.4:%051d%s", 0, "83339");
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, too_long), false);
+    u_assert_int_eq((int)group->nodes->len, 0);
+
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, "1.2.3.4:8333,, 1.2.3.4:8334 [2001:DB8:0::1]:8333,bad,1.2.3.4:8333,"), true);
+    u_assert_int_eq((int)group->nodes->len, 3);
+    btc_node_get_ipport(vector_idx(group->nodes, 2), ipport, sizeof(ipport));
+    u_assert_str_eq(ipport, "[2001:db8::1]:8333");
+
+    /* nothing new, IPv6 addresses can be written in different ways */
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, "[2001:db8:0:0:0:0:0:1]:8333 1.2.3.4:8334"), false);
+    u_assert_int_eq((int)group->nodes->len, 3);
+    btc_node_group_free(group);
+    const long in_use = alloc_count_in_use();
+    alloc_count_stop();
+    u_assert_int_eq((int)in_use, 0);
+}
+
+/* "localhost" doesn't need a DNS server */
+void test_net_dns(void)
+{
+    alloc_count_start();
+    vector* ips = vector_new(1, btc_free);
+    u_assert_int_eq(btc_get_peers_from_dns(NULL, ips, 8333, AF_INET), 0);
+    u_assert_int_eq(btc_get_peers_from_dns("", ips, 8333, AF_INET), 0);
+    u_assert_int_eq(btc_get_peers_from_dns("localhost", NULL, 8333, AF_INET), 0);
+    u_assert_int_eq(btc_get_peers_from_dns("localhost", ips, 8333, 12345), 0);
+    u_assert_int_eq(btc_get_peers_from_dns("localhost", ips, 0, AF_INET), 0);
+    u_assert_int_eq(btc_get_peers_from_dns("localhost", ips, 65536, AF_INET), 0);
+    u_assert_int_eq(btc_get_peers_from_dns("localhost", ips, -2147483647, AF_INET), 0); /* was a buffer overflow */
+    u_assert_int_eq((int)ips->len, 0);
+
+    u_assert_int_eq(btc_get_peers_from_dns("localhost", ips, 65535, AF_INET) > 0, true);
+    u_assert_str_eq((char*)vector_idx(ips, 0), "127.0.0.1:65535");
+    vector_resize(ips, 0);
+
+    /* the family was ignored. Not every system has an IPv6 address for this name */
+    const int found = btc_get_peers_from_dns("localhost", ips, 8333, AF_INET6);
+    u_assert_int_eq((int)ips->len, found);
+    for (size_t i = 0; i < ips->len; i++)
+        u_assert_int_eq(((char*)vector_idx(ips, i))[0], '[');
+    vector_free(ips, true);
+
+    /* all seeds are used, no matter where in the array they are, and every address only once */
+    btc_chainparams* chain = btc_malloc(sizeof(*chain));
+    memcpy(chain, &btc_chainparams_regtest, sizeof(*chain)); /* some fields are const */
+    btc_node_group* group = btc_node_group_new(chain);
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, NULL), false); /* no seeds */
+    snprintf(chain->dnsseeds[2].domain, sizeof(chain->dnsseeds[2].domain), "localhost");
+    snprintf(chain->dnsseeds[7].domain, sizeof(chain->dnsseeds[7].domain), "localhost");
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, NULL), true);
+    const size_t count = group->nodes->len;
+    int ipv4 = 0;
+    for (size_t i = 0; i < count; i++) {
+        char ipport[BTC_IPPORT_MAX_SIZE];
+        btc_node_get_ipport(vector_idx(group->nodes, i), ipport, sizeof(ipport));
+        ipv4 += strcmp(ipport, "127.0.0.1:18444") == 0;
+    }
+    u_assert_int_eq(ipv4 <= 1, true);
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, NULL), false);
+    u_assert_int_eq((int)group->nodes->len, (int)count);
+    btc_free(chain);
+    btc_node_group_free(group);
+    const long in_use = alloc_count_in_use();
+    alloc_count_stop();
+    u_assert_int_eq((int)in_use, 0);
+
+    /* the real seeds */
+    u_assert_str_eq(btc_chainparams_main.dnsseeds[6].domain, "seed.bitcoin.wiz.biz");
+    u_assert_str_eq(btc_chainparams_main.dnsseeds[7].domain, "");
+    u_assert_str_eq(btc_chainparams_test.dnsseeds[3].domain, "testnet-seed.bluematt.me");
+    u_assert_str_eq(btc_chainparams_test.dnsseeds[4].domain, "");
+}

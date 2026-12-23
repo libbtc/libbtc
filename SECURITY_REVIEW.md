@@ -17,7 +17,7 @@ The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe t
 |---|---|---|---|---|---|
 | Critical | 2 | 0 | 0 | 2 | 0 |
 | High | 12 | 6 | 0 | 5 | 1 |
-| Medium | 22 | 16 | 3 | 3 | 0 |
+| Medium | 22 | 17 | 3 | 2 | 0 |
 | Low / Info | 25 | 16 | 7 | 2 | 0 |
 
 While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. See [section 7](#7-additional-findings).
@@ -475,7 +475,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 [ecc_key.c:182](https://github.com/libbtc/libbtc/blob/92c44b2050/src/ecc_key.c#L182) accepts `*strsize == 66`, but `utils_bin_to_hex` writes 67 bytes (66 hex characters plus the NUL). The header comment even says "at least 66". It also always prints 33 bytes, even for uncompressed keys.
 
 ### M-20 Peer-address handling in net.c
-> **Status: 🟡 Partly fixed.** `btc_p2paddr_to_addr` sets the address family and documents the buffer size, and `btc_node.addr` has room for IPv6. The parsing of address lists and the DNS code are still open
+> **Status: ✅ Fixed.** `btc_node.addr` has room for IPv6. Addresses that are invalid, repeated or too long are skipped, `btc_get_peers_from_dns` checks the port and respects `family`, and nothing leaks
 
 * [net.c:589-603](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L589-L603): `working_str[64]` can be filled completely (`offset < sizeof`) with no terminator. `evutil_parse_sockaddr_port` then reads past it.
 * [net.c:527-528](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L527-L528): `sprintf(def_port, "%d", port)` into `char[6]`. The check is only `port > 99999`, so a negative port overflows the buffer.
@@ -483,7 +483,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 * Nodes whose address fails to parse are leaked, and `ips_dns` leaks when the seed list is empty.
 
 ### M-21 Eclipse-friendly peer discovery
-> **Status: ⏸ Deferred.** Network client
+> **Status: 🟡 Partly fixed.** The addresses come from at least three DNS seeds (if they answer), which are chosen at random out of 7 (testnet3: 4), and are used in random order. Still open: there is no address manager, no diversity of network groups, and no check for connections to ourselves
 
 [chainparams.c:40,53](https://github.com/libbtc/libbtc/blob/92c44b2050/src/chainparams.c#L40): exactly **one** DNS seed per network, resolved over plain DNS. The `family` argument is ignored (always `AF_INET`, [net.c:531](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L531)). There is no address manager, no network-group diversity, and no self-connection nonce check. Together with C-1 and C-2, whoever controls that one seed's DNS answer (or the network path to it) controls everything the client believes.
 
@@ -539,7 +539,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-5 | ✅ Fixed | uses the system RNG |
 | L-6 | ✅ Fixed |  |
 | L-7 | ✅ Fixed | `vector_resize` still only reserves memory when growing, now documented (an existing test expects it) |
-| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core; the library still exits when out of memory; `vector_new(…, free)` remains in the wallet, the network code and `bitcoin-spv` |
+| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core; the library still exits when out of memory; `vector_new(…, free)` remains in the wallet, `netspv.c` and `bitcoin-spv` |
 | L-9 | ✅ Fixed |  |
 | L-10 | ✅ Fixed |  |
 | L-11 | ✅ Fixed |  |
@@ -598,7 +598,7 @@ Found while fixing the core library, all of them are fixed. ✔ means that the p
 
 This list only contains what is still open.
 
-1. **Fail closed, without `assert`.** The core has no `assert` any more. The two in `net.c`, which check the length of an address, should become real checks: release builds define `NDEBUG` and remove them.
+1. **Fail closed, without `assert`.** The core and `net.c` have no `assert` any more. New checks should be real ones: release builds define `NDEBUG` and remove every `assert`.
 2. **Use bounded parsing in the network client.** The core does it already. Keep a single `const_buffer` cursor per message, sized to `hdr.data_len`. Check every `deser_*` return value. Cap every count by the bytes remaining and by protocol limits: `MAX_INV_SZ`=50000, `MAX_HEADERS_RESULTS`=2000, `MAX_BLOCK_WEIGHT`.
 3. **Rebuild the SPV security model.** Verify proof-of-work and difficulty, select by cumulative work, enforce checkpoints and minimum chain work, verify merkle roots (and later BIP157/158 filters), accept only solicited data from the peer it was requested from, require the handshake first, maintain a peer manager with diverse sources and several DNS seeds, and use a misbehaviour score.
 4. **Redesign key storage.** Use an authenticated and encrypted wallet file with mode 0600, framed records, no secrets in logs, BIP44/84 hardened accounts, a persisted next index, and secrets wiped with `btc_mem_zero`.

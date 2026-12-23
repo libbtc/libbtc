@@ -193,7 +193,15 @@ LIBBTC_API void btc_node_connection_state_changed(btc_node* node);
 /* DNS */
 /* =================================== */
 
+//! add nodes to a group, either from a list of addresses, or from the DNS seeds of the chain if ips is NULL
+//! ips is separated by commas or spaces: "1.2.3.4:8333, [2001:db8::1]:8333". Invalid and repeated addresses are
+//! skipped. The DNS seeds are asked with blocking calls, which can take a few seconds.
+//! returns false if no node was added
 LIBBTC_API bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group* group, const char* ips);
+
+//! get addresses from a DNS seed. They are added to ips_out as strings "ip:port", use vector_new(…, btc_free)
+//! family is AF_INET, AF_INET6 or AF_UNSPEC (what this computer can use)
+//! returns the number of added addresses, 0 after an error
 LIBBTC_API int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int family);
 
 LIBBTC_END_DECL

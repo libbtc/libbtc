@@ -18,7 +18,7 @@
    files of a round are deleted if nothing suspicious happened, so they are
    available after a crash. */
 
-#define _DEFAULT_SOURCE 1 /* for strdup, which strict C99 hides on Linux */
+#define _DEFAULT_SOURCE 1 /* for POSIX functions, which strict C99 hides on Linux */
 
 #include <btc/block.h>
 #include <btc/chainparams.h>
@@ -613,12 +613,16 @@ static void hang_handler(int sig)
 static void fill_pool(vector* pool)
 {
     if (live.ips) {
-        char* copy = strdup(live.ips);
-        for (char* ip = strtok(copy, ", "); ip; ip = strtok(NULL, ", "))
-            vector_add(pool, strdup(ip));
-        free(copy);
+        for (const char* ip = live.ips + strspn(live.ips, ", "); *ip; ip += strspn(ip, ", ")) {
+            const size_t len = strcspn(ip, ", ");
+            char* copy = btc_calloc(1, len + 1);
+            memcpy(copy, ip, len);
+            vector_add(pool, copy);
+            ip += len;
+        }
     } else {
-        btc_get_peers_from_dns(btc_chainparams_main.dnsseeds[0].domain, pool, btc_chainparams_main.default_port, AF_INET);
+        for (size_t i = 0; i < sizeof(btc_chainparams_main.dnsseeds) / sizeof(btc_chainparams_main.dnsseeds[0]); i++)
+            btc_get_peers_from_dns(btc_chainparams_main.dnsseeds[i].domain, pool, btc_chainparams_main.default_port, AF_INET);
     }
     for (size_t i = pool->len; i > 1; i--) {
         const size_t j = rng_range((unsigned int)i);
@@ -833,7 +837,7 @@ int main(int argc, char* argv[])
     signal(SIGALRM, hang_handler);
     printf("seed %" PRIu64 ", recordings in %s/%s-*\n", live.seed, live.dir, live.run_id);
 
-    vector* pool = vector_new(64, free);
+    vector* pool = vector_new(64, btc_free);
     for (live.round = 1; live.round <= live.rounds; live.round++) {
         if (!run_round(pool)) {
             fprintf(stderr, "No peers found\n");

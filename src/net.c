@@ -44,7 +44,6 @@
 #include <sys/socket.h>
 #endif
 
-#include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +68,10 @@ static const unsigned int BTC_SEND_TIMEOUT_S = 60;
 static const size_t BTC_MAX_UNSENT_SIZE = 1000000;
 /* a larger receive buffer is given back after the large message is done */
 static const size_t BTC_MAX_IDLE_BUFFER_SIZE = 65536;
+/* how many addresses of one DNS seed are used */
+static const int BTC_MAX_PEERS_PER_SEED = 64;
+/* how many DNS seeds should answer */
+static const int BTC_MIN_SEEDS = 3;
 
 int net_write_log_printf(const char* format, ...)
 {
@@ -663,91 +666,125 @@ bool btc_node_parse_message(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_b
 /* DNS */
 /* =================================== */
 
-/* utility function to get peers (ips/port as char*) from a seed */
 int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int family)
 {
-    if (!seed || !ips_out || (family != AF_INET && family != AF_INET6) || port > 99999) {
+    if (!seed || !seed[0] || !ips_out || port < 1 || port > 65535 ||
+        (family != AF_INET && family != AF_INET6 && family != AF_UNSPEC))
         return 0;
-    }
-    char def_port[6] = {0};
-    sprintf(def_port, "%d", port);
-    struct evutil_addrinfo hints, *aiTrav = NULL, *aiRes = NULL;
+
+    struct evutil_addrinfo hints;
+    struct evutil_addrinfo* addresses = NULL;
     memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
+    hints.ai_family = family;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
-
-    int err = evutil_getaddrinfo(seed, NULL, &hints, &aiRes);
-    if (err)
+    if (family == AF_UNSPEC)
+        hints.ai_flags = EVUTIL_AI_ADDRCONFIG; /* only what this computer can use */
+    if (evutil_getaddrinfo(seed, NULL, &hints, &addresses) != 0)
         return 0;
 
-    aiTrav = aiRes;
-    while (aiTrav != NULL) {
-        int maxlen = 256;
-        char* ipaddr = btc_calloc(1, maxlen);
-        if (aiTrav->ai_family == AF_INET) {
-            assert(aiTrav->ai_addrlen >= sizeof(struct sockaddr_in));
-            evutil_inet_ntop(aiTrav->ai_family, &((struct sockaddr_in*)(aiTrav->ai_addr))->sin_addr, ipaddr, maxlen);
+    int added = 0;
+    for (const struct evutil_addrinfo* address = addresses; address && added < BTC_MAX_PEERS_PER_SEED; address = address->ai_next) {
+        char ipport[BTC_IPPORT_MAX_SIZE];
+        if (!sockaddr_to_ipport(address->ai_addr, (unsigned int)port, ipport, sizeof(ipport)))
+            continue;
+        char* copy = btc_malloc(strlen(ipport) + 1);
+        memcpy(copy, ipport, strlen(ipport) + 1);
+        if (!vector_add(ips_out, copy)) {
+            btc_free(copy);
+            break;
         }
-
-        if (aiTrav->ai_family == AF_INET6) {
-            assert(aiTrav->ai_addrlen >= sizeof(struct sockaddr_in6));
-            evutil_inet_ntop(aiTrav->ai_family, &((struct sockaddr_in6*)(aiTrav->ai_addr))->sin6_addr, ipaddr, maxlen);
-        }
-
-        memcpy(ipaddr + strlen(ipaddr), ":", 1);
-        memcpy(ipaddr + strlen(ipaddr), def_port, strlen(def_port));
-
-        vector_add(ips_out, ipaddr);
-
-        aiTrav = aiTrav->ai_next;
+        added++;
     }
-    evutil_freeaddrinfo(aiRes);
-    return ips_out->len;
+    evutil_freeaddrinfo(addresses);
+    return added;
+}
+
+/* random order, so that a single seed can't choose the peers by the order of its answer */
+static void shuffle(void** items, size_t count)
+{
+    for (size_t i = count; i > 1; i--) {
+        uint32_t random;
+        btc_cheap_random_bytes((uint8_t*)&random, sizeof(random));
+        void** other = &items[random % i];
+        void* tmp = items[i - 1];
+        items[i - 1] = *other;
+        *other = tmp;
+    }
+}
+
+/* returns false if the address is invalid, or if the group already has it */
+static bool group_add_address(btc_node_group* group, const char* ipport)
+{
+    char wanted[BTC_IPPORT_MAX_SIZE];
+    char existing[BTC_IPPORT_MAX_SIZE];
+    btc_node* node = btc_node_new();
+    bool usable = btc_node_set_ipport(node, ipport) && btc_node_get_ipport(node, wanted, sizeof(wanted));
+    for (size_t i = 0; usable && i < group->nodes->len; i++) {
+        const btc_node* other = vector_idx(group->nodes, i);
+        usable = !btc_node_get_ipport(other, existing, sizeof(existing)) || strcmp(wanted, existing) != 0;
+    }
+    if (!usable) {
+        btc_node_free(node);
+        return false;
+    }
+    btc_node_group_add_node(group, node);
+    return true;
+}
+
+static bool group_add_peers_from_seeds(btc_node_group* group)
+{
+    const btc_chainparams* chain = group->chainparams;
+    void* seeds[sizeof(chain->dnsseeds) / sizeof(chain->dnsseeds[0])];
+    size_t seed_count = 0;
+    for (size_t i = 0; i < sizeof(seeds) / sizeof(seeds[0]); i++) {
+        if (chain->dnsseeds[i].domain[0])
+            seeds[seed_count++] = (void*)chain->dnsseeds[i].domain;
+    }
+    shuffle(seeds, seed_count);
+
+    /* more than one, because a single seed could answer with nothing but its own nodes */
+    vector* addresses = vector_new(64, btc_free);
+    int answers = 0;
+    for (size_t i = 0; i < seed_count && answers < BTC_MIN_SEEDS; i++) {
+        const int found = btc_get_peers_from_dns(seeds[i], addresses, chain->default_port, AF_UNSPEC);
+        group->log_write_cb("%d addresses from the DNS seed %s\n", found, (const char*)seeds[i]);
+        if (found > 0)
+            answers++;
+    }
+
+    bool added = false;
+    shuffle(addresses->data, addresses->len);
+    for (size_t i = 0; i < addresses->len; i++) {
+        if (group_add_address(group, vector_idx(addresses, i)))
+            added = true;
+    }
+    vector_free(addresses, true);
+    return added;
 }
 
 bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group* group, const char* ips)
 {
-    if (ips == NULL) {
-        /* === DNS QUERY === */
-        /* get a couple of peers from a seed */
-        vector* ips_dns = vector_new(10, free);
-        const btc_dns_seed seed = group->chainparams->dnsseeds[0];
-        if (strlen(seed.domain) == 0) {
-            return false;
-        }
-        /* todo: make sure we have enought peers, eventually */
-        /* call another seeder */
-        btc_get_peers_from_dns(seed.domain, ips_dns, group->chainparams->default_port, AF_INET);
-        for (unsigned int i = 0; i < ips_dns->len; i++) {
-            char* ip = (char*)vector_idx(ips_dns, i);
+    if (!ips)
+        return group_add_peers_from_seeds(group);
 
-            /* create a node */
-            btc_node* node = btc_node_new();
-            if (btc_node_set_ipport(node, ip) > 0) {
-                /* add the node to the group */
-                btc_node_group_add_node(group, node);
-            }
+    bool added = false;
+    while (*ips) {
+        /* one address, without the spaces around it */
+        ips += strspn(ips, ", ");
+        const size_t len = strcspn(ips, ", ");
+        char ipport[BTC_IPPORT_MAX_SIZE];
+        if (len > 0 && len < sizeof(ipport)) {
+            memcpy(ipport, ips, len);
+            ipport[len] = 0;
+            if (group_add_address(group, ipport))
+                added = true;
+            else
+                group->log_write_cb("Invalid or repeated address: %s\n", ipport);
+        } else if (len > 0) {
+            group->log_write_cb("Too long for an address\n");
         }
-        vector_free(ips_dns, true);
-    } else {
-        // add comma seperated ips (nodes)
-        char working_str[64];
-        memset(working_str, 0, sizeof(working_str));
-        size_t offset = 0;
-        for (unsigned int i = 0; i <= strlen(ips); i++) {
-            if (i == strlen(ips) || ips[i] == ',') {
-                btc_node* node = btc_node_new();
-                if (btc_node_set_ipport(node, working_str) > 0) {
-                    btc_node_group_add_node(group, node);
-                }
-                offset = 0;
-                memset(working_str, 0, sizeof(working_str));
-            } else if (ips[i] != ' ' && offset < sizeof(working_str)) {
-                working_str[offset] = ips[i];
-                offset++;
-            }
-        }
+        ips += len;
     }
-    return true;
+    return added;
 }

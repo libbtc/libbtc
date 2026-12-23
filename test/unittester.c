@@ -143,6 +143,8 @@ extern void test_net_connect_timeout(void);
 extern void test_net_unread_answers(void);
 extern void test_net_addresses(void);
 extern void test_net_ipv6(void);
+extern void test_net_address_list(void);
+extern void test_net_dns(void);
 extern void test_protocol(void);
 extern void test_protocol_address(void);
 extern void test_protocol_msghdr(void);
@@ -287,6 +289,8 @@ int main(void)
     u_run_test(test_net_unread_answers);
     u_run_test(test_net_addresses);
     u_run_test(test_net_ipv6);
+    u_run_test(test_net_address_list);
+    u_run_test(test_net_dns);
 #endif
 
     btc_ecc_stop();
