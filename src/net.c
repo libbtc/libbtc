@@ -467,7 +467,9 @@ void btc_node_connection_state_changed(btc_node* node)
         /* connect to more nodes if required */
         if (group->should_connect_to_more_nodes_cb && !group->should_connect_to_more_nodes_cb(node))
             return;
-        if (btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED) + btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTING) < group->desired_amount_connected_nodes)
+        const int used = btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED) +
+                         btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTING);
+        if (used < group->desired_amount_connected_nodes)
             btc_node_group_connect_next_nodes(group);
     } else if (node_is_connected(node)) {
         btc_node_send_version(node);

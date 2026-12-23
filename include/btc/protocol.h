@@ -48,11 +48,10 @@
 LIBBTC_BEGIN_DECL
 
 /* the largest payload of a message, the same as in Bitcoin Core (MAX_PROTOCOL_MESSAGE_LENGTH) */
-static const unsigned int BTC_MAX_P2P_MSG_SIZE = 4000000;
+#define BTC_MAX_P2P_MSG_SIZE 4000000U
 
-static const unsigned int BTC_P2P_HDRSZ = 24; //(4 + 12 + 4 + 4)  magic, command, length, checksum
-
-static const uint256 NULLHASH = {0};
+/* the header of a message: magic (4 bytes), command (12), length (4) and checksum (4) */
+#define BTC_P2P_HDRSZ 24U
 
 enum service_bits {
     BTC_NODE_NETWORK = (1 << 0),
@@ -89,9 +88,10 @@ enum BTC_INV_TYPE {
 };
 
 /* the most headers in a "headers" message, and the most entries in an "inv" message */
-static const unsigned int MAX_HEADERS_RESULTS = 2000;
-static const unsigned int BTC_MAX_INV_SIZE = 50000;
-static const int BTC_PROTOCOL_VERSION = 70014;
+#define MAX_HEADERS_RESULTS 2000U
+#define BTC_MAX_INV_SIZE 50000U
+
+#define BTC_PROTOCOL_VERSION 70014
 
 /* the longest command, without a terminating NUL */
 #define BTC_P2P_COMMAND_SIZE 12
@@ -126,9 +126,6 @@ typedef struct btc_p2p_version_msg_ {
     int32_t start_height;
     uint8_t relay;
 } btc_p2p_version_msg;
-
-/** getdata message type flags */
-static const uint32_t MSG_TYPE_MASK = 0xffffffff >> 2;
 
 /** getdata / inv message types.
  * These numbers are defined by the protocol. When adding a new value, be sure

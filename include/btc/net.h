@@ -43,7 +43,7 @@ LIBBTC_BEGIN_DECL
 #define LIBBTC_PRINTF_FORMAT(format_pos, args_pos) /* empty */
 #endif
 
-static const unsigned int BTC_P2P_MESSAGE_CHUNK_SIZE = 4096;
+#define BTC_P2P_MESSAGE_CHUNK_SIZE 4096U
 
 enum NODE_STATE {
     NODE_CONNECTING = (1 << 0),

@@ -117,7 +117,8 @@ void test_protocol(void)
     uint256 hashstop_check;
     vector* blocklocators_check = vector_new(1, free);
     btc_p2p_deser_msg_getheaders(blocklocators_check, hashstop_check, &buf);
-    u_assert_mem_eq(NULLHASH, hashstop_check, sizeof(hashstop_check));
+    static const uint256 no_stop_hash = {0};
+    u_assert_mem_eq(no_stop_hash, hashstop_check, sizeof(hashstop_check));
     uint8_t* hash_loc_0 = vector_idx(blocklocators_check, 0);
     u_assert_mem_eq(genesis_hash, hash_loc_0, sizeof(genesis_hash));
 

@@ -37,9 +37,11 @@
 
 enum {
     BTC_ADDR_TIME_VERSION = 31402,
-    BTC_MIN_PROTO_VERSION = 70000,
     BTC_MAX_LOCATOR_SIZE = 101, /* same limit as in Bitcoin Core */
 };
+
+/* "send as many as possible" */
+static const uint256 no_stop_hash = {0};
 
 /* IPv4 addresses are mapped to 16bytes with a prefix of 10 x 0x00 + 2 x 0xff */
 static const uint8_t BTC_IPV4_PREFIX[12] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff};
@@ -266,7 +268,7 @@ void btc_p2p_msg_getheaders(const vector* blocklocators, const uint256 hashstop,
     if (hashstop)
         ser_bytes(s, hashstop, BTC_HASH_LENGTH);
     else
-        ser_bytes(s, NULLHASH, BTC_HASH_LENGTH);
+        ser_bytes(s, no_stop_hash, BTC_HASH_LENGTH);
 }
 
 bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struct const_buffer* buf)

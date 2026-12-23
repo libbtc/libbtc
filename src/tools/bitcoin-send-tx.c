@@ -63,7 +63,8 @@ static void print_version(void)
 static void print_usage(void)
 {
     print_version();
-    printf("Usage: bitcoin-send-tx (-i|-ips <ip,ip,...]>) (-m[--maxpeers] <int>) (-t[--testnet]) (-r[--regtest]) (-d[--debug]) (-s[--timeout] <secs>) <txhex>\n");
+    printf("Usage: bitcoin-send-tx (-i|-ips <ip,ip,...]>) (-m[--maxpeers] <int>) (-t[--testnet]) "
+           "(-r[--regtest]) (-d[--debug]) (-s[--timeout] <secs>) <txhex>\n");
     printf("\nExamples: \n");
     printf("Send a TX to random peers on testnet:\n");
     printf("> bitcoin-send-tx --testnet <txhex>\n\n");
@@ -78,7 +79,7 @@ static bool showError(const char* er)
 }
 
 /* returns false if no peer has requested the transaction */
-bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug);
+static bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug);
 
 int main(int argc, char* argv[])
 {
@@ -190,7 +191,7 @@ static bool broadcast_timer_cb(btc_node* node, uint64_t* now)
     return true;
 }
 
-void broadcast_handshake_done(struct btc_node_* node)
+static void broadcast_handshake_done(struct btc_node_* node)
 {
     char ipport[BTC_IPPORT_MAX_SIZE];
     btc_node_get_ipport(node, ipport, sizeof(ipport));
@@ -226,7 +227,7 @@ void broadcast_handshake_done(struct btc_node_* node)
     ctx->inved_to_peers++;
 }
 
-bool broadcast_should_connect_more(btc_node* node)
+static bool broadcast_should_connect_more(btc_node* node)
 {
     struct broadcast_ctx* ctx = (struct broadcast_ctx*)node->nodegroup->ctx;
     node->nodegroup->log_write_cb("check if more nodes are required (connected to already: %d)\n", ctx->connected_to_peers);
@@ -236,7 +237,7 @@ bool broadcast_should_connect_more(btc_node* node)
     return true;
 }
 
-void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
+static void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
 {
     struct broadcast_ctx* ctx = (struct broadcast_ctx*)node->nodegroup->ctx;
     if (strcmp(hdr->command, BTC_MSG_INV) == 0) {
@@ -300,7 +301,7 @@ void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct con
     }
 }
 
-bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug)
+static bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug)
 {
     struct broadcast_ctx ctx;
     ctx.tx = tx;
@@ -364,7 +365,8 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
         printf("\nError: The transaction was not requested by the informed nodes. This usually happens when the transaction has already been broadcasted\n");
     } else if (ctx.found_on_non_inved_peers == 0 && ctx.connected_to_peers > ctx.inved_to_peers) {
         /* a peer never announces a transaction to the one it got it from, so this needs another peer */
-        printf("\nError: The transaction was not relayed back. Your transaction is very likely invalid (or was already broadcased and picked up by an invalid node)\n");
+        printf("\nError: The transaction was not relayed back. Your transaction is very likely invalid "
+               "(or was already broadcast and picked up by an invalid node)\n");
     }
     return ctx.getdata_from_peers > 0;
 }
