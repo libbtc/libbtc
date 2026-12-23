@@ -772,7 +772,7 @@ bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t* data, 
 
     btc_tx_out* tx_out = btc_tx_out_new();
 
-    tx_out->script_pubkey = cstr_new_sz(1024);
+    tx_out->script_pubkey = cstr_new_sz(datalen + 3); /* OP_RETURN, up to 2 bytes for the push */
     btc_script_append_op(tx_out->script_pubkey, OP_RETURN);
     btc_script_append_pushdata(tx_out->script_pubkey, (unsigned char*)data, datalen);
 
@@ -791,7 +791,7 @@ bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t* puzz
 
     btc_tx_out* tx_out = btc_tx_out_new();
 
-    tx_out->script_pubkey = cstr_new_sz(1024);
+    tx_out->script_pubkey = cstr_new_sz(puzzlelen + 3); /* OP_HASH256, push, OP_EQUAL */
     btc_script_append_op(tx_out->script_pubkey, OP_HASH256);
     btc_script_append_pushdata(tx_out->script_pubkey, (unsigned char*)puzzle, puzzlelen);
     btc_script_append_op(tx_out->script_pubkey, OP_EQUAL);
@@ -826,7 +826,7 @@ bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t am
         return false;
 
     btc_tx_out* tx_out = btc_tx_out_new();
-    tx_out->script_pubkey = cstr_new_sz(64);
+    tx_out->script_pubkey = cstr_new_sz(programlen + 2); /* version and push */
     if (!btc_script_build_witnessprogram(tx_out->script_pubkey, version, program, programlen)) {
         btc_tx_out_free(tx_out);
         return false;
@@ -843,7 +843,7 @@ bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160)
 
     btc_tx_out* tx_out = btc_tx_out_new();
 
-    tx_out->script_pubkey = cstr_new_sz(1024);
+    tx_out->script_pubkey = cstr_new_sz(sizeof(uint160) + 5); /* four opcodes and the push */
     btc_script_build_p2pkh(tx_out->script_pubkey, hash160);
 
     tx_out->value = amount;
@@ -860,7 +860,7 @@ bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160)
 
     btc_tx_out* tx_out = btc_tx_out_new();
 
-    tx_out->script_pubkey = cstr_new_sz(1024);
+    tx_out->script_pubkey = cstr_new_sz(sizeof(uint160) + 3); /* two opcodes and the push */
     btc_script_build_p2sh(tx_out->script_pubkey, hash160);
 
     tx_out->value = amount;

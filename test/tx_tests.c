@@ -1694,3 +1694,52 @@ void test_tx_sighash_legacy(void)
     btc_tx_free(tx);
     cstr_free(script, true);
 }
+
+/* the script of an output is allocated once, in the right size (rounded up to a power of two), and can still grow */
+void test_tx_output_scripts(void)
+{
+    static const uint8_t data[80] = {0xaa, 0xbb, 0xcc};
+    static const struct {
+        const char* address; /* or NULL: data, or a puzzle if the length is 32 */
+        size_t datalen, len, max_alloc;
+        const char* hex; /* the start of the script */
+    } tests[] = {
+        {"1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", 0, 25, 32, "76a914751e76e8199196d454941c45d1b3a323f1433bd688ac"},
+        {"3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN", 0, 23, 32, "a914bcfeb728b584253d5f3f70bcb780e9ef218a68f487"},
+        {"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 0, 22, 32, "0014751e76e8199196d454941c45d1b3a323f1433bd6"},
+        {"bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0", 0, 34, 64, "512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"},
+        {NULL, 32, 35, 64, "aa20aabbcc"},
+        {NULL, 0, 2, 8, "6a00"},
+        {NULL, 1, 3, 8, "6a01aa"},
+        {NULL, 75, 77, 128, "6a4baabbcc"},
+        {NULL, 76, 79, 128, "6a4c4caabbcc"},
+        {NULL, 80, 83, 128, "6a4c50aabbcc"}};
+
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        btc_tx* tx = btc_tx_new();
+        bool ok;
+        if (tests[i].address)
+            ok = btc_tx_add_address_out(tx, &btc_chainparams_main, 1000, tests[i].address);
+        else if (tests[i].datalen == 32)
+            ok = btc_tx_add_puzzle_out(tx, 1000, data, 32);
+        else
+            ok = btc_tx_add_data_out(tx, 1000, data, tests[i].datalen);
+        u_assert_int_eq(ok, true);
+        u_assert_int_eq(tx->vout->len, 1);
+
+        const btc_tx_out* out = vector_idx(tx->vout, 0);
+        cstring* script = out->script_pubkey;
+        char hex[2 * 83 + 1];
+        u_assert_int_eq(out->value, 1000);
+        u_assert_int_eq(script->len, tests[i].len);
+        u_assert_int_eq(script->alloc > script->len && script->alloc <= tests[i].max_alloc, true);
+        u_assert_int_eq(script->str[script->len], 0);
+        utils_bin_to_hex((unsigned char*)script->str, script->len, hex);
+        u_assert_int_eq(strncmp(hex, tests[i].hex, strlen(tests[i].hex)), 0);
+
+        u_assert_int_eq(cstr_append_buf(script, data, sizeof(data)), true);
+        u_assert_int_eq(script->len, tests[i].len + sizeof(data));
+        u_assert_mem_eq(script->str + tests[i].len, data, sizeof(data));
+        btc_tx_free(tx);
+    }
+}
