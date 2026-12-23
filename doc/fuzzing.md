@@ -24,6 +24,7 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_key` | Extended keys, WIF, derivation paths, public keys, ECDSA and Schnorr signatures, key tweaking for Taproot. The first byte selects the test | |
 | `fuzz_taproot` | A Taproot script tree, as a list of scripts with their depths. The same bytes are also used as a control block | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
+| `fuzz_net` | What two peers send to an SPV client: P2P messages, one after the other | `WITH_NET` |
 
 If the configure step says `Fuzzing engine: none, only for replaying inputs`, your compiler doesn't have libFuzzer. See [Without libFuzzer](#without-libfuzzer).
 
@@ -58,6 +59,10 @@ An address ends with a checksum. The chance to guess it is 1 to 4 billion, so a 
 
 `fuzz_p2p` ignores the checksum in the message header for the same reason.
 
+A block chain is the extreme case: a block contains the hash of the one before it, the merkle root of its transactions, and needs a proof of work. `fuzz_net` therefore corrects the input before the client gets it. A field that is 0 is replaced by the right value, for example the merkle root, and a hash can be written as "the block before the last one". The fuzzer can then change transactions, move blocks and build forks, and still gets a chain that a real client would accept. Everything that isn't 0 stays wrong if it is wrong.
+
+This target also checks more than memory errors. After every message: Is the chain valid from the tip to the genesis block? Did the application only get complete blocks that were requested, with transactions that match the header? Is everything that the client sends a valid message? Does the client still wait for something if a peer has more blocks, and does it replace a peer that doesn't answer?
+
 ### Seeds and corpus
 
 A *seed* is an input made by hand. It shows the fuzzer a format that would take long to guess. The *corpus* is the collection of all inputs that reach something different.
@@ -67,18 +72,18 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 333 files with 41 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 432 files with 100 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 333 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 432 unusual inputs.
 
 Every input that ever caused a crash belongs into this directory, with a name that says what was wrong.
 
 ## In CI
 
 * The job with ASan and UBSan runs the regression tests.
-* Six jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
+* Seven jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
 
 If a job fails, the input is attached to it as an artifact.
 
@@ -123,9 +128,9 @@ CC=clang CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
 
 ### Do the fuzzers find bugs?
 
-A fuzzer that never reports anything is either proof of good code, or broken. To find out, ten mistakes were built into a copy of the library, one at a time. Each one is a mistake that somebody could really make.
+A fuzzer that never reports anything is either proof of good code, or broken. To find out, 17 mistakes were built into a copy of the library, one at a time. Each one is a mistake that somebody could really make.
 
-*Replay* means that the input in `fuzz/corpus` alone finds the mistake. libFuzzer ran three times for up to 60 seconds with different random numbers, and without the four seeds that were added because of this test (Apple M4 Max).
+*Replay* means that the input in `fuzz/corpus` alone finds the mistake. libFuzzer ran three times with different random numbers, and without the seeds that were made for these mistakes (Apple M4 Max): for up to 60 seconds without four of the seeds, `fuzz_net` for up to 30 seconds with only three of them.
 
 | Target | Mistake | Replay | libFuzzer |
 |---|---|---|---|
@@ -139,8 +144,17 @@ A fuzzer that never reports anything is either proof of good code, or broken. To
 | `key` | The index 2^31 is accepted in a path, and becomes a hardened one | yes | 0.1 s |
 | `p2p` | An IPv6 address is taken for an IPv4 address | yes | 0.1 s |
 | `p2p` | The user agent may be longer than the buffer for it | yes | **only in 1 of 3 runs** |
+| `net` | The merkle root of a block isn't compared | yes | 0.1 to 0.5 s |
+| `net` | A block that wasn't requested is used | yes | 0.2 s |
+| `net` | The client doesn't continue after an answer without new blocks | yes | 0.7 to 1.1 s |
+| `net` | A handler also sees the message after its own | yes | 0.2 s |
+| `net` | The proof of work of a header isn't checked | yes | 0.4 s |
+| `net` | A peer that doesn't answer isn't replaced | yes | 0.1 s |
+| `net` | The size of an `inv` message isn't checked | **no** | **not found** |
 
-The first version of the seeds missed four of them in a replay, so they got a seed. The last row is the most instructive one. To find it, the fuzzer has to write a length above 1024, and also provide that many bytes. Nothing on the way there looks like progress. **Limits need a seed on both sides.** The fuzzer doesn't find them reliably.
+The first version of the seeds missed four of the first ten in a replay, so they got a seed. The user agent is the most instructive one. To find it, the fuzzer has to write a length above 1024, and also provide that many bytes. Nothing on the way there looks like progress. **Limits need a seed on both sides.** The fuzzer doesn't find them reliably.
+
+The first version of `fuzz_net` missed three mistakes in a replay. A crash wouldn't have been the consequence of any of them, so it got a check for each. The last row is still missed: without the check, the client uses variables that nobody has set, which only MemorySanitizer reports. A unit test covers it (`test_spv_inv`).
 
 ### What was found in libbtc
 
@@ -160,16 +174,17 @@ Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed 
 
 ### Coverage
 
-Lines that are executed by the 333 inputs:
+Lines that are executed by the 432 inputs:
 
 | File | Lines | File | Lines |
 |---|---|---|---|
 | `segwit_addr.c` | 97% | `bip32.c` | 86% |
-| `base58.c` | 97% | `protocol.c` | 85% |
+| `base58.c` | 97% | `protocol.c` | 79% |
 | `script.c` | 89% | `serialize.c` | 79% |
 | `tx.c` | 87% | `ecc_libsecp256k1.c` | 81% |
 | `block.c` | 85% | `ecc_key.c` | 76% |
-| `taproot.c` | 99% | | |
+| `taproot.c` | 99% | `netspv.c` | 93% |
+| `headersdb_file.c` | 55% | `net.c` | 42% |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 
@@ -186,7 +201,7 @@ llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c
 
 ## What is not covered
 
-* **The message handlers of the network client** (`net.c`, `netspv.c`). `fuzz_p2p` tests the functions that parse messages, not the code that calls them. The security review lists known problems there (H-8, H-9, H-10), so a fuzzer would only find them again. They get their own target when they are rewritten.
+* **Sockets, timers and DNS** in `net.c`, and the file of the headers database. `fuzz_net` uses neither of them, the unit tests do. A message with 2,000 headers is also too long for a fuzzer.
 * **The wallet.** It is going to be rewritten as well.
 * **libsecp256k1.** It has its own tests and is only used through its public functions.
 * **Timing.** Whether the time of an operation depends on a secret can't be seen with this method.

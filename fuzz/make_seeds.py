@@ -262,11 +262,96 @@ messages = {
     "short-header": message(b"verack", b"")[:-1],
 }
 
+# ---- what two peers send to an SPV client on regtest, see fuzz_net.c ----
+
+SECOND, UNCHANGED, TIMEOUT, JOIN = 1, 2, 4, 8  # enum options
+OLD, NEW = 1300000000, 1400000001  # blocks with the second time are downloaded
+
+
+def number(n):
+    return bytes([n]) + bytes(31)  # fuzz_net.c replaces it by the hash
+
+
+def send(command, payload, options=0, pieces=0):
+    return bytes(4) + command.ljust(12, b"\0") + struct.pack("<I", len(payload)) + bytes([options, pieces, 0, 0]) + payload
+
+
+def hello(height, options=0, services=9):
+    return send(b"version", struct.pack("<iQq", 70016, services, OLD) + netaddr(IPV4) + netaddr(IPV6) +
+                struct.pack("<Q", 1234) + varint(6) + b"/peer/" + struct.pack("<i", height) + b"\1", options) + \
+        send(b"verack", b"", options)
+
+
+def header(prev=0, timestamp=OLD, bits=0, nonce=0, root=bytes(32)):
+    return struct.pack("<i", 4) + number(prev) + root + struct.pack("<III", timestamp, bits, nonce)
+
+
+def send_headers(headers, options=0, pieces=0):
+    return send(b"headers", varint(len(headers)) + b"".join(x + b"\0" for x in headers), options, pieces)
+
+
+def send_inv(blocks, options=0, kind=2):
+    return send(b"inv", varint(len(blocks)) + b"".join(struct.pack("<I", kind) + number(n) for n in blocks), options)
+
+
+def send_block(prev=0, timestamp=NEW, options=0, pieces=0, txs=(GENESIS_TX,), **args):
+    return send(b"block", header(prev, timestamp, **args) + varint(len(txs)) + b"".join(txs), options, pieces)
+
+
+OLD_HEADERS = send_headers([header(timestamp=OLD + i) for i in range(3)])
+# The new header only shows the client that it needs blocks from now on. So the first block replaces this header
+ALL_HEADERS = send_headers([header(timestamp=OLD + i) for i in range(3)] + [header(timestamp=NEW)])
+SYNC = hello(5) + ALL_HEADERS + send_inv([0, 1]) + send_block(1) + send_block(timestamp=NEW + 1)  # 5 blocks
+ONE_BLOCK = hello(1) + send_headers([header(timestamp=NEW)]) + send_inv([0])
+streams = {
+    "sync": SYNC,
+    "sync-pieces": hello(2) + send_headers([header(), header(timestamp=NEW)], pieces=50) + send_inv([0]) + send_block(1, pieces=7),
+    "sync-joined": hello(2) + send_headers([header(), header(timestamp=NEW)], JOIN) + send_inv([0], JOIN) +
+        send_block(1, options=JOIN) + send_inv([0], JOIN) + send_block(0, NEW + 1),
+    "invalid-joined": hello(3) + send(b"ping", b"", JOIN) + send(b"ping", bytes(8), JOIN) + OLD_HEADERS,
+    "only-headers": hello(3) + OLD_HEADERS + send_headers([]) + send(b"ping", bytes(8)),
+    "no-new-headers": hello(9) + send_headers([]) + hello(9, SECOND) + send_headers([], SECOND),
+    "new-block": SYNC + send_inv([0]) + send_block(timestamp=NEW + 2),
+    "new-block-without-parent": SYNC + send_inv([0]) + send_block(9, NEW + 3) + send_inv([0]) + send_block(1, NEW + 2),
+    "new-block-of-two-nodes": SYNC + hello(5, SECOND) + send_inv([0]) + send_inv([0], SECOND) +
+        send_block(timestamp=NEW + 2, options=SECOND) + send_block(timestamp=NEW + 2),
+    "fork": SYNC + send_inv([0]) + send_block(1, NEW + 5) + send_inv([0]) + send_block(0, NEW + 6),
+    "wrong-order": hello(5) + ALL_HEADERS + send_inv([1, 0, 0]) + send_block(1) + send_block(timestamp=NEW + 1),
+    "different-block": hello(1) + send_headers([header(timestamp=NEW)]) + send_inv([1]) + send_block(1, NEW + 9) + send_block(1),
+    "second-block-missing": hello(5) + ALL_HEADERS + send_inv([1, 0]) + send_block(9) + send_block(1),
+    "no-new-blocks": hello(1) + send_headers([header(timestamp=NEW)]) +
+        send(b"inv", varint(1) + struct.pack("<I", 2) + dsha(HEADER[:68] + struct.pack("<III", 1296688602, 0x207fffff, 2))),
+    "two-transactions": ONE_BLOCK + send_block(1, txs=(GENESIS_TX, WITNESS_TX)),
+    "repeated-transaction": ONE_BLOCK + send_block(1, txs=(GENESIS_TX, WITNESS_TX, WITNESS_TX)),
+    "two-coinbases": ONE_BLOCK + send_block(1, txs=(GENESIS_TX, GENESIS_TX)),
+    "no-transactions": ONE_BLOCK + send_block(1, txs=()),
+    "wrong-merkle-root": ONE_BLOCK + send(b"block", header(1, NEW, root=b"\1" * 32) + varint(1) + GENESIS_TX),
+    "block-wrong-target": ONE_BLOCK + send_block(1, bits=0x1d00ffff),
+    "block-too-short": ONE_BLOCK + send(b"block", header(1, NEW)[:-1]),
+    "wrong-target": hello(3) + send_headers([header(bits=0x1d00ffff)]) + hello(3, SECOND) + send_headers([header()], SECOND),
+    "wrong-proof-of-work": hello(3) + b"".join(send_headers([header(nonce=n)]) for n in range(1, 6)),
+    "unknown-parent": hello(3) + send_headers([header(200)]) + hello(3, SECOND) + OLD_HEADERS,
+    "future": hello(3) + send_headers([header(timestamp=0xffffffff)]) + send_headers([header()]),
+    "not-requested": hello(0) + send_block() + OLD_HEADERS + send_inv([0], kind=1) + send_inv([0], SECOND),
+    "invalid-headers": hello(3) + send(b"headers", varint(2) + header() + b"\0") + hello(3, SECOND) +
+        send(b"headers", varint(1) + header() + b"\1", SECOND),
+    "invalid-inv": hello(0) + send(b"inv", varint(2) + bytes(36)),
+    "invalid-ping": hello(0) + send(b"ping", bytes(7)),
+    "timeout-headers": hello(3) + hello(3, SECOND) + send_headers([header()], SECOND | TIMEOUT),
+    "timeout-block": hello(5) + hello(5, SECOND) + ALL_HEADERS + send_inv([0, 1]) + send_inv([0, 1], SECOND | TIMEOUT) +
+        send_block(1, options=SECOND) + send_block(timestamp=NEW + 1, options=SECOND),
+    "wrong-network": hello(3) + send_headers([header()], UNCHANGED) + hello(3, SECOND) + send_headers([header()], SECOND),
+    "wrong-checksum": hello(3) + h("fabfb5da") + send_headers([header()], UNCHANGED)[4:] + hello(3, SECOND),
+    "pruned-node": hello(3, services=1024) + hello(3, SECOND) + send_headers([header()], SECOND),
+    "no-handshake": send(b"verack", b"") + send_headers([header()], SECOND),
+    "header-only": hello(0) + send(b"ping", bytes(8))[:-3],
+}
+
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "corpus")
     for target, seeds in [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees),
-                          ("p2p", messages)]:
+                          ("p2p", messages), ("net", streams)]:
         os.makedirs(os.path.join(out, target), exist_ok=True)
         for name, data in seeds.items():
             with open(os.path.join(out, target, name), "wb") as f:

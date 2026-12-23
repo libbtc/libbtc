@@ -9,8 +9,8 @@
    be used as a seed. The checksum in the header is ignored here, otherwise the
    fuzzer couldn't change anything.
 
-   This covers the functions in protocol.c, block.c and tx.c. The message
-   handlers in net.c and netspv.c are not covered, see doc/fuzzing.md. */
+   This covers the functions in protocol.c, block.c and tx.c. fuzz_net covers
+   the message handlers in net.c and netspv.c. */
 
 #include <btc/block.h>
 #include <btc/memory.h>

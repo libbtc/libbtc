@@ -84,7 +84,7 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
-            tests: 8 # with the 6 fuzz targets, only the inputs in fuzz/corpus
+            tests: 9 # with the 7 fuzz targets, only the inputs in fuzz/corpus
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -318,7 +318,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [tx, script, address, key, taproot, p2p]
+        target: [tx, script, address, key, taproot, p2p, net]
 
     env:
       CC: clang
