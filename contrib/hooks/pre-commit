@@ -1,0 +1,9 @@
+#!/bin/sh
+# Refuses a commit if one of its C files isn't formatted, see doc/code-style.md.
+# Enable it once per clone: git config core.hooksPath contrib/hooks
+
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.h')
+if [ -n "$files" ]; then
+    # no file name in this repository has a space
+    exec contrib/format.sh --check $files
+fi

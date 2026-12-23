@@ -77,6 +77,7 @@ Documentation
 * [doc/architecture.md](doc/architecture.md): the parts, how to link them, what they need from the system, the supported platforms, and what changed for existing users
 * [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
 * [doc/fuzzing.md](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
+* [doc/code-style.md](doc/code-style.md): the code style, and how to format your changes
 * [SECURITY_REVIEW.md](SECURITY_REVIEW.md): the findings of a review, and their status
 
 Building
@@ -240,6 +241,14 @@ build-asan/livetest -n 20
 ```
 
 Every round connects to 8 new peers from the DNS seed. It either downloads headers and a block from each of them, or syncs headers with the SPV client. Unreachable or misbehaving peers are only counted, failures are faults of libbtc. The log and everything the peers have sent is kept in `livetest-data/` if a round fails, crashes or looks suspicious. The log is also printed to the terminal, use `-q` to only see the results. See `livetest -h` for all options.
+
+### Format the code
+
+```
+contrib/format.sh
+```
+
+Run this before you commit C code. It needs clang-format 23, and CI refuses code that isn't formatted. [doc/code-style.md](doc/code-style.md) explains the style, how to install clang-format, and how git can check it for you.
 
 ### Install
 
