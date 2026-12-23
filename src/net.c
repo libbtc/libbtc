@@ -251,7 +251,7 @@ bool btc_node_missbehave(btc_node* node)
     node->nodegroup->log_write_cb("Mark node %d as missbehaved\n", node->nodeid);
     node->state |= NODE_MISSBEHAVED;
     btc_node_connection_state_changed(node);
-    return 0;
+    return false;
 }
 
 void btc_node_disconnect(btc_node* node)

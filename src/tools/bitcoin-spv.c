@@ -80,7 +80,7 @@ static void print_usage(void)
 static bool showError(const char* er)
 {
     printf("Error: %s\n", er);
-    return 1;
+    return true;
 }
 
 bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {

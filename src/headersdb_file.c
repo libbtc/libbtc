@@ -102,7 +102,7 @@ void btc_headers_db_free(btc_headers_db* db) {
 bool btc_headers_db_load(btc_headers_db* db, const char *file_path) {
     if (!db->read_write_file) {
         /* stop at this point if we do inmem only */
-        return 1;
+        return true;
     }
 
     char *file_path_local = (char *)file_path;

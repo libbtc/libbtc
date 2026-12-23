@@ -75,7 +75,7 @@ static void print_usage(void)
 static bool showError(const char* er)
 {
     printf("Error: %s\n", er);
-    return 1;
+    return true;
 }
 
 bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug);
@@ -360,5 +360,5 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
     {
         printf("\nError: The transaction was not relayed back. Your transaction is very likely invalid (or was already broadcased and picked up by an invalid node)\n");
     }
-    return 1;
+    return true;
 }

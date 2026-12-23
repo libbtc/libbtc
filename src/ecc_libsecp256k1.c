@@ -123,12 +123,12 @@ bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char*
 
     secp256k1_ecdsa_signature sig;
     if (!secp256k1_ecdsa_sign(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
-        return 0;
+        return false;
 
     if (!secp256k1_ecdsa_signature_serialize_der(secp256k1_ctx, sigder, outlen, &sig))
-        return 0;
+        return false;
 
-    return 1;
+    return true;
 }
 
 bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen)
@@ -138,13 +138,13 @@ bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsign
 
     secp256k1_ecdsa_signature sig;
     if (!secp256k1_ecdsa_sign(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
-        return 0;
+        return false;
 
     *outlen = 64;
     if (!secp256k1_ecdsa_signature_serialize_compact(secp256k1_ctx, sigcomp, &sig))
-        return 0;
+        return false;
 
-    return 1;
+    return true;
 }
 
 bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigrec, size_t* outlen, int *recid)
@@ -154,14 +154,14 @@ bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 
 
     secp256k1_ecdsa_recoverable_signature sig;
     if (!secp256k1_ecdsa_sign_recoverable(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
-        return 0;
+        return false;
 
     /* 64 bytes, the recovery id is not part of sigrec */
     *outlen = 64;
     if (!secp256k1_ecdsa_recoverable_signature_serialize_compact(secp256k1_ctx, sigrec, recid, &sig))
-        return 0;
+        return false;
 
-    return 1;
+    return true;
 }
 
 bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t *outlen)
@@ -180,12 +180,12 @@ bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, con
         return false;
 
     if (!secp256k1_ecdsa_recover(secp256k1_ctx, &pubkey, &sig, hash))
-        return 0;
+        return false;
 
     if (!secp256k1_ec_pubkey_serialize(secp256k1_ctx, public_key, outlen, &pubkey, SECP256K1_EC_COMPRESSED))
-        return 0;
+        return false;
 
-    return 1;
+    return true;
 }
 
 bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint256 hash, unsigned char* sigder, size_t siglen)

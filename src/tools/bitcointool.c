@@ -87,7 +87,7 @@ static bool showError(const char* er)
 {
     printf("Error: %s\n", er);
     btc_ecc_stop();
-    return 1;
+    return true;
 }
 
 /* strict decimal parser, refuses everything strtoll would silently accept (no digits, trailing characters, overflows) */

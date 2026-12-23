@@ -228,12 +228,12 @@ bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, i
     uint8_t pubkeybuf[128];
     size_t outlen = 128;
     if (!btc_ecc_recover_pubkey(sig, hash, recid, pubkeybuf, &outlen) || outlen > BTC_ECKEY_UNCOMPRESSED_LENGTH) {
-        return 0;
+        return false;
     }
     memset(pubkey->pubkey, 0, sizeof(pubkey->pubkey));
     memcpy(pubkey->pubkey, pubkeybuf, outlen);
     pubkey->compressed = (outlen == BTC_ECKEY_COMPRESSED_LENGTH);
-    return 1;
+    return true;
 }
 
 bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, unsigned char* sigder, int len)
