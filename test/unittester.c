@@ -145,6 +145,11 @@ extern void test_net_addresses(void);
 extern void test_net_ipv6(void);
 extern void test_net_address_list(void);
 extern void test_net_dns(void);
+extern void test_validation_target_bits(void);
+extern void test_validation_next_target(void);
+extern void test_validation_chainwork(void);
+extern void test_validation_proof_of_work(void);
+extern void test_validation_merkle_root(void);
 extern void test_protocol(void);
 extern void test_protocol_address(void);
 extern void test_protocol_msghdr(void);
@@ -291,6 +296,12 @@ int main(void)
     u_run_test(test_net_ipv6);
     u_run_test(test_net_address_list);
     u_run_test(test_net_dns);
+
+    u_run_test(test_validation_target_bits);
+    u_run_test(test_validation_next_target);
+    u_run_test(test_validation_chainwork);
+    u_run_test(test_validation_proof_of_work);
+    u_run_test(test_validation_merkle_root);
 #endif
 
     btc_ecc_stop();

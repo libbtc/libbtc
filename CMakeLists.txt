@@ -336,11 +336,13 @@ IF(WITH_NET)
             include/btc/net.h
             include/btc/netspv.h
             include/btc/protocol.h
+            include/btc/validation.h
         SOURCES
             src/headersdb_file.c
             src/net.c
             src/netspv.c
             src/protocol.c
+            src/validation.c
     )
     TARGET_INCLUDE_DIRECTORIES(btc_net PUBLIC $<BUILD_INTERFACE:${LIBEVENT_INCLUDE_DIR}>)
     TARGET_LINK_LIBRARIES(btc_net PUBLIC btc ${LIBEVENT_PTHREADS} ${LIBEVENT})
@@ -469,6 +471,7 @@ IF(USE_TESTS)
             test/netspv_tests.c
             test/p2p_test_peer.c
             test/protocol_tests.c
+            test/validation_tests.c
         )
         TARGET_LINK_LIBRARIES(tests PRIVATE btc_net)
         IF(UNIX)

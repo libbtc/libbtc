@@ -46,7 +46,17 @@ typedef struct btc_chainparams_ {
     const unsigned char netmagic[4];
     uint256 genesisblockhash;
     int default_port;
-    btc_dns_seed dnsseeds[8];
+    btc_dns_seed dnsseeds[8]; /* the unused ones are empty */
+
+    /* rules for the proof of work */
+    uint32_t pow_limit_bits; /* the easiest target, in the format of a block header */
+    bool pow_allow_min_difficulty; /* 20 minutes after the last block, one with the easiest target is valid */
+    bool pow_no_retargeting; /* the difficulty never changes */
+
+    /* The first block. Its target is pow_limit_bits, the version is 1 */
+    uint256 genesis_merkle_root;
+    uint32_t genesis_timestamp;
+    uint32_t genesis_nonce;
 } btc_chainparams;
 
 typedef struct btc_checkpoint_ {

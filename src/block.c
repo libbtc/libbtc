@@ -95,7 +95,7 @@ void btc_block_header_copy(btc_block_header* dest, const btc_block_header* src)
     dest->nonce = src->nonce;
 }
 
-bool btc_block_header_hash(btc_block_header* header, uint256 hash)
+bool btc_block_header_hash(const btc_block_header* header, uint256 hash)
 {
     cstring* s = cstr_new_sz(80);
     btc_block_header_serialize(s, header);
