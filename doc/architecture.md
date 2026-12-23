@@ -76,9 +76,9 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 
 | Platform | Status |
 |---|---|
-| Linux, x86_64 | The core and networking are tested in CI |
+| Linux, x86_64 and arm64 | The core and networking are tested in CI |
 | Linux, 32 bit and big endian (s390x) | The core is tested in CI |
-| macOS, arm64 | The core and networking are tested in CI |
+| macOS, arm64 | The core and networking are tested in CI once a day, not on every push |
 | Windows, MinGW-w64 | The core is tested in CI. Networking isn't supported. Nobody has tested Visual Studio |
 | FreeBSD | The core is tested in CI |
 | WebAssembly (WASI) | The core is tested in CI, see below |

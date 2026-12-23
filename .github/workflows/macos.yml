@@ -1,0 +1,56 @@
+name: macOS
+
+# Not on every push: GitHub often has no free Mac, and gives up after 15 minutes.
+# "The job was not acquired by Runner" means that, not an error in libbtc.
+# Run it by hand before a release or after changes for macOS: Actions, macOS, Run workflow.
+on:
+  schedule:
+    - cron: "23 4 * * *" # once a day, UTC, only on the default branch
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS, clang
+
+          - name: macOS, ASan + UBSan
+            cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug
+
+    env:
+      CC: clang
+      CFLAGS: ${{ matrix.cflags }}
+      # 99, because tooltests.py expects 1 from some commands
+      ASAN_OPTIONS: exitcode=99:detect_stack_use_after_return=1:strict_string_checks=1
+      UBSAN_OPTIONS: exitcode=99:print_stacktrace=1
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install packages
+        run: brew install libevent
+
+      - name: Configure
+        run: cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build -j 4
+
+      # CMake leaves out the CLI tests if it doesn't find Python
+      - name: Check that all tests are enabled
+        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 2
+
+      - name: Tests
+        run: ctest --test-dir build -V -j 2 --timeout 900

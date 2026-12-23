@@ -111,16 +111,11 @@ jobs:
               -DWITH_WALLET=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
               -DCMAKE_EXE_LINKER_FLAGS=-static
 
-          - name: macOS, clang
-            os: macos-latest
-            cc: clang
+          # tests SHA-256 with the instructions of ARM. macOS has its own workflow, macos.yml
+          - name: Linux, arm64
+            os: ubuntu-24.04-arm
+            cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-
-          - name: macOS, ASan + UBSan
-            os: macos-latest
-            cc: clang
-            cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON
 
           # no networking: libbtc doesn't initialize Winsock (WSAStartup)
           - name: Windows, MinGW-w64 gcc
@@ -150,10 +145,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ${{ !matrix.no_libevent && 'libevent-dev' || '' }} ${{ matrix.valgrind && 'valgrind' || '' }} ${{ matrix.packages }}
 
-      - name: Install packages (macOS)
-        if: runner.os == 'macOS'
-        run: brew install libevent
-
       - name: Install packages (Windows)
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
@@ -179,6 +170,13 @@ jobs:
       # CMake leaves out the CLI tests if it doesn't find Python
       - name: Check that all tests are enabled
         run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w ${{ matrix.tests || 2 }}
+
+      # libbtc would use the portable code without an error
+      - name: Check that SHA-256 uses the instructions of ARM
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        run: |
+          grep 'HAVE_ARM_SHANI:INTERNAL=1' build/CMakeCache.txt
+          grep -m 1 -w sha2 /proc/cpuinfo
 
       - name: Size
         if: ${{ matrix.size_limits }}
