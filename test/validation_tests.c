@@ -106,8 +106,7 @@ void test_validation_next_target(void)
     u_assert_uint32_eq(btc_next_target_bits(1279008237, 1279297671, 0x207fffff, &btc_chainparams_regtest), 0x207fffff);
 
     /* the product needs more than 256 bits */
-    btc_chainparams easy;
-    memcpy(&easy, &btc_chainparams_regtest, sizeof(easy));
+    btc_chainparams easy = btc_chainparams_regtest;
     easy.pow_no_retargeting = false;
     u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN * 2, 0x207fffff, &easy), 0x207fffff);
     u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN * 2, 0x20123456, &easy), 0x202468ac);

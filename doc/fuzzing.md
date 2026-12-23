@@ -168,6 +168,7 @@ The first version of `fuzz_net` missed three mistakes in a replay. A crash would
 | The same, `fuzz_tx`, after spending with a script was added | 0.3 million | none |
 | macOS arm64, all six targets with the finished Taproot code, 3 processes per target for 500 seconds | 135 million | none |
 | macOS arm64, `fuzz_net` after the network client was rewritten, 3 processes for 500 seconds | 17.8 million | none |
+| Linux x86_64, `fuzz_net` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 1.5 million | none |
 
 In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
 
