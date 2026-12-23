@@ -430,6 +430,7 @@ IF(USE_TESTS)
     ADD_EXECUTABLE(tests
         src/tools/commontools.c
         test/aes_tests.c
+        test/alloc_count.c
         test/base58check_tests.c
         test/bip32_tests.c
         test/block_tests.c

@@ -48,6 +48,8 @@ typedef struct btc_headers_db_ {
     btc_blockindex genesis;
     btc_blockindex* chaintip;
     btc_blockindex* chainbottom;
+
+    btc_blockindex unconnected; /* the last header that could not be connected */
 } btc_headers_db;
 
 btc_headers_db* btc_headers_db_new(const btc_chainparams* chainparams, bool inmem_only);

@@ -50,7 +50,9 @@ typedef struct btc_headers_db_interface_ {
     /* fill in blocklocator up to the tip */
     void (*fill_blocklocator_tip)(void* db, vector* blocklocators);
 
-    /* connect (append) a header */
+    /* connect (append) a header
+       returns NULL if it can't be parsed. The result belongs to the database, never free it. If the
+       header doesn't fit to a known one (connected is false), it is only valid until the next call */
     btc_blockindex* (*connect_hdr)(void* db, struct const_buffer* buf, bool load_process, bool* connected);
 
     /* get the chain tip */

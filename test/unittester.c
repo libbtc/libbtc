@@ -132,6 +132,8 @@ extern void test_protocol(void);
 extern void test_sec_protocol(void);
 extern void test_netspv(void);
 extern void test_headersdb_file_version(void);
+extern void test_headersdb_connect(void);
+extern void test_headersdb_memory(void);
 #endif
 
 int U_TESTS_RUN = 0;
@@ -243,6 +245,8 @@ int main(void)
     u_run_test(test_sec_protocol);
     u_run_test(test_netspv);
     u_run_test(test_headersdb_file_version);
+    u_run_test(test_headersdb_connect);
+    u_run_test(test_headersdb_memory);
 
     u_run_test(test_protocol);
     u_run_test(test_net_basics_plus_download_block);

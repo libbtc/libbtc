@@ -210,21 +210,22 @@ btc_blockindex* btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buff
 {
     *connected = false;
 
-    btc_blockindex* blockindex = btc_calloc(1, sizeof(btc_blockindex));
-    if (!btc_block_header_deserialize(&blockindex->header, buf))
+    /* A peer can send as many headers as it wants, so only new headers of the chain get memory */
+    btc_blockindex received = {0};
+    if (!btc_block_header_deserialize(&received.header, buf))
         return NULL;
 
     /* calculate block hash */
-    btc_block_header_hash(&blockindex->header, (uint8_t*)&blockindex->hash);
+    btc_block_header_hash(&received.header, received.hash);
 
     btc_blockindex* connect_at = NULL;
     btc_blockindex* fork_from_block = NULL;
     /* try to connect it to the chain tip */
-    if (memcmp(blockindex->header.prev_block, db->chaintip->hash, BTC_HASH_LENGTH) == 0) {
+    if (memcmp(received.header.prev_block, db->chaintip->hash, BTC_HASH_LENGTH) == 0) {
         connect_at = db->chaintip;
     } else {
         // check if we know the prevblock
-        fork_from_block = btc_headersdb_find(db, blockindex->header.prev_block);
+        fork_from_block = btc_headersdb_find(db, received.header.prev_block);
         if (fork_from_block) {
             /* block found */
             printf("Block found on a fork...\n");
@@ -233,6 +234,15 @@ btc_blockindex* btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buff
     }
 
     if (connect_at != NULL) {
+        /* the tree owns the headers, and has each of them only once */
+        btc_blockindex* blockindex = btc_headersdb_find(db, received.hash);
+        if (!blockindex) {
+            blockindex = btc_calloc(1, sizeof(*blockindex));
+            *blockindex = received;
+            if (db->use_binary_tree)
+                tsearch(blockindex, &db->tree_root, btc_header_compare);
+        }
+
         /* TODO: check claimed PoW */
         blockindex->prev = connect_at;
         blockindex->height = connect_at->height + 1;
@@ -250,9 +260,6 @@ btc_blockindex* btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buff
             if (!btc_headers_db_write(db, blockindex)) {
                 fprintf(stderr, "Error writing blockheader to database\n");
             }
-        }
-        if (db->use_binary_tree) {
-            btc_blockindex* retval = tsearch(blockindex, &db->tree_root, btc_header_compare);
         }
 
         if (db->max_hdr_in_mem > 0) {
@@ -278,14 +285,15 @@ btc_blockindex* btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buff
             }
         }
         *connected = true;
-    } else {
-        // TODO, add to orphans
-        char hex[65] = {0};
-        utils_bin_to_hex(blockindex->hash, BTC_HASH_LENGTH, hex);
-        printf("Failed connecting header at height %d (%s)\n", db->chaintip->height, hex);
+        return blockindex;
     }
 
-    return blockindex;
+    // TODO, add to orphans
+    char hex[65] = {0};
+    utils_bin_to_hex(received.hash, BTC_HASH_LENGTH, hex);
+    printf("Failed connecting header at height %d (%s)\n", db->chaintip->height, hex);
+    db->unconnected = received;
+    return &db->unconnected;
 }
 
 void btc_headers_db_fill_block_locator(btc_headers_db* db, vector* blocklocators)
@@ -309,14 +317,10 @@ void btc_headers_db_fill_block_locator(btc_headers_db* db, vector* blocklocators
 btc_blockindex* btc_headersdb_find(btc_headers_db* db, uint256 hash)
 {
     if (db->use_binary_tree) {
-        btc_blockindex* blockindex = btc_calloc(1, sizeof(btc_blockindex));
-        memcpy(blockindex->hash, hash, sizeof(uint256));
-        btc_blockindex* blockindex_f = tfind(blockindex, &db->tree_root, btc_header_compare); /* read */
-        if (blockindex_f) {
-            blockindex_f = *(btc_blockindex**)blockindex_f;
-        }
-        btc_free(blockindex);
-        return blockindex_f;
+        btc_blockindex key; /* only the hash is compared */
+        memcpy(key.hash, hash, sizeof(key.hash));
+        void* node = tfind(&key, &db->tree_root, btc_header_compare);
+        return node ? *(btc_blockindex**)node : NULL;
     }
     return NULL;
 }
