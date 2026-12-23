@@ -39,6 +39,7 @@ typedef struct vector {
     void (*elem_free_f)(void*);
 } vector;
 
+//! reserves memory for res elements. If res is 0, the first element allocates it, and data is NULL until then
 LIBBTC_API vector* vector_new(size_t res, void (*free_f)(void*));
 LIBBTC_API void vector_free(vector* vec, bool free_array);
 

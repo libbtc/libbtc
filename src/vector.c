@@ -30,6 +30,26 @@
 /* the largest element count whose allocation size cannot overflow */
 #define VECTOR_MAX_ALLOC (SIZE_MAX / sizeof(void*) / 2)
 
+static bool vector_grow(vector* vec, size_t min_sz)
+{
+    size_t new_alloc = vec->alloc ? vec->alloc : 8;
+    if (min_sz > VECTOR_MAX_ALLOC)
+        return false;
+    while (new_alloc < min_sz)
+        new_alloc *= 2;
+
+    if (vec->alloc == new_alloc)
+        return true;
+
+    void* new_data = btc_realloc(vec->data, new_alloc * sizeof(void*));
+    if (!new_data)
+        return false;
+
+    vec->data = new_data;
+    vec->alloc = new_alloc;
+    return true;
+}
+
 vector* vector_new(size_t res, void (*free_f)(void*))
 {
     if (res > VECTOR_MAX_ALLOC)
@@ -39,13 +59,8 @@ vector* vector_new(size_t res, void (*free_f)(void*))
     if (!vec)
         return NULL;
 
-    vec->alloc = 8;
-    while (vec->alloc < res)
-        vec->alloc *= 2;
-
     vec->elem_free_f = free_f;
-    vec->data = btc_malloc(vec->alloc * sizeof(void*));
-    if (!vec->data) {
+    if (res > 0 && !vector_grow(vec, res)) {
         btc_free(vec);
         return NULL;
     }
@@ -85,26 +100,6 @@ void vector_free(vector* vec, bool free_array)
     btc_free(vec);
 }
 
-static bool vector_grow(vector* vec, size_t min_sz)
-{
-    size_t new_alloc = vec->alloc ? vec->alloc : 8;
-    if (min_sz > VECTOR_MAX_ALLOC)
-        return false;
-    while (new_alloc < min_sz)
-        new_alloc *= 2;
-
-    if (vec->alloc == new_alloc)
-        return true;
-
-    void* new_data = btc_realloc(vec->data, new_alloc * sizeof(void*));
-    if (!new_data)
-        return false;
-
-    vec->data = new_data;
-    vec->alloc = new_alloc;
-    return true;
-}
-
 ssize_t vector_find(vector* vec, void* data)
 {
     if (vec && vec->len) {
@@ -130,7 +125,7 @@ bool vector_add(vector* vec, void* data)
 
 void vector_remove_range(vector* vec, size_t pos, size_t len)
 {
-    if (!vec || pos > vec->len || len > vec->len - pos)
+    if (!vec || len == 0 || pos > vec->len || len > vec->len - pos)
         return;
 
     if (vec->elem_free_f) {

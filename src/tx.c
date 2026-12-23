@@ -90,7 +90,7 @@ btc_tx_in* btc_tx_in_new(void)
     memset(&tx_in->prevout, 0, sizeof(tx_in->prevout));
     tx_in->sequence = UINT32_MAX;
 
-    tx_in->witness_stack = vector_new(8, btc_tx_in_witness_stack_free_cb);
+    tx_in->witness_stack = vector_new(0, btc_tx_in_witness_stack_free_cb); /* legacy inputs never fill it */
     return tx_in;
 }
 

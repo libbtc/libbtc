@@ -61,6 +61,7 @@ extern void test_block_header(void);
 extern void test_bip32(void);
 extern void test_ecc(void);
 extern void test_vector(void);
+extern void test_vector_empty(void);
 extern void test_aes(void);
 extern void test_tx_serialization(void);
 extern void test_tx_sighash(void);
@@ -176,6 +177,7 @@ int main(void)
     u_run_test(test_bip32);
     u_run_test(test_ecc);
     u_run_test(test_vector);
+    u_run_test(test_vector_empty);
     u_run_test(test_tx_serialization);
     u_run_test(test_invalid_tx_deser);
     u_run_test(test_tx_sign);
