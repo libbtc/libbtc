@@ -55,8 +55,9 @@ LIBBTC_API void ser_s32(cstring* s, int32_t v_);
 LIBBTC_API void ser_s64(cstring* s, int64_t v_);
 
 /* the same encodings, but directly into a hash, without a buffer: the lowest len bytes
-   of a number in little endian, and a string with its length (NULL is an empty string) */
+   of a number in little endian, a CompactSize, and a string with its length (NULL is an empty string) */
 void btc_sha256_update_le(btc_sha256_ctx* ctx, uint64_t value, size_t len);
+void btc_sha256_update_varlen(btc_sha256_ctx* ctx, uint32_t vlen);
 void btc_sha256_update_varstr(btc_sha256_ctx* ctx, const cstring* s);
 
 LIBBTC_API int deser_skip(struct const_buffer* buf, size_t len);

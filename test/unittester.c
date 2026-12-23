@@ -65,6 +65,7 @@ extern void test_aes(void);
 extern void test_tx_serialization(void);
 extern void test_tx_sighash(void);
 extern void test_tx_sighash_ext(void);
+extern void test_tx_sighash_legacy(void);
 extern void test_tx_negative_version(void);
 extern void test_script_parse(void);
 extern void test_script_op_codeseperator(void);
@@ -179,6 +180,7 @@ int main(void)
     u_run_test(test_tx_sign);
     u_run_test(test_tx_sighash);
     u_run_test(test_tx_sighash_ext);
+    u_run_test(test_tx_sighash_legacy);
     u_run_test(test_tx_negative_version);
     u_run_test(test_scripts);
     u_run_test(test_script_classify);

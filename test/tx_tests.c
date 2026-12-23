@@ -13,7 +13,9 @@
 
 #include <btc/cstr.h>
 #include <btc/ecc_key.h>
+#include <btc/hash.h>
 #include <btc/script.h>
+#include <btc/serialize.h>
 #include <btc/utils.h>
 #include "../src/tools/commontools.h"
 #include "alloc_count.h"
@@ -1516,4 +1518,179 @@ void test_script_classify(void)
 #undef KEY65
 #undef DATA20
 #undef DATA32
+}
+
+/* The signature hash for inputs without a witness, like in the first version of Bitcoin: change a
+   copy of the transaction, and hash it. btc_tx_sighash does the same without a copy. */
+static bool reference_sighash_legacy(const btc_tx* tx, const cstring* script, size_t index, int hashtype, uint256 hash)
+{
+    const int base_type = hashtype & 0x1f;
+    cstring* clean = cstr_new_sz(script->len);
+    if ((script->len > 0 && !btc_script_copy_without_op_codeseperator(script, clean)) ||
+        (base_type == SIGHASH_SINGLE && index >= tx->vout->len)) {
+        cstr_free(clean, true);
+        return false;
+    }
+
+    btc_tx* copy = btc_tx_new();
+    btc_tx_copy(copy, tx);
+    for (size_t i = 0; i < copy->vin->len; i++) {
+        btc_tx_in* tx_in = vector_idx(copy->vin, i);
+        cstr_free(tx_in->script_sig, true);
+        tx_in->script_sig = i == index ? clean : NULL;
+        if (i != index && (base_type == SIGHASH_NONE || base_type == SIGHASH_SINGLE))
+            tx_in->sequence = 0;
+    }
+    if (base_type == SIGHASH_NONE)
+        vector_resize(copy->vout, 0);
+    if (base_type == SIGHASH_SINGLE) {
+        vector_resize(copy->vout, index + 1);
+        for (size_t i = 0; i < index; i++) {
+            btc_tx_out* tx_out = vector_idx(copy->vout, i);
+            tx_out->value = -1;
+            cstr_free(tx_out->script_pubkey, true);
+            tx_out->script_pubkey = NULL;
+        }
+    }
+    if (hashtype & SIGHASH_ANYONECANPAY) {
+        vector_remove_range(copy->vin, 0, index);
+        vector_resize(copy->vin, 1);
+    }
+
+    cstring* s = cstr_new_sz(0);
+    btc_tx_serialize(s, copy, false);
+    ser_s32(s, hashtype);
+    btc_hash((const uint8_t*)s->str, s->len, hash);
+    cstr_free(s, true);
+    btc_tx_free(copy);
+    return true;
+}
+
+/* a transaction with different values everywhere. Every third input and output has no script at all */
+static btc_tx* make_test_tx(size_t inputs, size_t outputs)
+{
+    btc_tx* tx = btc_tx_new();
+    tx->version = -2;
+    tx->locktime = 0x89abcdef;
+    for (size_t i = 0; i < inputs; i++) {
+        btc_tx_in* tx_in = btc_tx_in_new();
+        memset(tx_in->prevout.hash, 0x10 + (int)i, sizeof(tx_in->prevout.hash));
+        tx_in->prevout.n = 0x01020304 + (uint32_t)i;
+        tx_in->sequence = 0xfffffff0 - (uint32_t)i;
+        if (i % 3 != 0)
+            tx_in->script_sig = cstr_new_buf("\x51\xab\x52", i % 3 + 1);
+        if (i % 2 != 0)
+            vector_add(tx_in->witness_stack, cstr_new("witness"));
+        vector_add(tx->vin, tx_in);
+    }
+    for (size_t i = 0; i < outputs; i++) {
+        btc_tx_out* tx_out = btc_tx_out_new();
+        tx_out->value = (int64_t)i * 0x0102030405;
+        if (i % 3 != 0)
+            tx_out->script_pubkey = cstr_new_buf("\x53\xab\x54", i % 3);
+        vector_add(tx->vout, tx_out);
+    }
+    return tx;
+}
+
+/* a script with size bytes, and OP_CODESEPARATOR in front of, between and behind the other operations */
+static cstring* make_test_script(size_t size, size_t separators)
+{
+    cstring* script = cstr_new_sz(size + separators);
+    for (size_t i = 0; i < size; i++) {
+        if (i < separators / 2)
+            btc_script_append_op(script, OP_CODESEPARATOR);
+        btc_script_append_op(script, OP_NOP);
+    }
+    while (script->len < size + separators)
+        btc_script_append_op(script, OP_CODESEPARATOR);
+    return script;
+}
+
+void test_tx_sighash_legacy(void)
+{
+    static const int hashtypes[] = {
+        SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE,
+        SIGHASH_ALL | SIGHASH_ANYONECANPAY, SIGHASH_NONE | SIGHASH_ANYONECANPAY, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY,
+        /* undefined types, old blocks have them: only the lowest five bits and 0x80 have a meaning */
+        0, 4, 0x1f, 0x22, 0x43, 0x80, 0x12345681, -1, INT32_MIN + 2, INT32_MIN + 0x83};
+    static const struct {
+        size_t inputs, outputs;
+    } sizes[] = {{1, 0}, {1, 1}, {2, 1}, {1, 3}, {4, 4}, {5, 2}, {252, 2}, {253, 254}};
+
+    /* the length without the separators decides how it is encoded */
+    cstring* scripts[13];
+    size_t count = 0;
+    scripts[count++] = make_test_script(0, 0);
+    scripts[count++] = make_test_script(0, 3);
+    scripts[count++] = make_test_script(1, 0);
+    scripts[count++] = make_test_script(5, 4);
+    scripts[count++] = make_test_script(252, 0);
+    scripts[count++] = make_test_script(252, 10);
+    scripts[count++] = make_test_script(253, 0);
+    scripts[count++] = make_test_script(65535, 2);
+    scripts[count++] = make_test_script(65536, 0);
+    /* 0xab as pushed data stays, the opcode behind it doesn't */
+    scripts[count++] = cstr_new_buf("\x01\xab\xab\x4c\x02\xab\xab\xab\x4d\x01\x00\xab\xab\x4e\x01\x00\x00\x00\xab", 19);
+    /* malformed */
+    scripts[count++] = cstr_new_buf("\x51\xab\x02\xaa", 4);
+    scripts[count++] = cstr_new_buf("\x51\x4e\xff\xff\xff\xff\xaa", 7);
+    scripts[count++] = cstr_new_buf("\xab\x4d\x01", 3);
+    u_assert_int_eq(count, sizeof(scripts) / sizeof(scripts[0]));
+
+    int succeeded = 0, failed = 0;
+    for (size_t t = 0; t < sizeof(sizes) / sizeof(sizes[0]); t++) {
+        btc_tx* tx = make_test_tx(sizes[t].inputs, sizes[t].outputs);
+        cstring* before = cstr_new_sz(0);
+        cstring* after = cstr_new_sz(0);
+        btc_tx_serialize(before, tx, true);
+
+        for (size_t i = 0; i < count; i++) {
+            /* the first, the last, and one that doesn't exist. In between, the first that has no output */
+            const size_t indexes[] = {0, sizes[t].outputs, sizes[t].inputs - 1, sizes[t].inputs, UINT32_MAX};
+            for (size_t j = 0; j < sizeof(indexes) / sizeof(indexes[0]); j++) {
+                for (size_t k = 0; k < sizeof(hashtypes) / sizeof(hashtypes[0]); k++) {
+                    uint256 hash, expected;
+                    memset(hash, 0xee, sizeof(hash));
+                    memset(expected, 0xee, sizeof(expected));
+                    const bool expected_ok = indexes[j] < sizes[t].inputs &&
+                                             reference_sighash_legacy(tx, scripts[i], indexes[j], hashtypes[k], expected);
+                    alloc_count_start();
+                    const bool ok = btc_tx_sighash(tx, scripts[i], (unsigned int)indexes[j], hashtypes[k], 0, SIGVERSION_BASE, hash);
+                    alloc_count_stop();
+                    u_assert_int_eq(ok, expected_ok);
+                    /* after an error, the hash is unchanged */
+                    u_assert_mem_eq(hash, expected, sizeof(hash));
+                    /* only a string (two blocks) for the script without OP_CODESEPARATOR */
+                    u_assert_int_eq(alloc_count_requests() <= 2, true);
+                    u_assert_int_eq((int)alloc_count_in_use(), 0);
+                    ok ? succeeded++ : failed++;
+                }
+            }
+        }
+        btc_tx_serialize(after, tx, true);
+        u_assert_int_eq(cstr_equal(before, after), true);
+        cstr_free(after, true);
+        cstr_free(before, true);
+        btc_tx_free(tx);
+    }
+    u_assert_int_eq(succeeded > 2000 && failed > 2000, true); /* both cases are really tested */
+    for (size_t i = 0; i < count; i++)
+        cstr_free(scripts[i], true);
+
+    /* without inputs or outputs */
+    uint256 hash;
+    cstring* script = make_test_script(1, 0);
+    btc_tx* tx = make_test_tx(1, 1);
+    vector_free(tx->vout, true);
+    tx->vout = NULL;
+    u_assert_int_eq(btc_tx_sighash(tx, script, 0, SIGHASH_ALL, 0, SIGVERSION_BASE, hash), false);
+    btc_tx_free(tx);
+    tx = make_test_tx(0, 1);
+    u_assert_int_eq(btc_tx_sighash(tx, script, 0, SIGHASH_ALL, 0, SIGVERSION_BASE, hash), false);
+    vector_free(tx->vin, true);
+    tx->vin = NULL;
+    u_assert_int_eq(btc_tx_sighash(tx, script, 0, SIGHASH_ALL, 0, SIGVERSION_BASE, hash), false);
+    btc_tx_free(tx);
+    cstr_free(script, true);
 }

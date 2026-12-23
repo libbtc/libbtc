@@ -104,13 +104,18 @@ void btc_sha256_update_le(btc_sha256_ctx* ctx, uint64_t value, size_t len)
     btc_sha256_update(ctx, bytes, len);
 }
 
+void btc_sha256_update_varlen(btc_sha256_ctx* ctx, uint32_t vlen)
+{
+    const size_t size = vlen < 253 ? 1 : (vlen < 0x10000 ? 2 : 4);
+    if (size > 1)
+        btc_sha256_update_le(ctx, size == 2 ? 253 : 254, 1);
+    btc_sha256_update_le(ctx, vlen, size);
+}
+
 void btc_sha256_update_varstr(btc_sha256_ctx* ctx, const cstring* s)
 {
     const uint32_t len = s ? (uint32_t)s->len : 0;
-    const size_t size = len < 253 ? 1 : (len < 0x10000 ? 2 : 4);
-    if (size > 1)
-        btc_sha256_update_le(ctx, size == 2 ? 253 : 254, 1);
-    btc_sha256_update_le(ctx, len, size);
+    btc_sha256_update_varlen(ctx, len);
     if (len)
         btc_sha256_update(ctx, (const uint8_t*)s->str, len);
 }

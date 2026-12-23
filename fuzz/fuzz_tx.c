@@ -23,9 +23,8 @@
 #include "fuzz.h"
 
 /* A second implementation of the signature hashes, written from BIP143, BIP341 and
-   from the description of the original algorithm. It writes the hashed data directly
-   instead of changing a copy of the transaction, so that it doesn't share the
-   mistakes of btc_tx_sighash and btc_tx_sighash_taproot. */
+   from the description of the original algorithm. It writes the data into a buffer
+   and hashes that, while the library hashes it piece by piece, with other functions. */
 static void hash_and_free(cstring* s, uint256 out)
 {
     btc_hash((const uint8_t*)s->str, s->len, out);
