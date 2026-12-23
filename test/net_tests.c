@@ -854,9 +854,19 @@ void test_net_address_list(void)
     btc_node_get_ipport(vector_idx(group->nodes, 2), ipport, sizeof(ipport));
     u_assert_str_eq(ipport, "[2001:db8::1]:8333");
 
+    /* the port of the chain */
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, "1.2.3.4"), false);
+    u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, "5.6.7.8 2001:db8::2 [2001:db8::3]"), true);
+    static const char* expected[] = {"5.6.7.8:8333", "[2001:db8::2]:8333", "[2001:db8::3]:8333"};
+    u_assert_int_eq((int)group->nodes->len, 6);
+    for (size_t i = 0; i < 3; i++) {
+        btc_node_get_ipport(vector_idx(group->nodes, 3 + i), ipport, sizeof(ipport));
+        u_assert_str_eq(ipport, expected[i]);
+    }
+
     /* nothing new, IPv6 addresses can be written in different ways */
     u_assert_int_eq(btc_node_group_add_peers_by_ip_or_seed(group, "[2001:db8:0:0:0:0:0:1]:8333 1.2.3.4:8334"), false);
-    u_assert_int_eq((int)group->nodes->len, 3);
+    u_assert_int_eq((int)group->nodes->len, 6);
     btc_node_group_free(group);
     const long in_use = alloc_count_in_use();
     alloc_count_stop();

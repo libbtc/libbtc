@@ -719,7 +719,12 @@ static bool group_add_address(btc_node_group* group, const char* ipport)
     char wanted[BTC_IPPORT_MAX_SIZE];
     char existing[BTC_IPPORT_MAX_SIZE];
     btc_node* node = btc_node_new();
-    bool usable = btc_node_set_ipport(node, ipport) && btc_node_get_ipport(node, wanted, sizeof(wanted));
+    bool usable = btc_node_set_ipport(node, ipport);
+    /* both types have the port at a different place */
+    uint16_t* port = node->addr.ss_family == AF_INET6 ? &((struct sockaddr_in6*)&node->addr)->sin6_port : &((struct sockaddr_in*)&node->addr)->sin_port;
+    if (usable && *port == 0)
+        *port = htons((uint16_t)group->chainparams->default_port);
+    usable = usable && btc_node_get_ipport(node, wanted, sizeof(wanted));
     for (size_t i = 0; usable && i < group->nodes->len; i++) {
         const btc_node* other = vector_idx(group->nodes, i);
         usable = !btc_node_get_ipport(other, existing, sizeof(existing)) || strcmp(wanted, existing) != 0;

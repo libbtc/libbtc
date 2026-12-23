@@ -36,7 +36,6 @@
 
 #include <event2/event.h>
 
-#include <assert.h>
 #include <getopt.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -265,23 +264,26 @@ void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct con
                 printf("node %d has the tx\n", node->nodeid);
                 ctx->found_on_non_inved_peers++;
                 printf("tx successfully seen on node %d\n", node->nodeid);
+                return;
             }
         }
     } else if (strcmp(hdr->command, BTC_MSG_GETDATA) == 0 && ((node->hints & (1 << 1)) != (1 << 1))) {
-        ctx->getdata_from_peers++;
         // only allow a single object in getdata for the broadcaster
         uint32_t vsize;
-        if (!deser_varlen(&vsize, buf) || vsize != 1) {
+        btc_p2p_inv_msg inv_msg;
+        if (!deser_varlen(&vsize, buf) || vsize != 1 || !btc_p2p_msg_inv_deser(&inv_msg, buf)) {
             btc_node_missbehave(node);
             return;
         }
 
-        btc_p2p_inv_msg inv_msg;
-        memset(&inv_msg, 0, sizeof(inv_msg));
-        if (!btc_p2p_msg_inv_deser(&inv_msg, buf) || inv_msg.type != BTC_INV_TYPE_TX) {
+        /* only this transaction. Both types get the same answer, the witness doesn't disturb old nodes */
+        uint256 hash;
+        btc_tx_hash(ctx->tx, hash);
+        if ((inv_msg.type != BTC_INV_TYPE_TX && inv_msg.type != MSG_WITNESS_TX) || memcmp(hash, inv_msg.hash, sizeof(hash)) != 0) {
             btc_node_missbehave(node);
             return;
-        };
+        }
+        ctx->getdata_from_peers++;
 
         /* send the tx */
         cstring* tx_ser = cstr_new_sz(1024);
@@ -312,6 +314,10 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
     ctx.max_peers_to_connect = maxpeers;
     /* create a node group */
     btc_node_group* group = btc_node_group_new(chain);
+    if (!group) {
+        showError("Could not initialize the network\n");
+        return false;
+    }
     group->desired_amount_connected_nodes = ctx.max_peers_to_connect;
     group->ctx = &ctx;
 
@@ -326,7 +332,8 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
     group->handshake_done_cb = broadcast_handshake_done;
     group->should_connect_to_more_nodes_cb = broadcast_should_connect_more;
 
-    btc_node_group_add_peers_by_ip_or_seed(group, ips);
+    if (!btc_node_group_add_peers_by_ip_or_seed(group, ips))
+        printf("No peers found\n");
 
     uint256 txhash;
     btc_tx_hash(tx, txhash);

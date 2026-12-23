@@ -128,7 +128,7 @@ LIBBTC_API btc_node* btc_node_new(void);
 LIBBTC_API void btc_node_free(btc_node* node);
 
 //! set the address of a node, "1.2.3.4:8333" or "[2001:db8::1]:8333"
-//! returns false if it can't be parsed, host names aren't resolved
+//! returns false if it can't be parsed, host names aren't resolved. Without a port, it is 0
 LIBBTC_API bool btc_node_set_ipport(btc_node* node, const char* ipport);
 
 /* room for "[IPv6 address]:port" and a NUL */
@@ -194,8 +194,8 @@ LIBBTC_API void btc_node_connection_state_changed(btc_node* node);
 /* =================================== */
 
 //! add nodes to a group, either from a list of addresses, or from the DNS seeds of the chain if ips is NULL
-//! ips is separated by commas or spaces: "1.2.3.4:8333, [2001:db8::1]:8333". Invalid and repeated addresses are
-//! skipped. The DNS seeds are asked with blocking calls, which can take a few seconds.
+//! ips is separated by commas or spaces: "1.2.3.4:8333, [2001:db8::1]:8333". Without a port, it is the default one
+//! of the chain. Invalid and repeated addresses are skipped. The DNS seeds are asked with blocking calls, which can take a few seconds.
 //! returns false if no node was added
 LIBBTC_API bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group* group, const char* ips);
 

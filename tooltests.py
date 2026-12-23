@@ -3,8 +3,8 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-import hashlib, os, re, shlex, socket, struct, sys, threading
-from subprocess import PIPE, call, run
+import hashlib, os, re, shlex, socket, struct, sys, tempfile, threading, time
+from subprocess import PIPE, STDOUT, call, run
 
 valgrind = "VALGRIND_TOOLTESTS" in os.environ
 commands = []
@@ -339,6 +339,119 @@ def test_send_tx():
         print("ERROR: the peer didn't receive the transaction (got %s)" % received)
         sys.exit(1)
 
+def double_sha256(data):
+    return hashlib.sha256(hashlib.sha256(data).digest()).digest()
+
+def regtest_chain(old_headers, new_blocks):
+    """returns a list of (hash, header, transactions). Only the last new_blocks are from the last two hours"""
+    blocks = [(bytes.fromhex("0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206")[::-1], b"", [])]
+    now = int(time.time())
+    for height in range(1, old_headers + new_blocks + 1):
+        # version, one input without a previous output, one output with the height as the amount, lock time
+        coinbase = struct.pack("<iB32sIB4sIBqB1sI", 1, 1, b"", 0xffffffff, 4, struct.pack("<I", height), 0xffffffff, 1, height, 1, b"\x51", 0)
+        timestamp = now - 600 + height if height > old_headers else 1500000000 + height
+        for nonce in range(1000):
+            header = struct.pack("<i32s32sIII", 4, blocks[-1][0], double_sha256(coinbase), timestamp, 0x207fffff, nonce)
+            if double_sha256(header)[31] < 0x7f:
+                break
+        blocks.append((double_sha256(header), header, [coinbase]))
+    return blocks
+
+def run_spv_peer(listener, blocks, errors):
+    """a node that has these blocks"""
+    try:
+        conn, _ = listener.accept()
+    except OSError:
+        return
+    def send(command, payload=b""):
+        conn.sendall(b"\xfa\xbf\xb5\xda" + struct.pack("<12sI4s", command, len(payload), checksum(payload)) + payload)
+    def next_height(payload):
+        # version, count and hashes. The first known hash is the last common block
+        for i in range(payload[4]):
+            for height, block in enumerate(blocks):
+                if block[0] == payload[5 + 32 * i:5 + 32 * (i + 1)]:
+                    return height + 1
+        errors.append("unknown locator")
+        return 1
+    try:
+        while True:
+            header = recv_exact(conn, 24)
+            command = header[4:16].rstrip(b"\0")
+            payload = recv_exact(conn, struct.unpack("<I", header[16:20])[0])
+            if command == b"version":
+                send(b"version", struct.pack("<iQq26s26sQBiB", 70015, 1, 0, b"", b"", 0, 0, len(blocks) - 1, 1))
+                send(b"verack")
+            elif command == b"getheaders":
+                new = blocks[next_height(payload):]
+                send(b"headers", bytes([len(new)]) + b"".join(block[1] + b"\0" for block in new))
+            elif command == b"getblocks":
+                new = blocks[next_height(payload):]
+                send(b"inv", bytes([len(new)]) + b"".join(struct.pack("<I32s", 2, block[0]) for block in new))
+            elif command == b"getdata":
+                for i in range(payload[0]):
+                    inv_type, block_hash = struct.unpack("<I32s", payload[1 + 36 * i:1 + 36 * (i + 1)])
+                    block = next(block for block in blocks if block[0] == block_hash)
+                    if inv_type != 2:
+                        errors.append("wrong type")
+                    send(b"block", block[1] + bytes([len(block[2])]) + b"".join(block[2]))
+    except (EOFError, OSError):
+        pass # the tool has disconnected
+    finally:
+        conn.close()
+
+def test_spv():
+    """gets a small chain from a peer that shares no code with libbtc"""
+    def spv(args, blocks=None, code=0):
+        errors = []
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(60)
+            if blocks:
+                threading.Thread(target=run_spv_peer, args=(listener, blocks, errors), daemon=True).start()
+                args = args + ["--regtest", "--ips", "127.0.0.1:%d" % listener.getsockname()[1]]
+            result = run(tool_command("bitcoin-spv") + args + ["scan"], stdout=PIPE, stderr=STDOUT, timeout=120)
+        output = result.stdout.decode()
+        if result.returncode != code or errors:
+            print("ERROR: bitcoin-spv %s returned %d %s\n%s" % (args, result.returncode, errors, output))
+            sys.exit(1)
+        return output
+
+    def check(ok, what, output):
+        if not ok:
+            print("ERROR: bitcoin-spv: %s\n%s" % (what, output))
+            sys.exit(1)
+
+    def downloaded(output):
+        return [int(height) for height in re.findall(r"^Downloaded new block with size \d+ at height (\d+) \(.*transactions: 1\)$", output, re.M)]
+
+    blocks = regtest_chain(20, 5)
+    with tempfile.TemporaryDirectory() as directory:
+        dbfile = os.path.join(directory, "test.db")
+        for args in ["--dbfile", "0"], ["-f", "no", "--maxnodes", "1"], ["--dbfile", dbfile]:
+            output = spv(args, blocks[:25])
+            check(downloaded(output) == [21, 22, 23, 24], "wrong blocks with %s" % args, output)
+            check("Sync completed, at height 24\n" in output, "not synced with %s" % args, output)
+        check(os.listdir(directory) == ["test.db"], "other files in the directory", os.listdir(directory))
+        # the next run only gets what is new
+        output = spv(["--dbfile", dbfile], blocks)
+        check(downloaded(output) == [25], "wrong blocks in the second run", output)
+
+        # a block with a transaction that isn't part of it
+        wrong = list(blocks)
+        wrong[23] = (wrong[23][0], wrong[23][1], [wrong[24][2][0]])
+        output = spv(["--dbfile", "0"], wrong, code=1)
+        check(downloaded(output) == [21, 22], "the invalid block was accepted", output)
+
+        with open(dbfile, "wb") as f:
+            f.write(b"something else")
+        output = spv(["--dbfile", dbfile], blocks, code=1)
+        check("this isn't a headers file" in output, "no reason", output)
+        output = spv(["--ips", "example", "--dbfile", "0"], code=1)
+        check("no peers found" in output, "no reason", output)
+    for args in ["--maxnodes", "0"], ["--maxnodes", "x"], ["unknown"], ["--unknown"]:
+        spv(args, code=1)
+
 run_commands("bitcointool", commands)
 # the first address of BIP86: from the root key, from the account's xpub, and from its public key
 bip86_address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
@@ -353,3 +466,4 @@ test_sign_taproot()
 if "--no-net" not in sys.argv[1:]:
     run_commands("bitcoin-send-tx", commands2)
     test_send_tx()
+    test_spv()

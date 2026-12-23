@@ -26,36 +26,29 @@
 
 #include "libbtc-config.h"
 
-#include <btc/chainparams.h>
-#include <btc/ecc.h>
-#include <btc/net.h>
-#include <btc/netspv.h>
-#include <btc/protocol.h>
-#include <btc/random.h>
-#include <btc/serialize.h>
-#include <btc/tx.h>
-#include <btc/utils.h>
-#include <btc/wallet.h>
-
-#include <assert.h>
 #include <getopt.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <time.h>
 
-static struct option long_options[] =
-    {
-        {"testnet", no_argument, NULL, 't'},
-        {"regtest", no_argument, NULL, 'r'},
-        {"ips", no_argument, NULL, 'i'},
-        {"debug", no_argument, NULL, 'd'},
-        {"maxnodes", no_argument, NULL, 'm'},
-        {"dbfile", no_argument, NULL, 'f'},
-        {"continuous", no_argument, NULL, 'c'},
-        {NULL, 0, NULL, 0}};
+#include <btc/chainparams.h>
+#include <btc/ecc.h>
+#include <btc/net.h>
+#include <btc/netspv.h>
+
+static const struct option long_options[] = {
+    {"testnet", no_argument, NULL, 't'},
+    {"regtest", no_argument, NULL, 'r'},
+    {"ips", required_argument, NULL, 'i'},
+    {"debug", no_argument, NULL, 'd'},
+    {"maxnodes", required_argument, NULL, 'm'},
+    {"dbfile", required_argument, NULL, 'f'},
+    {"continuous", no_argument, NULL, 'c'},
+    {"version", no_argument, NULL, 'v'},
+    {NULL, 0, NULL, 0}};
 
 static void print_version(void)
 {
@@ -65,67 +58,100 @@ static void print_version(void)
 static void print_usage(void)
 {
     print_version();
-    printf("Usage: bitcoin-spv (-c|continuous) (-i|-ips <ip,ip,...]>) (-m[--maxpeers] <int>) (-t[--testnet]) (-f <headersfile|0 for in mem only>) (-r[--regtest]) (-d[--debug]) (-s[--timeout] <secs>) <command>\n");
-    printf("Supported commands:\n");
-    printf("        scan      (scan blocks up to the tip, creates header.db file)\n");
+    printf("Usage: bitcoin-spv [options] scan\n");
+    printf("Gets the headers of the block chain from other nodes, and the complete blocks of the last two hours.\n");
+    printf("\nOptions:\n");
+    printf("  -t, --testnet          use testnet3\n");
+    printf("  -r, --regtest          use a local test network\n");
+    printf("  -i, --ips <ip:port,..> connect to these nodes (default: random ones)\n");
+    printf("  -m, --maxnodes <n>     connect to this number of nodes (default: 3)\n");
+    printf("  -f, --dbfile <file>    file for the headers, 0 or no: only in memory (default: headers.db)\n");
+    printf("  -c, --continuous       wait for new blocks after the sync\n");
+    printf("  -d, --debug            print what happens\n");
+    printf("  -v, --version          print the version\n");
     printf("\nExamples: \n");
     printf("Sync up to the chain tip and stores all headers in headers.db (quit once synced):\n");
     printf("> bitcoin-spv scan\n\n");
-    printf("Sync up to the chain tip and give some debug output during that process:\n");
-    printf("> bitcoin-spv -d scan\n\n");
     printf("Sync up, show debug info, don't store headers in file (only in memory), wait for new blocks:\n");
     printf("> bitcoin-spv -d -f 0 -c scan\n\n");
 }
 
-static bool showError(const char* er)
-{
-    printf("Error: %s\n", er);
-    return true;
-}
-
-bool spv_header_message_processed(struct btc_spv_client_* client, btc_node* node, btc_blockindex* newtip)
+static bool spv_header_message_processed(btc_spv_client* client, btc_node* node, btc_blockindex* newtip)
 {
     (void)client;
     (void)node;
-    if (newtip) {
-        printf("New headers tip height %d\n", newtip->height);
-    }
+    printf("New headers tip height %" PRIu32 "\n", newtip->height);
     return true;
 }
 
-static bool quit_when_synced = true;
-void spv_sync_completed(btc_spv_client* client)
+static void spv_block_connected(btc_spv_client* client, btc_node* node, btc_blockindex* blockindex, uint32_t tx_count, size_t size)
 {
-    printf("Sync completed, at height %d\n", client->headers_db->getchaintip(client->headers_db_ctx)->height);
+    (void)client;
+    (void)node;
+    char date[32] = "";
+    const time_t timestamp = blockindex->header.timestamp;
+    const struct tm* tm = gmtime(&timestamp);
+    if (tm)
+        strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S UTC", tm);
+    printf("Downloaded new block with size %lu at height %" PRIu32 " (%s, transactions: %" PRIu32 ")\n", (unsigned long)size, blockindex->height, date, tx_count);
+}
+
+static bool quit_when_synced = true;
+static void spv_sync_completed(btc_spv_client* client)
+{
+    printf("Sync completed, at height %" PRIu32 "\n", client->headers_db->getchaintip(client->headers_db_ctx)->height);
     if (quit_when_synced) {
         btc_node_group_shutdown(client->nodegroup);
     } else {
-        printf("Waiting for new blocks or relevant transactions...\n");
+        printf("Waiting for new blocks...\n");
     }
+}
+
+/* returns false if the chain could not be synced */
+static bool scan(const btc_chainparams* chain, const char* ips, const char* dbfile, int maxnodes, bool debug)
+{
+    const bool only_in_memory = strcmp(dbfile, "0") == 0 || strcmp(dbfile, "no") == 0;
+    btc_spv_client* client = btc_spv_client_new(chain, debug, only_in_memory);
+    if (!client) {
+        printf("Error: could not initialize the network\n");
+        return false;
+    }
+    client->nodegroup->desired_amount_connected_nodes = maxnodes;
+    client->header_message_processed = spv_header_message_processed;
+    client->block_connected = spv_block_connected;
+    client->sync_completed = spv_sync_completed;
+
+    bool synced = false;
+    if (!btc_spv_client_load(client, dbfile)) {
+        printf("Error: %s: %s\n", dbfile, client->headers_db->last_error(client->headers_db_ctx));
+    } else {
+        printf("Discover peers...\n");
+        if (!btc_spv_client_discover_peers(client, ips)) {
+            printf("Error: no peers found\n");
+        } else {
+            printf("Connecting to the p2p network...\n");
+            btc_spv_client_runloop(client);
+            synced = client->called_sync_completed;
+            if (!synced)
+                printf("Error: no connection is left, and the sync isn't completed\n");
+        }
+    }
+    btc_spv_client_free(client);
+    return synced;
 }
 
 int main(int argc, char* argv[])
 {
-    int ret = 0;
     int long_index = 0;
     int opt = 0;
-    char* data = 0;
-    char* ips = 0;
+    const char* ips = NULL;
     bool debug = false;
-    int timeout = 15;
-    int maxnodes = 10;
-    char* dbfile = 0;
+    int maxnodes = 3;
+    const char* dbfile = "headers.db";
     const btc_chainparams* chain = &btc_chainparams_main;
 
-    if (argc <= 1 || strlen(argv[argc - 1]) == 0 || argv[argc - 1][0] == '-') {
-        /* exit if no command was provided */
-        print_usage();
-        exit(EXIT_FAILURE);
-    }
-    data = argv[argc - 1];
-
     /* get arguments */
-    while ((opt = getopt_long_only(argc, argv, "i:ctrds:m:f:", long_options, &long_index)) != -1) {
+    while ((opt = getopt_long_only(argc, argv, "i:ctrdvm:f:", long_options, &long_index)) != -1) {
         switch (opt) {
         case 'c':
             quit_when_synced = false;
@@ -139,9 +165,6 @@ int main(int argc, char* argv[])
         case 'd':
             debug = true;
             break;
-        case 's':
-            timeout = (int)strtol(optarg, (char**)NULL, 10);
-            break;
         case 'i':
             ips = optarg;
             break;
@@ -153,77 +176,24 @@ int main(int argc, char* argv[])
             break;
         case 'v':
             print_version();
-            exit(EXIT_SUCCESS);
-            break;
+            return EXIT_SUCCESS;
         default:
             print_usage();
-            exit(EXIT_FAILURE);
+            return EXIT_FAILURE;
         }
     }
 
-    if (strcmp(data, "scan") == 0) {
-        btc_ecc_start();
-        btc_spv_client* client = btc_spv_client_new(chain, debug, (dbfile && (dbfile[0] == '0' || (strlen(dbfile) > 1 && dbfile[0] == 'n' && dbfile[0] == 'o'))) ? true : false);
-        client->header_message_processed = spv_header_message_processed;
-        client->sync_completed = spv_sync_completed;
-#if WITH_WALLEt
-        btc_wallet* wallet = btc_wallet_new(chain);
-        int error;
-        bool created;
-        bool res = btc_wallet_load(wallet, "wallet.db", &error, &created);
-        if (!res) {
-            fprintf(stdout, "Loading wallet failed\n");
-            exit(EXIT_FAILURE);
-        }
-        if (created) {
-            // create a new key
-
-            btc_hdnode node;
-            uint8_t seed[32];
-            res = btc_random_bytes(seed, sizeof(seed), true);
-            if (!res) {
-                fprintf(stdout, "Generating random bytes failed\n");
-                exit(EXIT_FAILURE);
-            }
-            btc_hdnode_from_seed(seed, sizeof(seed), &node);
-            btc_wallet_set_master_key_copy(wallet, &node);
-        } else {
-            // ensure we have a key
-            // TODO
-        }
-
-        btc_wallet_hdnode* node = btc_wallet_next_key(wallet);
-        size_t strsize = 128;
-        char str[strsize];
-        btc_hdnode_get_p2pkh_address(node->hdnode, chain, str, strsize);
-        printf("Wallet addr: %s (child %d)\n", str, node->hdnode->child_num);
-
-        vector* addrs = vector_new(1, free);
-        btc_wallet_get_addresses(wallet, addrs);
-        for (unsigned int i = 0; i < addrs->len; i++) {
-            char* addr = vector_idx(addrs, i);
-            printf("Addr: %s\n", addr);
-        }
-        vector_free(addrs, true);
-        client->sync_transaction = btc_wallet_check_transaction;
-        client->sync_transaction_ctx = wallet;
-#endif
-        if (!btc_spv_client_load(client, (dbfile ? dbfile : "headers.db"))) {
-            printf("Could not load or create headers database...aborting\n");
-            ret = EXIT_FAILURE;
-        } else {
-            printf("Discover peers...");
-            btc_spv_client_discover_peers(client, ips);
-            printf("done\n");
-            printf("Connecting to the p2p network...\n");
-            btc_spv_client_runloop(client);
-            btc_spv_client_free(client);
-            ret = EXIT_SUCCESS;
-        }
-        btc_ecc_stop();
-    } else {
-        printf("Invalid command (use -?)\n");
-        ret = EXIT_FAILURE;
+    if (optind != argc - 1 || strcmp(argv[optind], "scan") != 0) {
+        print_usage();
+        return EXIT_FAILURE;
     }
-    return ret;
+    if (maxnodes <= 0 || maxnodes > 100) {
+        printf("Error: maxnodes must be between 1 and 100\n");
+        return EXIT_FAILURE;
+    }
+
+    btc_ecc_start();
+    const bool ok = scan(chain, ips, dbfile, maxnodes, debug);
+    btc_ecc_stop();
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

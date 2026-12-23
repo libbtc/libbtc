@@ -18,7 +18,7 @@ The core library is fixed on `master`. Sections 1 to 6 and Appendix A describe t
 | Critical | 2 | 2 | 0 | 0 | 0 |
 | High | 12 | 8 | 0 | 3 | 1 |
 | Medium | 22 | 18 | 2 | 2 | 0 |
-| Low / Info | 25 | 18 | 6 | 1 | 0 |
+| Low / Info | 25 | 20 | 5 | 0 | 0 |
 
 While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -538,7 +538,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-5 | ✅ Fixed | uses the system RNG |
 | L-6 | ✅ Fixed |  |
 | L-7 | ✅ Fixed | `vector_resize` still only reserves memory when growing, now documented (an existing test expects it) |
-| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core; the library still exits when out of memory; `vector_new(…, free)` remains in the wallet, `netspv.c` and `bitcoin-spv` |
+| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core and in the network code; the library still exits when out of memory; `vector_new(…, free)` remains in the wallet |
 | L-9 | ✅ Fixed |  |
 | L-10 | ✅ Fixed |  |
 | L-11 | ✅ Fixed |  |
@@ -550,8 +550,8 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-17 | ✅ Fixed | the timer has no file descriptor, and failed calls of libevent end the connection |
 | L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
 | L-19 | ✅ Fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 updated to v0.8.0 |
-| L-20 | ⏸ Deferred | `bitcoin-spv` |
-| L-21 | 🟡 Partly fixed | `bitcoin-spv` still has the problem: `--maxnodes` crashes, and `--ips` and `--dbfile` are silently ignored. The short forms `-m`, `-i` and `-f` work |
+| L-20 | ✅ Fixed | the code for the wallet that was never compiled is gone, `-f 0` and `-f no` keep the headers in memory |
+| L-21 | ✅ Fixed | the long options of all tools work, and unknown ones are errors |
 | L-22 | 🟡 Partly fixed | everything but the keys on the command line, which stay visible in `ps` |
 | L-23 | ✅ Fixed |  |
 | L-24 | ✅ Fixed | values <= 0 refused |
