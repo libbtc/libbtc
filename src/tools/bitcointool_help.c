@@ -1,0 +1,170 @@
+/**********************************************************************
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
+
+/* The help texts of bitcointool. tooltests.py checks that they have all commands, and runs the examples. */
+
+#define _DEFAULT_SOURCE 1 /* isatty */
+
+#include "bitcointool_help.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef struct {
+    const char* name; /* NULL: the summary is the title of a group */
+    const char* summary;
+    const char* arguments;
+    const char* details;
+    const char* example;
+} help_entry;
+
+/* of the examples: everybody knows these keys. The WIF key is the number 1, the xprv is from BIP32 */
+#define KEY "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
+#define PUBKEY "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+#define ADDRESS "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+#define XPRV "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+#define TXID "201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201"
+#define TX "02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000ffffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000"
+
+static const help_entry entries[] = {
+    {NULL, "Keys and addresses", NULL, NULL, NULL},
+    {"genkey", "Create a random private key", "",
+     "Prints the key as WIF, which the other commands use, and as hex.\n",
+     "bitcointool -c genkey --testnet"},
+    {"pubfrompriv", "Show the public key and the addresses of a private key", "-p WIF",
+     "  -p, --privkey WIF      the private key\n",
+     "bitcointool -c pubfrompriv -p " KEY},
+    {"addrfrompub", "Show the addresses of a public key", "-k HEX",
+     "  -k, --pubkey HEX       the compressed public key (33 bytes)\n",
+     "bitcointool -c addrfrompub -k " PUBKEY},
+
+    {NULL, "HD keys (BIP32)", NULL, NULL, NULL},
+    {"hdgenmaster", "Create a random master key", "",
+     "Prints the extended private key. All other keys can be derived from it.\n",
+     "bitcointool -c hdgenmaster --testnet"},
+    {"hdprintkey", "Show the keys and addresses of an extended key", "-p EXTKEY",
+     "  -p, --privkey EXTKEY   the extended private or public key (xprv, xpub, ...)\n",
+     "bitcointool -c hdprintkey -p " XPRV},
+    {"hdderive", "Derive a child key, or a range of them", "-p EXTKEY -m PATH",
+     "  -p, --privkey EXTKEY   the extended private or public key (xprv, xpub, ...)\n"
+     "  -m, --keypath PATH     h marks a hardened step, which needs a private key.\n"
+     "                         [FROM-TO] derives a range\n"
+     "\n"
+     "Usual paths, for the first address of the first account:\n"
+     "  m/44h/0h/0h/0/0        P2PKH\n"
+     "  m/49h/0h/0h/0/0        P2SH-P2WPKH\n"
+     "  m/84h/0h/0h/0/0        P2WPKH\n"
+     "  m/86h/0h/0h/0/0        P2TR (Taproot)\n"
+     "The second number is 1 for test networks.\n",
+     "bitcointool -c hdderive -m \"m/84h/0h/0h/0/[0-2]\" \\\n    -p " XPRV},
+    {"bip32maintotest", "Convert an extended key of the main network to testnet", "-p EXTKEY",
+     "  -p, --privkey EXTKEY   the extended private or public key (xprv or xpub)\n",
+     "bitcointool -c bip32maintotest -p " XPRV},
+
+    {NULL, "Transactions", NULL, NULL, NULL},
+    {"createtx", "Create an unsigned transaction", "--inputs LIST --outputs LIST",
+     "  --inputs LIST          the outputs to spend: TXID:INDEX,TXID:INDEX,...\n"
+     "  --outputs LIST         ADDRESS:AMOUNT,ADDRESS:AMOUNT,... in satoshis.\n"
+     "                         data:HEX adds an OP_RETURN output\n"
+     "\n"
+     "What the outputs don't use is the fee. The tool doesn't know the amounts of the\n"
+     "inputs, so it can't warn you if you forget the change.\n",
+     "bitcointool -c createtx --inputs " TXID ":0 \\\n    --outputs " ADDRESS ":99000"},
+    {"decodetx", "Show the ID, the inputs and the outputs of a transaction", "-x TXHEX",
+     "  -x, --txhex TXHEX      the transaction, signed or unsigned\n",
+     "bitcointool -c decodetx \\\n    -x " TX},
+    {"sign", "Sign one input of a transaction", "-x TXHEX --prevouts LIST -p WIF",
+     "  -x, --txhex TXHEX      the transaction\n"
+     "  -o, --prevouts LIST    AMOUNT:ADDRESS,... or AMOUNT:SCRIPTHEX,... in satoshis,\n"
+     "                         for all outputs that the transaction spends, in the\n"
+     "                         order of the inputs\n"
+     "  -p, --privkey WIF      the private key. Without it, only the hash is printed\n"
+     "  -i, --inputindex N     the input to sign, default: 0\n"
+     "  -h, --sighashtype N    default: 0 for Taproot (all inputs and outputs),\n"
+     "                         otherwise 1 (SIGHASH_ALL)\n"
+     "\n"
+     "Instead of --prevouts, if the input isn't Taproot:\n"
+     "  -s, --scripthex HEX    the script of the output that is spent\n"
+     "  -a, --amount N         its amount in satoshis\n"
+     "\n"
+     "Signs P2PKH, P2SH-P2WPKH, P2WPKH, and P2TR without scripts. To sign more inputs,\n"
+     "run it again with the signed transaction as the new --txhex.\n",
+     "bitcointool -c sign --prevouts 100000:" ADDRESS " \\\n    -p " KEY " \\\n    -x " TX},
+    {"comp2der", "Convert an ECDSA signature from compact to DER", "-s HEX",
+     "  -s, --scripthex HEX    the signature (64 bytes)\n",
+     "bitcointool -c comp2der -s \\\n    47ac8e878352d3ebbde1c94ce3a10d057c24175747116f8288e5d794d12d482f217f36a485cae903c713331d877c1f64677e3622ad4010726870540656fe9dcb"},
+};
+
+#define ENTRIES (sizeof(entries) / sizeof(entries[0]))
+
+/* bold in a terminal, but not in a file or a pipe */
+static void print_title(const char* title)
+{
+#ifndef _WIN32
+    const char* no_color = getenv("NO_COLOR"); /* see no-color.org */
+    if (isatty(STDOUT_FILENO) && !(no_color && no_color[0])) {
+        printf("\n\033[1m%s\033[0m\n", title);
+        return;
+    }
+#endif
+    printf("\n%s\n", title);
+}
+
+static const help_entry* find_command(const char* command)
+{
+    for (size_t i = 0; i < ENTRIES; i++) {
+        if (entries[i].name && strcmp(entries[i].name, command) == 0)
+            return &entries[i];
+    }
+    return NULL;
+}
+
+bool help_has_command(const char* command)
+{
+    return find_command(command) != NULL;
+}
+
+void help_print_overview(void)
+{
+    printf("Bitcoin keys, addresses and transactions on the command line. Works offline.\n");
+    print_title("Usage");
+    printf("  bitcointool -c COMMAND [OPTIONS]\n"
+           "  bitcointool -h COMMAND           options and an example of one command\n");
+    for (size_t i = 0; i < ENTRIES; i++) {
+        if (entries[i].name)
+            printf("  %-16s %s\n", entries[i].name, entries[i].summary);
+        else
+            print_title(entries[i].summary);
+    }
+    print_title("Options for all commands");
+    printf("  -t, --testnet    use testnet instead of the main network\n"
+           "  -r, --regtest    use regtest, a private test network\n"
+           "  -v, --version    show the version\n"
+           "  -h, --help       show this help\n");
+    print_title("Examples");
+    printf("  bitcointool -c genkey\n"
+           "  bitcointool -c pubfrompriv -p WIF\n"
+           "  bitcointool -h sign\n");
+    printf("\nOther users of this computer may see a private key on the command line, and the\n"
+           "shell stores it in its history. Don't do this with keys that matter.\n");
+}
+
+bool help_print_command(const char* command)
+{
+    const help_entry* entry = find_command(command);
+    if (!entry)
+        return false;
+    printf("%s\n", entry->summary);
+    print_title("Usage");
+    printf("  bitcointool -c %s%s%s [--testnet | --regtest]\n", entry->name, entry->arguments[0] ? " " : "", entry->arguments);
+    print_title("Details");
+    printf("%s", entry->details);
+    print_title("Example");
+    printf("%s\n", entry->example);
+    return true;
+}

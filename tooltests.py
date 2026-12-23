@@ -3,7 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-import hashlib, os, re, socket, struct, sys, threading
+import hashlib, os, re, shlex, socket, struct, sys, threading
 from subprocess import PIPE, call, run
 
 valgrind = "VALGRIND_TOOLTESTS" in os.environ
@@ -186,6 +186,43 @@ def test_sign_taproot():
     check_error("bitcointool", "-c sign -x %s00 --prevouts %s" % (unsigned, prevouts[0]), "Invalid tx hex")
     check_error("bitcointool", complete + " -p " + "L" * 52, "Invalid wif privkey")
 
+def test_help():
+    def tool(*args, code=0):
+        result = run(tool_command("bitcointool") + list(args), stdout=PIPE, universal_newlines=True)
+        if result.returncode != code:
+            print("ERROR during bitcointool %s: exit code %d, expected %d: %s" % (args, result.returncode, code, result.stdout))
+            sys.exit(1)
+        return result.stdout
+
+    def check(ok, what):
+        if not ok:
+            print("ERROR in the help of bitcointool: " + what)
+            sys.exit(1)
+
+    overview = tool("--help")
+    check(tool("-h") == overview and tool("--regtest", "-h") == overview, "-h and --help are different")
+    hint = "Use bitcointool --help"
+    for args in ([], ["-h", "1"], ["-c", "unknown"], ["-foobar"], ["-c", "unknown", "-h"], ["--help", "unknown"]):
+        output = tool(*args, code=1)
+        check(hint in output and len(output.splitlines()) <= 2, "only a hint expected for %s: %s" % (args, output))
+    check(tool(code=1).startswith("Version: "), "no version without a command")
+
+    # all commands of the source code, except for an old name
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "tools", "bitcointool.c")) as f:
+        commands = set(re.findall(r'strcmp\(cmd, "(\w+)"\)', f.read())) - {"p2pkhaddrfrompub"}
+    listed = re.findall(r"^  (\w+)  +[A-Z]", overview, re.M)
+    check(sorted(commands) == sorted(listed), "commands: %s, in the help: %s" % (sorted(commands), sorted(listed)))
+    for command in listed:
+        text = tool("-h", command)
+        for args in (["-c", command, "-h"], ["-c", command, "--help"], ["--help", command], ["--help", "-c", command]):
+            check(tool(*args) == text, "%s is different" % args)
+        example = shlex.split(text.split("\nExample\n")[1].replace("\\\n", ""))
+        check(example[:3] == ["bitcointool", "-c", command], "wrong example for " + command)
+        tool(*example[1:])
+    for text in [overview] + [tool("-h", command) for command in listed]:
+        lines = [line for line in text.split("\nExample\n")[0].splitlines() if len(line) > 80]
+        check(not lines and "\033" not in text, "too long for a terminal, or colors in a pipe: %s" % lines)
+
 # the unsigned transactions of BIP143 have the version 1, createtx uses 2
 def test_create_and_decode():
     txids = ["9f96ade4b41d5433f4eda31e1738ec2b36f6e7d1420d94a6af99801a88f7f7ff", "8ac60eb9575db5b2d987e29f301b5b819ea83a5c6579d282d189cc04b8e151ef"]
@@ -308,6 +345,7 @@ bip86_address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
 check_output("bitcointool", "-c hdderive -m m/86h/0h/0h/0/0 -p xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu", ["p2tr address: " + bip86_address])
 check_output("bitcointool", "-c hdderive -m m/0/0 -p xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ", ["p2tr address: " + bip86_address])
 check_output("bitcointool", "-c addrfrompub -k 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115", ["p2tr (bc1p / bech32m) address: " + bip86_address])
+test_help()
 test_create_and_decode()
 test_sign_segwit()
 test_sign_taproot()

@@ -299,6 +299,11 @@ The bitcointool CLI
 
 The examples assume you are in the `build/` directory.
 
+    ./bitcointool --help
+    ./bitcointool -h sign
+
+The first command lists all commands, the second one shows the options of a single command and an example that you can run. With a number, `-h` is the short form of `--sighashtype`.
+
 ##### Generate a new private key in WIF and hex format
 
     ./bitcointool -command genkey

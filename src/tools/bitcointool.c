@@ -26,6 +26,7 @@
 
 #include "libbtc-config.h"
 
+#include "bitcointool_help.h"
 #include "commontools.h"
 
 #include <btc/bip32.h>
@@ -50,7 +51,8 @@
 /* options without a short form */
 enum {
     OPT_INPUTS = 256,
-    OPT_OUTPUTS
+    OPT_OUTPUTS,
+    OPT_HELP
 };
 
 static struct option long_options[] =
@@ -70,6 +72,7 @@ static struct option long_options[] =
         {"prevouts", required_argument, NULL, 'o'},
         {"inputs", required_argument, NULL, OPT_INPUTS},
         {"outputs", required_argument, NULL, OPT_OUTPUTS},
+        {"help", no_argument, NULL, OPT_HELP},
         {NULL, 0, NULL, 0}};
 
 static void print_version(void)
@@ -77,15 +80,10 @@ static void print_version(void)
     printf("Version: %s %s\n", PACKAGE_NAME, PACKAGE_VERSION);
 }
 
-static void print_usage(void)
+/* after a wrong or incomplete command line */
+static void print_hint(void)
 {
-    print_version();
-    printf("Usage: bitcointool (-m|-keypath <bip_keypath>) (-k|-pubkey <publickey>) (-p|-privkey <privatekey>) (-t[--testnet]) (-r[--regtest]) -c <command>\n");
-    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p), createtx (requires --inputs TXID:INDEX,... and --outputs ADDRESS:AMOUNT,... with the amounts in satoshis, data:HEX is an OP_RETURN output. What the outputs don't use is the fee), decodetx (requires -x TXHEX), sign (requires -x TXHEX and either --prevouts AMOUNT:SCRIPTHEX,... or AMOUNT:ADDRESS,... with all spent outputs, or -s SCRIPTHEX and -a amount in satoshis, which isn't enough for Taproot. Optional -p WIF, -i inputindex, -h sighashtype), comp2der (requires -s 64 byte signature HEX), bip32maintotest (requires -p) \n");
-    printf("\nExamples: \n");
-    printf("Generate a testnet privatekey in WIF/HEX format:\n");
-    printf("> bitcointool -c genkey --testnet\n\n");
-    printf("> bitcointool -c pubfrompriv -p KzLzeMteBxy8aPPDCeroWdkYPctafGapqBAmWQwdvCkgKniH9zw6\n\n");
+    printf("Use bitcointool --help for a list of all commands\n");
 }
 
 #define MAX_AMOUNT 2100000000000000LL /* 21 million bitcoins in satoshis */
@@ -481,7 +479,15 @@ int main(int argc, char* argv[])
     char* prevouts = 0;
     char* inputs = 0;
     char* outputs = 0;
+    bool help = false;
     const btc_chainparams* chain = &btc_chainparams_main;
+
+    /* -h is the sighashtype if a number follows, otherwise the help. At the end nothing follows,
+       which would be an error for getopt */
+    if (argc > 1 && strcmp(argv[argc - 1], "-h") == 0) {
+        help = true;
+        argv[--argc] = NULL;
+    }
 
     /* get arguments */
     while ((opt = getopt_long_only(argc, argv, "h:i:s:x:p:k:a:o:m:c:trv", long_options, &long_index)) != -1) {
@@ -522,6 +528,11 @@ int main(int argc, char* argv[])
             inputindex = (int)number;
             break;
         case 'h':
+            if (help_has_command(optarg)) {
+                help = true;
+                cmd = optarg;
+                break;
+            }
             if (!parse_number(optarg, 0, 0xff, &number))
                 return showError("Invalid sighashtype");
             sighashtype = (int)number;
@@ -535,6 +546,9 @@ int main(int argc, char* argv[])
         case 'o':
             prevouts = optarg;
             break;
+        case OPT_HELP:
+            help = true;
+            break;
         case OPT_INPUTS:
             inputs = optarg;
             break;
@@ -542,14 +556,28 @@ int main(int argc, char* argv[])
             outputs = optarg;
             break;
         default:
-            print_usage();
+            /* getopt has already printed what is wrong */
+            print_hint();
             exit(EXIT_FAILURE);
         }
     }
 
+    if (help) {
+        if (!cmd && optind < argc)
+            cmd = argv[optind]; /* --help COMMAND */
+        if (!cmd) {
+            print_version();
+            help_print_overview();
+        } else if (!help_print_command(cmd)) {
+            showError("Unknown command");
+            print_hint();
+            return 1;
+        }
+        return 0;
+    }
     if (!cmd) {
-        /* exit if no command was provided */
-        print_usage();
+        print_version();
+        print_hint();
         exit(EXIT_FAILURE);
     }
 
@@ -759,7 +787,9 @@ int main(int argc, char* argv[])
         btc_mem_zero(extkey, sizeof(extkey));
         btc_mem_zero(&node, sizeof(node));
     } else {
-        return showError("Unknown command");
+        showError("Unknown command");
+        print_hint();
+        return 1;
     }
 
     btc_ecc_stop();

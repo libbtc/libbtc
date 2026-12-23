@@ -361,7 +361,7 @@ ENDIF()
 # ---- tools ----
 
 IF(WITH_TOOLS)
-    ADD_EXECUTABLE(bitcointool src/tools/bitcointool.c src/tools/commontools.c)
+    ADD_EXECUTABLE(bitcointool src/tools/bitcointool.c src/tools/bitcointool_help.c src/tools/commontools.c)
     TARGET_LINK_LIBRARIES(bitcointool PRIVATE btc)
     SET(TOOLS bitcointool)
     IF(WITH_NET)
