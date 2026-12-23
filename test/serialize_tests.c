@@ -4,10 +4,10 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/cstr.h>
 #include <btc/script.h>
@@ -24,9 +24,9 @@ void test_serialize(void)
     struct const_buffer buf2;
     uint16_t num0;
     uint32_t num1;
-    int32_t  num1a;
+    int32_t num1a;
     uint64_t num2;
-    int64_t  num2a;
+    int64_t num2a;
     uint32_t num3;
     char strbuf[255];
     cstring* deser_test;
@@ -35,7 +35,7 @@ void test_serialize(void)
     uint32_t u32;
     uint64_t u64;
     int32_t i32;
-    uint256 hash = {0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03,0x00,0x01,0x02,0x03};
+    uint256 hash = {0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x02, 0x03};
     uint256 hashc;
 
     ser_u16(s2, 0xAAFF);
@@ -51,7 +51,8 @@ void test_serialize(void)
     ser_u256(s2, hash);
     cstr_free(s3, true);
 
-    buf2.p = s2->str; buf2.len = s2->len;
+    buf2.p = s2->str;
+    buf2.len = s2->len;
     deser_u16(&num0, &buf2);
     assert(num0 == 43775); /* 0xAAFF */
     deser_u32(&num1, &buf2);
@@ -106,13 +107,13 @@ void test_byte_order(void)
     u_assert_int_eq(read_be64(bytes + 1) == 0x8192a3b4c5d6e7f8, 1);
 
     /* and never writes more bytes than the number has */
-#define CHECK_WRITE(FUNCTION, VALUE, SIZE)              \
-    do {                                                \
-        memset(out, 0xee, sizeof(out));                 \
-        FUNCTION(out + 1, VALUE);                       \
-        u_assert_mem_eq(out + 1, bytes + 1, SIZE);      \
-        u_assert_int_eq(out[0], 0xee);                  \
-        u_assert_int_eq(out[1 + SIZE], 0xee);           \
+#define CHECK_WRITE(FUNCTION, VALUE, SIZE)         \
+    do {                                           \
+        memset(out, 0xee, sizeof(out));            \
+        FUNCTION(out + 1, VALUE);                  \
+        u_assert_mem_eq(out + 1, bytes + 1, SIZE); \
+        u_assert_int_eq(out[0], 0xee);             \
+        u_assert_int_eq(out[1 + SIZE], 0xee);      \
     } while (0)
     CHECK_WRITE(write_le16, 0x9281, 2);
     CHECK_WRITE(write_le32, 0xb4a39281, 4);

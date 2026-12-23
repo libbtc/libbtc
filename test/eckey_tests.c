@@ -21,19 +21,18 @@
  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  OTHER DEALINGS IN THE SOFTWARE.
- 
+
 */
 
-
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/ecc_key.h>
 
-#include "utest.h"
 #include <btc/utils.h>
+#include "utest.h"
 
 void test_eckey(void)
 {
@@ -75,7 +74,6 @@ void test_eckey(void)
     u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash, sig, outlen), true);
     int test = sizeof(pubkey.pubkey);
     u_assert_mem_eq(pubkey.pubkey, pubkey_rec.pubkey, sizeof(pubkey.pubkey));
-
 
     size_t size = 67;
     char str[67];

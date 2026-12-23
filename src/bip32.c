@@ -22,7 +22,6 @@
  * OTHER DEALINGS IN THE SOFTWARE.
  */
 
-
 #include <btc/bip32.h>
 
 #include <inttypes.h>
@@ -48,7 +47,6 @@ static void write_be(uint8_t* data, uint32_t x)
     data[2] = x >> 8;
     data[3] = x;
 }
-
 
 // read 4 big endian bytes
 static uint32_t read_be(const uint8_t* data)
@@ -198,13 +196,11 @@ bool btc_hdnode_private_ckd(btc_hdnode* inout, uint32_t i)
     return ret;
 }
 
-
 bool btc_hdnode_fill_public_key(btc_hdnode* node)
 {
     size_t outsize = BTC_ECKEY_COMPRESSED_LENGTH;
     return btc_ecc_get_pubkey(node->private_key, node->public_key, &outsize, true);
 }
-
 
 static bool btc_hdnode_serialize(const btc_hdnode* node, uint32_t version, char use_public, char* str, int strsize)
 {
@@ -233,18 +229,15 @@ static bool btc_hdnode_serialize(const btc_hdnode* node, uint32_t version, char 
     return ret > 0;
 }
 
-
 bool btc_hdnode_serialize_public(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
 {
     return btc_hdnode_serialize(node, chain->b58prefix_bip32_pubkey, 1, str, strsize);
 }
 
-
 bool btc_hdnode_serialize_private(const btc_hdnode* node, const btc_chainparams* chain, char* str, int strsize)
 {
     return btc_hdnode_serialize(node, chain->b58prefix_bip32_privkey, 0, str, strsize);
 }
-
 
 void btc_hdnode_get_hash160(const btc_hdnode* node, uint160 hash160_out)
 {
@@ -288,7 +281,6 @@ bool btc_hdnode_get_pub_hex(const btc_hdnode* node, char* str, size_t* strsize)
 
     return btc_pubkey_get_hex(&pubkey, str, strsize);
 }
-
 
 bool btc_hdnode_deserialize(const char* str, const btc_chainparams* chain, btc_hdnode* node)
 {

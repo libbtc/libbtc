@@ -27,8 +27,8 @@
 #ifndef __LIBBTC_HEADERSDB_H__
 #define __LIBBTC_HEADERSDB_H__
 
-#include "btc.h"
 #include "blockchain.h"
+#include "btc.h"
 #include "buffer.h"
 #include "chainparams.h"
 
@@ -37,34 +37,33 @@ LIBBTC_BEGIN_DECL
 /* headers database interface, flexible function pointers in
    order to support multiple backends
 */
-typedef struct btc_headers_db_interface_
-{
+typedef struct btc_headers_db_interface_ {
     /* init database handler */
     void* (*init)(const btc_chainparams* chainparams, bool inmem_only);
 
     /* deallocs database handler */
-    void (*free)(void *db);
+    void (*free)(void* db);
 
     /* loads database from filename */
-    bool (*load)(void *db, const char *filename);
+    bool (*load)(void* db, const char* filename);
 
     /* fill in blocklocator up to the tip */
-    void (*fill_blocklocator_tip)(void* db, vector *blocklocators);
+    void (*fill_blocklocator_tip)(void* db, vector* blocklocators);
 
     /* connect (append) a header */
-    btc_blockindex *(*connect_hdr)(void* db, struct const_buffer *buf, bool load_process, bool *connected);
+    btc_blockindex* (*connect_hdr)(void* db, struct const_buffer* buf, bool load_process, bool* connected);
 
     /* get the chain tip */
-    btc_blockindex* (*getchaintip)(void *db);
+    btc_blockindex* (*getchaintip)(void* db);
 
     /* disconnect the tip and return true if it was possible */
-    bool (*disconnect_tip)(void *db);
+    bool (*disconnect_tip)(void* db);
 
     /* check if we are using a pruned header db staring at a checkpoint */
-    bool (*has_checkpoint_start)(void *db);
+    bool (*has_checkpoint_start)(void* db);
 
     /* set that we are using a checkpoint as basepoint at given height with given hash */
-    void (*set_checkpoint_start)(void *db, uint256 hash, uint32_t height);
+    void (*set_checkpoint_start)(void* db, uint256 hash, uint32_t height);
 } btc_headers_db_interface;
 
 LIBBTC_END_DECL

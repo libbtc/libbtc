@@ -52,9 +52,9 @@ LIBBTC_API bool btc_privkey_verify_pubkey(btc_key* privkey, btc_pubkey* pubkey);
 
 // form a WIF encoded string from the given privkey, strsize_inout must contain the size of the buffer (at least 53 bytes)
 // returns false if the key is invalid or if the buffer is too small
-LIBBTC_API bool btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* chain, char *privkey_wif, size_t *strsize_inout);
+LIBBTC_API bool btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* chain, char* privkey_wif, size_t* strsize_inout);
 // WIFs of uncompressed keys are not supported and get refused
-LIBBTC_API bool btc_privkey_decode_wif(const char *privkey_wif, const btc_chainparams* chain, btc_key* privkey);
+LIBBTC_API bool btc_privkey_decode_wif(const char* privkey_wif, const btc_chainparams* chain, btc_key* privkey);
 
 LIBBTC_API void btc_pubkey_init(btc_pubkey* pubkey);
 
@@ -66,34 +66,34 @@ LIBBTC_API void btc_pubkey_cleanse(btc_pubkey* pubkey);
 // returns false (and a zeroed public key) if the private key is invalid
 LIBBTC_API bool btc_pubkey_from_key(const btc_key* privkey, btc_pubkey* pubkey_inout);
 
-//get the hash160 (single SHA256 + RIPEMD160)
+// get the hash160 (single SHA256 + RIPEMD160)
 LIBBTC_API void btc_pubkey_get_hash160(const btc_pubkey* pubkey, uint160 hash160);
 
-//get the hex representation of a pubkey
-//strsize must be at least 67 bytes for a compressed and 131 bytes for an uncompressed key (incl. NUL)
+// get the hex representation of a pubkey
+// strsize must be at least 67 bytes for a compressed and 131 bytes for an uncompressed key (incl. NUL)
 LIBBTC_API bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* strsize);
 
-//sign a 32byte message/hash and returns a DER encoded signature (through *sigout)
+// sign a 32byte message/hash and returns a DER encoded signature (through *sigout)
 LIBBTC_API bool btc_key_sign_hash(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen);
 
-//sign a 32byte message/hash and returns a 64 byte compact signature (through *sigout)
+// sign a 32byte message/hash and returns a 64 byte compact signature (through *sigout)
 LIBBTC_API bool btc_key_sign_hash_compact(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen);
 
-//sign a 32byte message/hash and returns a 64 byte compact signature (through *sigout) plus a recovery id (through *recid)
-LIBBTC_API bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen, int *recid);
+// sign a 32byte message/hash and returns a 64 byte compact signature (through *sigout) plus a recovery id (through *recid)
+LIBBTC_API bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen, int* recid);
 
 LIBBTC_API bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, int recid, btc_pubkey* pubkey);
 
-//verifies a DER encoded signature with given pubkey and return true if valid
+// verifies a DER encoded signature with given pubkey and return true if valid
 LIBBTC_API bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, unsigned char* sigder, int len);
 
-//encode an address, addrout must have room for BTC_ADDRESS_MAX_SIZE bytes
-//returns false (and an empty string) if the public key is malformed or can't be used for this type of address
-LIBBTC_API bool btc_pubkey_getaddr_p2sh_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
-LIBBTC_API bool btc_pubkey_getaddr_p2pkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
-LIBBTC_API bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
-//Taproot without scripts (BIP86): pubkey is the internal key, the address contains the tweaked key
-LIBBTC_API bool btc_pubkey_getaddr_p2tr(const btc_pubkey* pubkey, const btc_chainparams* chain, char *addrout);
+// encode an address, addrout must have room for BTC_ADDRESS_MAX_SIZE bytes
+// returns false (and an empty string) if the public key is malformed or can't be used for this type of address
+LIBBTC_API bool btc_pubkey_getaddr_p2sh_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char* addrout);
+LIBBTC_API bool btc_pubkey_getaddr_p2pkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char* addrout);
+LIBBTC_API bool btc_pubkey_getaddr_p2wpkh(const btc_pubkey* pubkey, const btc_chainparams* chain, char* addrout);
+// Taproot without scripts (BIP86): pubkey is the internal key, the address contains the tweaked key
+LIBBTC_API bool btc_pubkey_getaddr_p2tr(const btc_pubkey* pubkey, const btc_chainparams* chain, char* addrout);
 
 LIBBTC_END_DECL
 

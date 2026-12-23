@@ -27,8 +27,8 @@
 #ifndef __LIBBTC_HEADERSDB_FILE_H__
 #define __LIBBTC_HEADERSDB_FILE_H__
 
-#include "btc.h"
 #include "blockchain.h"
+#include "btc.h"
 #include "buffer.h"
 #include "chainparams.h"
 #include "headersdb.h"
@@ -36,36 +36,34 @@
 LIBBTC_BEGIN_DECL
 
 /* filebased headers database (including binary tree option for fast access)
-*/
-typedef struct btc_headers_db_
-{
-    FILE *headers_tree_file;
+ */
+typedef struct btc_headers_db_ {
+    FILE* headers_tree_file;
     bool read_write_file;
 
-    void *tree_root;
+    void* tree_root;
     bool use_binary_tree;
 
     unsigned int max_hdr_in_mem;
     btc_blockindex genesis;
-    btc_blockindex *chaintip;
-    btc_blockindex *chainbottom;
+    btc_blockindex* chaintip;
+    btc_blockindex* chainbottom;
 } btc_headers_db;
 
-btc_headers_db *btc_headers_db_new(const btc_chainparams* chainparams, bool inmem_only);
-void btc_headers_db_free(btc_headers_db *db);
+btc_headers_db* btc_headers_db_new(const btc_chainparams* chainparams, bool inmem_only);
+void btc_headers_db_free(btc_headers_db* db);
 
-bool btc_headers_db_load(btc_headers_db* db, const char *filename);
-btc_blockindex * btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buffer *buf, bool load_process, bool *connected);
+bool btc_headers_db_load(btc_headers_db* db, const char* filename);
+btc_blockindex* btc_headers_db_connect_hdr(btc_headers_db* db, struct const_buffer* buf, bool load_process, bool* connected);
 
-void btc_headers_db_fill_block_locator(btc_headers_db* db, vector *blocklocators);
+void btc_headers_db_fill_block_locator(btc_headers_db* db, vector* blocklocators);
 
-btc_blockindex * btc_headersdb_find(btc_headers_db* db, uint256 hash);
-btc_blockindex * btc_headersdb_getchaintip(btc_headers_db* db);
+btc_blockindex* btc_headersdb_find(btc_headers_db* db, uint256 hash);
+btc_blockindex* btc_headersdb_getchaintip(btc_headers_db* db);
 bool btc_headersdb_disconnect_tip(btc_headers_db* db);
 
 bool btc_headersdb_has_checkpoint_start(btc_headers_db* db);
 void btc_headersdb_set_checkpoint_start(btc_headers_db* db, uint256 hash, uint32_t height);
-
 
 // interface function pointer bindings
 // clang-format off: it takes the casts for multiplications

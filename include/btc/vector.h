@@ -46,8 +46,8 @@ LIBBTC_API bool vector_add(vector* vec, void* data);
 LIBBTC_API bool vector_remove(vector* vec, void* data);
 LIBBTC_API void vector_remove_idx(vector* vec, size_t idx);
 LIBBTC_API void vector_remove_range(vector* vec, size_t idx, size_t len);
-//!truncates (and frees) elements, or reserves memory for newsz elements
-//!growing does not change vec->len, use vector_add to append elements
+//! truncates (and frees) elements, or reserves memory for newsz elements
+//! growing does not change vec->len, use vector_add to append elements
 LIBBTC_API bool vector_resize(vector* vec, size_t newsz);
 
 LIBBTC_API ssize_t vector_find(vector* vec, void* data);

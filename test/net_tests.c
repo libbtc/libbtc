@@ -1,11 +1,11 @@
 #define _DEFAULT_SOURCE 1 /* for sigaction, which strict C99 hides on Linux */
 
-#include "utest.h"
 #include <btc/block.h>
 #include <btc/net.h>
-#include <btc/utils.h>
 #include <btc/serialize.h>
 #include <btc/tx.h>
+#include <btc/utils.h>
+#include "utest.h"
 
 #include <event2/event.h>
 
@@ -18,20 +18,20 @@ static struct {
     int blocks;
 } net_test;
 
-static void send_message(btc_node *node, const char *command, const void *data, uint32_t len)
+static void send_message(btc_node* node, const char* command, const void* data, uint32_t len)
 {
-    cstring *p2p_msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, command, data, len);
+    cstring* p2p_msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, command, data, len);
     btc_node_send(node, p2p_msg);
     cstr_free(p2p_msg, true);
 }
 
 /* getheaders and getblocks have the same format */
-static void send_locator_message(btc_node *node, const char *command)
+static void send_locator_message(btc_node* node, const char* command)
 {
-    vector *blocklocators = vector_new(1, NULL);
-    vector_add(blocklocators, (void *)node->nodegroup->chainparams->genesisblockhash);
+    vector* blocklocators = vector_new(1, NULL);
+    vector_add(blocklocators, (void*)node->nodegroup->chainparams->genesisblockhash);
 
-    cstring *msg = cstr_new_sz(256);
+    cstring* msg = cstr_new_sz(256);
     btc_p2p_msg_getheaders(blocklocators, NULL, msg);
     send_message(node, command, msg->str, msg->len);
 
@@ -39,13 +39,13 @@ static void send_locator_message(btc_node *node, const char *command)
     vector_free(blocklocators, true);
 }
 
-static void handshake_done(btc_node *node)
+static void handshake_done(btc_node* node)
 {
     net_test.handshakes++;
     send_locator_message(node, BTC_MSG_GETHEADERS);
 }
 
-static void postcmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buffer *buf)
+static void postcmd(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
 {
     if (strcmp(hdr->command, BTC_MSG_HEADERS) == 0) {
         uint32_t count;
@@ -60,7 +60,7 @@ static void postcmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buffer *b
         uint256 hash;
         uint32_t tx_count;
         size_t consumed = 0;
-        btc_tx *tx = btc_tx_new();
+        btc_tx* tx = btc_tx_new();
         if (btc_block_header_deserialize(&header, buf) &&
             btc_block_header_hash(&header, hash) &&
             memcmp(hash, node->nodegroup->chainparams->genesisblockhash, sizeof(hash)) == 0 &&
@@ -74,9 +74,9 @@ static void postcmd(btc_node *node, btc_p2p_msg_hdr *hdr, struct const_buffer *b
     }
 }
 
-static void add_node(btc_node_group *group, const char *ipport)
+static void add_node(btc_node_group* group, const char* ipport)
 {
-    btc_node *node = btc_node_new();
+    btc_node* node = btc_node_new();
     btc_node_set_ipport(node, ipport);
     btc_node_group_add_node(group, node);
 }
@@ -85,13 +85,13 @@ void test_net_basics_plus_download_block(void)
 {
     memset(&net_test, 0, sizeof(net_test));
 
-    btc_node_group *group = btc_node_group_new(NULL);
+    btc_node_group* group = btc_node_group_new(NULL);
     group->desired_amount_connected_nodes = 1;
     group->log_write_cb = net_write_log_printf;
     group->postcmd_cb = postcmd;
     group->handshake_done_cb = handshake_done;
 
-    test_peer *peer = test_peer_new(group->event_base, group->chainparams);
+    test_peer* peer = test_peer_new(group->event_base, group->chainparams);
     u_assert_int_eq(peer != NULL, true);
 
     /* the working node comes last: nodes that can't be reached must not prevent
@@ -108,7 +108,7 @@ void test_net_basics_plus_download_block(void)
 
     const int pongs = peer->pongs;
     test_peer_free(peer);
-    btc_node_group_free(group); //will also free the nodes structures from the heap
+    btc_node_group_free(group); // will also free the nodes structures from the heap
 
     u_assert_int_eq(net_test.handshakes, 1);
     u_assert_int_eq(net_test.headers, TEST_PEER_HEADERS);
@@ -121,7 +121,7 @@ void test_net_basics_plus_download_block(void)
 #include <sys/socket.h>
 #include <unistd.h>
 
-static void write_to_closed_socket_cb(evutil_socket_t fd, short event, void *ctx)
+static void write_to_closed_socket_cb(evutil_socket_t fd, short event, void* ctx)
 {
     (void)(fd);
     (void)(event);
@@ -129,7 +129,7 @@ static void write_to_closed_socket_cb(evutil_socket_t fd, short event, void *ctx
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0)
         return;
     close(fds[1]);
-    *(bool *)ctx = (write(fds[0], "x", 1) == -1);
+    *(bool*)ctx = (write(fds[0], "x", 1) == -1);
     close(fds[0]);
 }
 #endif
@@ -147,7 +147,7 @@ void test_net_sigpipe(void)
     bool write_failed = false;
     struct timeval now = {0, 0};
 
-    btc_node_group *group = btc_node_group_new(NULL);
+    btc_node_group* group = btc_node_group_new(NULL);
     event_base_once(group->event_base, -1, EV_TIMEOUT, write_to_closed_socket_cb, &write_failed, &now);
     btc_node_group_event_loop(group);
     btc_node_group_free(group);

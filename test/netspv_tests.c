@@ -1,9 +1,9 @@
-#include "utest.h"
 #include <btc/block.h>
 #include <btc/headersdb_file.h>
 #include <btc/net.h>
 #include <btc/netspv.h>
 #include <btc/utils.h>
+#include "utest.h"
 
 #include <event2/event.h>
 #include <unistd.h>
@@ -12,7 +12,8 @@
 
 /* Syncs the headers of one "headers" message from a local peer */
 
-static bool test_spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
+static bool test_spv_header_message_processed(struct btc_spv_client_* client, btc_node* node, btc_blockindex* newtip)
+{
     (void)node;
     (void)newtip;
     /* leave the event loop once this callback returns; nodes are disconnected in btc_spv_client_free */

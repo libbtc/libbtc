@@ -35,15 +35,14 @@
 LIBBTC_BEGIN_DECL
 
 /** Sighash version types */
-enum btc_sig_version
-{
+enum btc_sig_version {
     SIGVERSION_BASE = 0,
     SIGVERSION_WITNESS_V0 = 1,
 };
 
 /** Signature hash types/flags */
 enum {
-    SIGHASH_DEFAULT = 0, //only for Taproot, the same as SIGHASH_ALL, but the signature is one byte shorter
+    SIGHASH_DEFAULT = 0, // only for Taproot, the same as SIGHASH_ALL, but the signature is one byte shorter
     SIGHASH_ALL = 1,
     SIGHASH_NONE = 2,
     SIGHASH_SINGLE = 3,
@@ -219,38 +218,38 @@ typedef struct btc_script_op_ {
 // Maximum script length in bytes
 static const int MAX_SCRIPT_SIZE = 10000;
 
-//copy a script without the codeseperator ops
-//returns false if the script is empty or malformed (script_out is incomplete in that case)
+// copy a script without the codeseperator ops
+// returns false if the script is empty or malformed (script_out is incomplete in that case)
 bool btc_script_copy_without_op_codeseperator(const cstring* scriptin, cstring* scriptout);
 
 LIBBTC_API btc_script_op* btc_script_op_new(void);
 LIBBTC_API void btc_script_op_free(btc_script_op* script_op);
 void btc_script_op_free_cb(void* data);
-//!returns false if the script is empty or malformed, ops_out contains the valid operations up to that point
+//! returns false if the script is empty or malformed, ops_out contains the valid operations up to that point
 bool btc_script_get_ops(const cstring* script_in, vector* ops_out);
 
-//!doesn't recognize SegWit and Taproot scripts, btc_script_classify does
+//! doesn't recognize SegWit and Taproot scripts, btc_script_classify does
 LIBBTC_API enum btc_tx_out_type btc_script_classify_ops(const vector* ops);
-//!data_out (may be NULL) gets the hash or the key(s) in the script, for Taproot it is the output key (32 bytes)
+//! data_out (may be NULL) gets the hash or the key(s) in the script, for Taproot it is the output key (32 bytes)
 LIBBTC_API enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out);
 
 LIBBTC_API enum opcodetype btc_encode_op_n(const int n);
 LIBBTC_API void btc_script_append_op(cstring* script_in, enum opcodetype op);
 LIBBTC_API void btc_script_append_pushdata(cstring* script_in, const unsigned char* data, const size_t datalen);
 
-//!required_signatures must be between 1 and the amount of public keys (max. 16)
+//! required_signatures must be between 1 and the amount of public keys (max. 16)
 LIBBTC_API bool btc_script_build_multisig(cstring* script_in, const unsigned int required_signatures, const vector* pubkeys_chars);
 LIBBTC_API bool btc_script_build_p2pkh(cstring* script, const uint160 hash160);
 LIBBTC_API bool btc_script_build_p2wpkh(cstring* script, const uint160 hash160);
-//!version must be 0-16, the size of the program 2-40 bytes (20 or 32 bytes for version 0)
+//! version must be 0-16, the size of the program 2-40 bytes (20 or 32 bytes for version 0)
 LIBBTC_API bool btc_script_build_witnessprogram(cstring* script, const int version, const uint8_t* program, const size_t programlen);
 LIBBTC_API bool btc_script_build_p2sh(cstring* script_in, const uint160 hash160);
 LIBBTC_API bool btc_script_get_scripthash(const cstring* script_in, uint160 scripthash);
 
-LIBBTC_API const char * btc_tx_out_type_to_str(const enum btc_tx_out_type type);
+LIBBTC_API const char* btc_tx_out_type_to_str(const enum btc_tx_out_type type);
 
-//!program_out must have room for 40 bytes
-LIBBTC_API bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t *program_out, int *programm_len_out);
+//! program_out must have room for 40 bytes
+LIBBTC_API bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t* program_out, int* programm_len_out);
 
 LIBBTC_END_DECL
 

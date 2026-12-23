@@ -44,8 +44,8 @@ void test_tool(void)
     u_assert_int_eq(privkey_data[0] == btc_chainparams_main.b58prefix_secret_address, true);
 
     char privkey_hex_or_null[65];
-    utils_bin_to_hex(privkey_data+1, BTC_ECKEY_PKEY_LENGTH, privkey_hex_or_null);
-    u_assert_str_eq(privkeyhex,privkey_hex_or_null);
+    utils_bin_to_hex(privkey_data + 1, BTC_ECKEY_PKEY_LENGTH, privkey_hex_or_null);
+    u_assert_str_eq(privkeyhex, privkey_hex_or_null);
 
     size_t masterkeysize = 200;
     char masterkey[masterkeysize];
@@ -54,7 +54,7 @@ void test_tool(void)
 
     size_t extoutsize = 200;
     char extout[extoutsize];
-    const char *privkey = "xprv9s21ZrQH143K2JF8RafpqtKiTbsbaxEeUaMnNHsm5o6wCW3z8ySyH4UxFVSfZ8n7ESu7fgir8imbZKLYVBxFPND1pniTZ81vKfd45EHKX73";
+    const char* privkey = "xprv9s21ZrQH143K2JF8RafpqtKiTbsbaxEeUaMnNHsm5o6wCW3z8ySyH4UxFVSfZ8n7ESu7fgir8imbZKLYVBxFPND1pniTZ81vKfd45EHKX73";
 
     u_assert_int_eq(hd_derive(&btc_chainparams_main, privkey, "m/1", extout, extoutsize), true);
     u_assert_str_eq(extout, "xprv9tzRNW1ZnrURGVu66TgodMCdZfYms8dVapp4q24RswKY7hChXwrdnbyEFpfz26yVJh5h4zgBWiJ2nD8Qj3oGjjVNtyTFZFUrWQiYwwAfYdg");

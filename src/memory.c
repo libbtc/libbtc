@@ -25,7 +25,7 @@
 */
 
 #ifdef HAVE_MEMSET_S
-#  define __STDC_WANT_LIB_EXT1__ 1
+#define __STDC_WANT_LIB_EXT1__ 1
 #endif
 
 #include <btc/memory.h>
@@ -36,7 +36,7 @@
 
 void* btc_malloc_internal(size_t size);
 void* btc_calloc_internal(size_t count, size_t size);
-void* btc_realloc_internal(void *ptr, size_t size);
+void* btc_realloc_internal(void* ptr, size_t size);
 void btc_free_internal(void* ptr);
 
 static const btc_mem_mapper default_mem_mapper = {btc_malloc_internal, btc_calloc_internal, btc_realloc_internal, btc_free_internal};
@@ -62,7 +62,7 @@ void* btc_calloc(size_t count, size_t size)
     return current_mem_mapper.btc_calloc(count, size);
 }
 
-void* btc_realloc(void *ptr, size_t size)
+void* btc_realloc(void* ptr, size_t size)
 {
     return current_mem_mapper.btc_realloc(ptr, size);
 }
@@ -96,7 +96,7 @@ void* btc_calloc_internal(size_t count, size_t size)
     return result;
 }
 
-void* btc_realloc_internal(void *ptr, size_t size)
+void* btc_realloc_internal(void* ptr, size_t size)
 {
     void* result = realloc(ptr, size ? size : 1);
     if (!result)
@@ -110,19 +110,20 @@ void btc_free_internal(void* ptr)
 }
 
 /* erase memory in a way the compiler is not allowed to optimize away */
-volatile void *btc_mem_zero(volatile void *dst, size_t len)
+volatile void* btc_mem_zero(volatile void* dst, size_t len)
 {
     if (!dst || !len)
         return dst;
 #if defined(HAVE_MEMSET_S)
-    memset_s((void *)dst, len, 0, len);
+    memset_s((void*)dst, len, 0, len);
 #elif defined(__GNUC__) || defined(__clang__)
-    memset((void *)dst, 0, len);
+    memset((void*)dst, 0, len);
     /* the barrier claims to read the memory, so the memset is not a dead store */
     __asm__ __volatile__("" : : "r"(dst) : "memory");
 #else
-    volatile char *buf;
-    for (buf = (volatile char *)dst;  len;  buf[--len] = 0);
+    volatile char* buf;
+    for (buf = (volatile char*)dst; len; buf[--len] = 0)
+        ;
 #endif
     return dst;
 }

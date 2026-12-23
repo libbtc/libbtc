@@ -4,14 +4,14 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/chainparams.h>
-#include <btc/utils.h>
 #include <btc/protocol.h>
+#include <btc/utils.h>
 #include "utest.h"
 
 #include <event2/util.h>
@@ -19,8 +19,8 @@
 void test_protocol(void)
 {
     /* get new string buffer */
-    cstring *version_msg_cstr = cstr_new_sz(256);
-    cstring *inv_msg_cstr = cstr_new_sz(256);
+    cstring* version_msg_cstr = cstr_new_sz(256);
+    cstring* inv_msg_cstr = cstr_new_sz(256);
 
     struct sockaddr_in test_sa, test_sa_check;
     memset(&test_sa, 0, sizeof(test_sa));
@@ -37,8 +37,8 @@ void test_protocol(void)
     evutil_inet_pton(AF_INET6, "::1", &test_sa6.sin6_addr);
     btc_p2p_address ipv6Test;
     btc_p2p_address_init(&ipv6Test);
-    btc_addr_to_p2paddr((struct sockaddr *)&test_sa6, &ipv6Test);
-    btc_p2paddr_to_addr(&ipv6Test, (struct sockaddr *)&test_sa6_check);
+    btc_addr_to_p2paddr((struct sockaddr*)&test_sa6, &ipv6Test);
+    btc_p2paddr_to_addr(&ipv6Test, (struct sockaddr*)&test_sa6_check);
     memset(&i6buf, 0, 1024);
     u_assert_int_eq(test_sa6.sin6_port, test_sa6_check.sin6_port);
 
@@ -47,8 +47,8 @@ void test_protocol(void)
     btc_p2p_address_init(&fromAddr);
     btc_p2p_address toAddr;
     btc_p2p_address_init(&toAddr);
-    btc_addr_to_p2paddr((struct sockaddr *)&test_sa, &toAddr);
-    btc_p2paddr_to_addr(&toAddr, (struct sockaddr *)&test_sa_check);
+    btc_addr_to_p2paddr((struct sockaddr*)&test_sa, &toAddr);
+    btc_p2paddr_to_addr(&toAddr, (struct sockaddr*)&test_sa_check);
     u_assert_int_eq(test_sa.sin_port, test_sa_check.sin_port);
     evutil_inet_ntop(AF_INET, &test_sa_check.sin_addr, i6buf, 1024);
     u_assert_str_eq(i6buf, "10.0.0.1");
@@ -77,7 +77,7 @@ void test_protocol(void)
     btc_p2p_msg_version_ser(&version_msg, version_msg_cstr);
 
     /* create p2p message */
-    cstring *p2p_msg = btc_p2p_message_new((unsigned const char *)&btc_chainparams_main.netmagic, BTC_MSG_VERSION, version_msg_cstr->str, version_msg_cstr->len);
+    cstring* p2p_msg = btc_p2p_message_new((unsigned const char*)&btc_chainparams_main.netmagic, BTC_MSG_VERSION, version_msg_cstr->str, version_msg_cstr->len);
 
     struct const_buffer buf = {p2p_msg->str, p2p_msg->len};
     btc_p2p_msg_hdr hdr;
@@ -102,12 +102,11 @@ void test_protocol(void)
 
     /* getheaders */
     uint256 genesis_hash = {0x00, 0x00, 0x00, 0x00, 0x00, 0x19, 0xd6, 0x68, 0x9c, 0x08, 0x5a, 0xe1, 0x65, 0x83, 0x1e, 0x93, 0x4f, 0xf7, 0x63, 0xae, 0x46, 0xa2, 0xa6, 0xc1, 0x72, 0xb3, 0xf1, 0xb6, 0x0a, 0x8c, 0xe2, 0x6f};
-    vector *blocklocators = vector_new(1, NULL);
+    vector* blocklocators = vector_new(1, NULL);
     vector_add(blocklocators, genesis_hash);
-    cstring *getheader_msg = cstr_new_sz(256);
+    cstring* getheader_msg = cstr_new_sz(256);
     btc_p2p_msg_getheaders(blocklocators, NULL, getheader_msg);
-    p2p_msg = btc_p2p_message_new((unsigned const char *)&btc_chainparams_main.netmagic, BTC_MSG_GETHEADERS, getheader_msg->str, getheader_msg->len);
-
+    p2p_msg = btc_p2p_message_new((unsigned const char*)&btc_chainparams_main.netmagic, BTC_MSG_GETHEADERS, getheader_msg->str, getheader_msg->len);
 
     buf.p = p2p_msg->str;
     buf.len = p2p_msg->len;
@@ -115,14 +114,12 @@ void test_protocol(void)
     u_assert_str_eq(hdr.command, BTC_MSG_GETHEADERS);
     u_assert_int_eq(hdr.data_len, getheader_msg->len);
 
-
     uint256 hashstop_check;
-    vector *blocklocators_check = vector_new(1, free);
+    vector* blocklocators_check = vector_new(1, free);
     btc_p2p_deser_msg_getheaders(blocklocators_check, hashstop_check, &buf);
     u_assert_mem_eq(NULLHASH, hashstop_check, sizeof(hashstop_check));
-    uint8_t *hash_loc_0 = vector_idx(blocklocators_check, 0);
+    uint8_t* hash_loc_0 = vector_idx(blocklocators_check, 0);
     u_assert_mem_eq(genesis_hash, hash_loc_0, sizeof(genesis_hash));
-
 
     /* cleanup */
     cstr_free(getheader_msg, true);
@@ -130,4 +127,3 @@ void test_protocol(void)
     vector_free(blocklocators_check, true);
     cstr_free(p2p_msg, true);
 }
-

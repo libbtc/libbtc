@@ -21,7 +21,7 @@
  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  OTHER DEALINGS IN THE SOFTWARE.
- 
+
 */
 
 #include "libbtc-config.h"
@@ -192,7 +192,7 @@ static bool broadcast_timer_cb(btc_node* node, uint64_t* now)
 void broadcast_handshake_done(struct btc_node_* node)
 {
     char ipaddr[256];
-    struct sockaddr_in *ad = (struct sockaddr_in *) &node->addr;
+    struct sockaddr_in* ad = (struct sockaddr_in*)&node->addr;
     evutil_inet_ntop(node->addr.sa_family, &ad->sin_addr, ipaddr, sizeof(ipaddr));
 
     printf("Successfully connected to peer %d (%s)\n", node->nodeid, ipaddr);
@@ -268,7 +268,7 @@ void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct con
         }
     } else if (strcmp(hdr->command, BTC_MSG_GETDATA) == 0 && ((node->hints & (1 << 1)) != (1 << 1))) {
         ctx->getdata_from_peers++;
-        //only allow a single object in getdata for the broadcaster
+        // only allow a single object in getdata for the broadcaster
         uint32_t vsize;
         if (!deser_varlen(&vsize, buf) || vsize != 1) {
             btc_node_missbehave(node);
@@ -329,9 +329,9 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
 
     uint256 txhash;
     btc_tx_hash(tx, txhash);
-    char hexout[sizeof(txhash)*2+1];
+    char hexout[sizeof(txhash) * 2 + 1];
     utils_bin_to_hex(txhash, sizeof(txhash), hexout);
-    hexout[sizeof(txhash)*2] = 0;
+    hexout[sizeof(txhash) * 2] = 0;
     utils_reverse_hex(hexout, strlen(hexout));
     printf("Start broadcasting transaction: %s with timeout %d seconds\n", hexout, timeout);
     /* connect to the next node */
@@ -343,7 +343,7 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
     btc_node_group_event_loop(group);
 
     /* cleanup */
-    btc_node_group_free(group); //will also free the nodes structures from the heap
+    btc_node_group_free(group); // will also free the nodes structures from the heap
 
     printf("\n\nResult:\n=============\n");
     printf("Max nodes to connect to: %d\n", ctx.max_peers_to_connect);
@@ -352,12 +352,9 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
     printf("Requested from nodes: %d\n", ctx.getdata_from_peers);
     printf("Seen on other nodes: %d\n", ctx.found_on_non_inved_peers);
 
-    if (ctx.getdata_from_peers == 0)
-    {
+    if (ctx.getdata_from_peers == 0) {
         printf("\nError: The transaction was not requested by the informed nodes. This usually happens when the transaction has already been broadcasted\n");
-    }
-    else if (ctx.found_on_non_inved_peers == 0)
-    {
+    } else if (ctx.found_on_non_inved_peers == 0) {
         printf("\nError: The transaction was not relayed back. Your transaction is very likely invalid (or was already broadcased and picked up by an invalid node)\n");
     }
     return true;

@@ -21,7 +21,7 @@
  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  OTHER DEALINGS IN THE SOFTWARE.
- 
+
 */
 
 #include "libbtc-config.h"
@@ -46,7 +46,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 
 static struct option long_options[] =
     {
@@ -264,7 +263,7 @@ static bool sign_command(const btc_chainparams* chain, const char* txhex, const 
         error = "Missing tx-hex, or script-hex or prevouts (use -x, and -s or --prevouts)";
     else if (prevouts && (scripthex || amount))
         error = "The script and the amount are already in the prevouts (use either --prevouts, or -s and -a)";
-    else if (strlen(txhex) > 1024*100) //don't accept tx larger then 100kb
+    else if (strlen(txhex) > 1024 * 100) // don't accept tx larger then 100kb
         error = "tx too large (max 100kb)";
     else if (!(tx_data = parse_hex(txhex, strlen(txhex))) ||
              !btc_tx_deserialize((const unsigned char*)tx_data->str, tx_data->len, tx, &consumed, true) || consumed != tx_data->len)
@@ -303,18 +302,18 @@ int main(int argc, char* argv[])
 {
     int long_index = 0;
     int opt = 0;
-    char* pkey      = 0;
-    char* pubkey    = 0;
-    char* cmd       = 0;
-    char* keypath   = 0;
-    char* txhex     = 0;
+    char* pkey = 0;
+    char* pubkey = 0;
+    char* cmd = 0;
+    char* keypath = 0;
+    char* txhex = 0;
     char* scripthex = 0;
-    int inputindex  = 0;
+    int inputindex = 0;
     int sighashtype = -1; /* not set */
-    int64_t number  = 0;
+    int64_t number = 0;
     uint64_t amount = 0;
     bool has_amount = false;
-    char* prevouts  = 0;
+    char* prevouts = 0;
     const btc_chainparams* chain = &btc_chainparams_main;
 
     /* get arguments */
@@ -385,7 +384,7 @@ int main(int argc, char* argv[])
     if (!btc_ecc_start())
         return showError("Initializing the ECC context failed");
 
-    const char *pkey_error = "Missing extended key (use -p)";
+    const char* pkey_error = "Missing extended key (use -p)";
 
     if (strcmp(cmd, "pubfrompriv") == 0) {
         /* output compressed hex pubkey from hex privkey */
@@ -474,7 +473,7 @@ int main(int argc, char* argv[])
         size_t sizeout = 128;
         char newextkey[sizeout];
 
-        //check if we derive a range of keys
+        // check if we derive a range of keys
         unsigned int maxlen = 1024;
         int posanum = -1;
         int posbnum = -1;
@@ -483,44 +482,41 @@ int main(int argc, char* argv[])
         uint64_t to = 0;
 
         static char digits[] = "0123456789";
-        for (unsigned int i = 0; i<strlen(keypath); i++) {
+        for (unsigned int i = 0; i < strlen(keypath); i++) {
             if (i > maxlen) {
                 break;
             }
             if (posanum > -1 && posbnum == -1) {
                 if (keypath[i] == '-') {
-                    if (i-posanum >= 9) {
+                    if (i - posanum >= 9) {
                         break;
                     }
-                    posbnum = i+1;
+                    posbnum = i + 1;
                     char buf[9] = {0};
-                    memcpy (buf, &keypath[posanum], i-posanum);
+                    memcpy(buf, &keypath[posanum], i - posanum);
                     from = strtoull(buf, NULL, 10);
-                }
-                else if (!strchr(digits, keypath[i])) {
+                } else if (!strchr(digits, keypath[i])) {
                     posanum = -1;
                     break;
                 }
-            }
-            else if (posanum > -1 && posbnum > -1) {
+            } else if (posanum > -1 && posbnum > -1) {
                 if (keypath[i] == ']' || keypath[i] == ')') {
-                    if (i-posbnum >= 9) {
+                    if (i - posbnum >= 9) {
                         break;
                     }
                     char buf[9] = {0};
-                    memcpy (buf, &keypath[posbnum], i-posbnum);
+                    memcpy(buf, &keypath[posbnum], i - posbnum);
                     to = strtoull(buf, NULL, 10);
-                    end = i+1;
+                    end = i + 1;
                     break;
-                }
-                else if (!strchr(digits, keypath[i])) {
+                } else if (!strchr(digits, keypath[i])) {
                     posbnum = -1;
                     posanum = -1;
                     break;
                 }
             }
             if (keypath[i] == '[' || keypath[i] == '(') {
-                posanum = i+1;
+                posanum = i + 1;
             }
         }
 
@@ -537,8 +533,7 @@ int main(int argc, char* argv[])
                 if (!derived)
                     return showError("Deriving child key failed\n");
             }
-        }
-        else {
+        } else {
             if (!hd_derive(chain, pkey, keypath, newextkey, sizeout) ||
                 !hd_print_node(chain, newextkey))
                 return showError("Deriving child key failed\n");
@@ -547,9 +542,8 @@ int main(int argc, char* argv[])
     } else if (strcmp(cmd, "sign") == 0) {
         if (!sign_command(chain, txhex, scripthex, has_amount ? &amount : NULL, prevouts, inputindex, sighashtype, pkey))
             return 1;
-    }
-    else if (strcmp(cmd, "comp2der") == 0) {
-        if(!scripthex || strlen(scripthex) != 128) {
+    } else if (strcmp(cmd, "comp2der") == 0) {
+        if (!scripthex || strlen(scripthex) != 128) {
             return showError("Missing signature or invalid length (use hex, 128 chars == 64 bytes)\n");
         }
 
@@ -563,11 +557,10 @@ int main(int argc, char* argv[])
 
         if (outlen != 64 || !btc_ecc_compact_to_der_normalized(sig_comp, sigder, &sigderlen))
             return showError("Invalid signature");
-        char hexbuf[sizeof(sigder)*2 + 1];
+        char hexbuf[sizeof(sigder) * 2 + 1];
         utils_bin_to_hex(sigder, sigderlen, hexbuf);
         printf("DER: %s\n", hexbuf);
-    }
-    else if (strcmp(cmd, "bip32maintotest") == 0) {
+    } else if (strcmp(cmd, "bip32maintotest") == 0) {
         if (!pkey)
             return showError(pkey_error);
         btc_hdnode node;
@@ -585,11 +578,9 @@ int main(int argc, char* argv[])
         printf("xpub: %s\n", extkey);
         btc_mem_zero(extkey, sizeof(extkey));
         btc_mem_zero(&node, sizeof(node));
-    }
-    else {
+    } else {
         return showError("Unknown command");
     }
-
 
     btc_ecc_stop();
 

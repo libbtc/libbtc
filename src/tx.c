@@ -64,7 +64,7 @@ void btc_tx_in_free(btc_tx_in* tx_in)
     btc_free(tx_in);
 }
 
-//callback for vector free function
+// callback for vector free function
 void btc_tx_in_free_cb(void* data)
 {
     if (!data)
@@ -94,7 +94,6 @@ btc_tx_in* btc_tx_in_new(void)
     return tx_in;
 }
 
-
 void btc_tx_out_free(btc_tx_out* tx_out)
 {
     if (!tx_out)
@@ -110,7 +109,6 @@ void btc_tx_out_free(btc_tx_out* tx_out)
     btc_free(tx_out);
 }
 
-
 void btc_tx_out_free_cb(void* data)
 {
     if (!data)
@@ -120,7 +118,6 @@ void btc_tx_out_free_cb(void* data)
     btc_tx_out_free(tx_out);
 }
 
-
 btc_tx_out* btc_tx_out_new(void)
 {
     btc_tx_out* tx_out;
@@ -128,7 +125,6 @@ btc_tx_out* btc_tx_out_new(void)
 
     return tx_out;
 }
-
 
 void btc_tx_free(btc_tx* tx)
 {
@@ -144,7 +140,6 @@ void btc_tx_free(btc_tx* tx)
     btc_free(tx);
 }
 
-
 btc_tx* btc_tx_new(void)
 {
     btc_tx* tx;
@@ -155,7 +150,6 @@ btc_tx* btc_tx_new(void)
     tx->locktime = 0;
     return tx;
 }
-
 
 bool btc_tx_in_deserialize(btc_tx_in* tx_in, struct const_buffer* buf)
 {
@@ -200,7 +194,7 @@ static bool btc_tx_deserialize_witness(btc_tx_in* tx_in, struct const_buffer* bu
         cstring* witness_item = NULL;
         if (!deser_varstr(&witness_item, buf))
             return false;
-        vector_add(tx_in->witness_stack, witness_item); //vector is responsible for freeing the items memory
+        vector_add(tx_in->witness_stack, witness_item); // vector is responsible for freeing the items memory
     }
     return true;
 }
@@ -211,7 +205,7 @@ int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inlen, btc_tx*
     if (consumed_length)
         *consumed_length = 0;
 
-    //tx needs to be initialized
+    // tx needs to be initialized
     if (!deser_s32(&tx->version, &buf))
         return false;
 
@@ -307,13 +301,13 @@ void btc_tx_out_serialize(cstring* s, const btc_tx_out* tx_out)
     ser_varstr(s, tx_out->script_pubkey);
 }
 
-bool btc_tx_has_witness(const btc_tx *tx)
+bool btc_tx_has_witness(const btc_tx* tx)
 {
     if (!tx->vin)
         return false;
 
     for (size_t i = 0; i < tx->vin->len; i++) {
-        btc_tx_in *tx_in = vector_idx(tx->vin, i);
+        btc_tx_in* tx_in = vector_idx(tx->vin, i);
         if (tx_in->witness_stack != NULL && tx_in->witness_stack->len > 0) {
             return true;
         }
@@ -372,7 +366,7 @@ void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness)
                 size_t stack_len = tx_in->witness_stack ? tx_in->witness_stack->len : 0;
                 ser_varlen(s, stack_len);
                 for (size_t j = 0; j < stack_len; j++) {
-                    cstring *item = vector_idx(tx_in->witness_stack, j);
+                    cstring* item = vector_idx(tx_in->witness_stack, j);
                     ser_varstr(s, item);
                 }
             }
@@ -387,11 +381,9 @@ void btc_tx_hash(const btc_tx* tx, uint256 hashout)
     cstring* txser = cstr_new_sz(1024);
     btc_tx_serialize(txser, tx, false);
 
-
     btc_hash((const uint8_t*)txser->str, txser->len, hashout);
     cstr_free(txser, true);
 }
-
 
 void btc_tx_in_copy(btc_tx_in* dest, const btc_tx_in* src)
 {
@@ -412,13 +404,12 @@ void btc_tx_in_copy(btc_tx_in* dest, const btc_tx_in* src)
     else {
         dest->witness_stack = vector_new(src->witness_stack->len, btc_tx_in_witness_stack_free_cb);
         for (unsigned int i = 0; i < src->witness_stack->len; i++) {
-            cstring *witness_item = vector_idx(src->witness_stack, i);
-            cstring *item_cpy = cstr_new_cstr(witness_item);
+            cstring* witness_item = vector_idx(src->witness_stack, i);
+            cstring* item_cpy = cstr_new_cstr(witness_item);
             vector_add(dest->witness_stack, item_cpy);
         }
     }
 }
-
 
 void btc_tx_out_copy(btc_tx_out* dest, const btc_tx_out* src)
 {
@@ -433,7 +424,6 @@ void btc_tx_out_copy(btc_tx_out* dest, const btc_tx_out* src)
                         src->script_pubkey->len);
     }
 }
-
 
 void btc_tx_copy(btc_tx* dest, const btc_tx* src)
 {
@@ -628,7 +618,7 @@ static bool sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int
         /* Only lock-in the txout payee at same index as txin */
         unsigned int n_out = in_num;
         if (n_out >= tx_tmp->vout->len) {
-            //TODO: set error code
+            // TODO: set error code
             ret = false;
             goto out;
         }
@@ -807,7 +797,7 @@ bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_outputs, con
     return sighash_taproot(tx, spent_outputs, cache, index, hashtype, leaf, codesep_pos, hash);
 }
 
-bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, const size_t datalen)
+bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t* data, const size_t datalen)
 {
     if (datalen > 80 || amount < 0)
         return false;
@@ -815,7 +805,7 @@ bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, 
     btc_tx_out* tx_out = btc_tx_out_new();
 
     tx_out->script_pubkey = cstr_new_sz(1024);
-    btc_script_append_op(tx_out->script_pubkey , OP_RETURN);
+    btc_script_append_op(tx_out->script_pubkey, OP_RETURN);
     btc_script_append_pushdata(tx_out->script_pubkey, (unsigned char*)data, datalen);
 
     tx_out->value = amount;
@@ -825,7 +815,7 @@ bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t *data, 
     return true;
 }
 
-bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t *puzzle, const size_t puzzlelen)
+bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t* puzzle, const size_t puzzlelen)
 {
     /* OP_HASH256 results in 32 bytes, anything else could never be spent */
     if (puzzlelen != BTC_HASH_LENGTH || amount < 0)
@@ -834,9 +824,9 @@ bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t *puzz
     btc_tx_out* tx_out = btc_tx_out_new();
 
     tx_out->script_pubkey = cstr_new_sz(1024);
-    btc_script_append_op(tx_out->script_pubkey , OP_HASH256);
+    btc_script_append_op(tx_out->script_pubkey, OP_HASH256);
     btc_script_append_pushdata(tx_out->script_pubkey, (unsigned char*)puzzle, puzzlelen);
-    btc_script_append_op(tx_out->script_pubkey , OP_EQUAL);
+    btc_script_append_op(tx_out->script_pubkey, OP_EQUAL);
     tx_out->value = amount;
 
     vector_add(tx->vout, tx_out);
@@ -877,7 +867,6 @@ bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t am
     vector_add(tx->vout, tx_out);
     return true;
 }
-
 
 bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160)
 {
@@ -935,29 +924,23 @@ bool btc_tx_is_coinbase(btc_tx* tx)
     return false;
 }
 
-const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result) {
+const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result)
+{
     if (result == BTC_SIGN_OK) {
         return "OK";
-    }
-    else if (result == BTC_SIGN_INVALID_TX_OR_SCRIPT) {
+    } else if (result == BTC_SIGN_INVALID_TX_OR_SCRIPT) {
         return "INVALID_TX_OR_SCRIPT";
-    }
-    else if (result == BTC_SIGN_INPUTINDEX_OUT_OF_RANGE) {
+    } else if (result == BTC_SIGN_INPUTINDEX_OUT_OF_RANGE) {
         return "INPUTINDEX_OUT_OF_RANGE";
-    }
-    else if (result == BTC_SIGN_INVALID_KEY) {
+    } else if (result == BTC_SIGN_INVALID_KEY) {
         return "INVALID_KEY";
-    }
-    else if (result == BTC_SIGN_NO_KEY_MATCH) {
+    } else if (result == BTC_SIGN_NO_KEY_MATCH) {
         return "NO_KEY_MATCH";
-    }
-    else if (result == BTC_SIGN_UNKNOWN_SCRIPT_TYPE) {
+    } else if (result == BTC_SIGN_UNKNOWN_SCRIPT_TYPE) {
         return "SIGN_UNKNOWN_SCRIPT_TYPE";
-    }
-    else if (result == BTC_SIGN_SIGHASH_FAILED) {
+    } else if (result == BTC_SIGN_SIGHASH_FAILED) {
         return "SIGHASH_FAILED";
-    }
-    else if (result == BTC_SIGN_FAILED) {
+    } else if (result == BTC_SIGN_FAILED) {
         return "SIGN_FAILED";
     }
     return "UNKOWN";
@@ -968,7 +951,8 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result) {
 
 /* any_script: also sign if the key doesn't match or if the type of the script is unknown, see btc_tx_sign_input
    cache may be NULL */
-static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, bool any_script, const btc_tx_sighash_cache *cache, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len_out) {
+static enum btc_tx_sign_result sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, bool any_script, const btc_tx_sighash_cache* cache, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len_out)
+{
     if (!tx_in_out || !tx_in_out->vin || !script) {
         return BTC_SIGN_INVALID_TX_OR_SCRIPT;
     }
@@ -991,11 +975,11 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
     }
     enum btc_tx_sign_result res = BTC_SIGN_OK;
 
-    cstring *script_sign = cstr_new_cstr(script); //copy the script because we may modify it
-    btc_tx_in *tx_in = vector_idx(tx_in_out->vin, inputindex);
-    vector *script_pushes = vector_new(1, btc_free);
+    cstring* script_sign = cstr_new_cstr(script); // copy the script because we may modify it
+    btc_tx_in* tx_in = vector_idx(tx_in_out->vin, inputindex);
+    vector* script_pushes = vector_new(1, btc_free);
 
-    cstring *witness_set_scriptsig = NULL; //required in order to set the P2SH-P2WPKH scriptSig
+    cstring* witness_set_scriptsig = NULL; // required in order to set the P2SH-P2WPKH scriptSig
     enum btc_tx_out_type type = btc_script_classify(script, script_pushes);
     enum btc_sig_version sig_version = SIGVERSION_BASE;
     if (type == BTC_TX_WITNESS_V1_TAPROOT) {
@@ -1007,20 +991,20 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
     if (type == BTC_TX_SCRIPTHASH) {
         // p2sh script, need the redeem script
         // the only one we can create on our own is the p2sh-p2wpkh of the given key
-        cstring *redeem_script = cstr_new_sz(22);
+        cstring* redeem_script = cstr_new_sz(22);
         uint160 keyhash, redeem_script_hash;
         btc_pubkey_get_hash160(&pubkey, keyhash);
         btc_script_build_p2wpkh(redeem_script, keyhash);
         btc_script_get_scripthash(redeem_script, redeem_script_hash);
         cstr_free(redeem_script, true);
         if (script_pushes->len != 1 || memcmp(vector_idx(script_pushes, 0), redeem_script_hash, sizeof(uint160)) != 0) {
-            res = BTC_SIGN_NO_KEY_MATCH; //sign anyways
+            res = BTC_SIGN_NO_KEY_MATCH; // sign anyways
         }
 
         vector_free(script_pushes, true);
         script_pushes = vector_new(1, btc_free);
         type = BTC_TX_WITNESS_V0_PUBKEYHASH;
-        uint8_t *hash160 = btc_calloc(1, 20);
+        uint8_t* hash160 = btc_calloc(1, 20);
         btc_pubkey_get_hash160(&pubkey, hash160);
         vector_add(script_pushes, hash160);
 
@@ -1036,26 +1020,24 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
         // check if given private key matches the script
         uint160 hash160;
         btc_pubkey_get_hash160(&pubkey, hash160);
-        uint160 *hash160_in_script = vector_idx(script_pushes, 0);
+        uint160* hash160_in_script = vector_idx(script_pushes, 0);
         if (memcmp(hash160_in_script, hash160, sizeof(hash160)) != 0) {
-            res = BTC_SIGN_NO_KEY_MATCH; //sign anyways
+            res = BTC_SIGN_NO_KEY_MATCH; // sign anyways
         }
-    }
-    else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH && script_pushes->len == 1) {
-        uint160 *hash160_in_script = vector_idx(script_pushes, 0);
+    } else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH && script_pushes->len == 1) {
+        uint160* hash160_in_script = vector_idx(script_pushes, 0);
         sig_version = SIGVERSION_WITNESS_V0;
 
         // check if given private key matches the script
         uint160 hash160;
         btc_pubkey_get_hash160(&pubkey, hash160);
         if (memcmp(hash160_in_script, hash160, sizeof(hash160)) != 0) {
-            res = BTC_SIGN_NO_KEY_MATCH; //sign anyways
+            res = BTC_SIGN_NO_KEY_MATCH; // sign anyways
         }
 
         cstr_resize(script_sign, 0);
         btc_script_build_p2pkh(script_sign, *hash160_in_script);
-    }
-    else {
+    } else {
         // unknown script, however, still try to create a signature (don't apply though)
         res = BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
     }
@@ -1068,7 +1050,7 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
 
     uint256 hash;
     memset(hash, 0, sizeof(hash));
-    if(!sighash(tx_in_out, script_sign, inputindex, sighashtype, amount, sig_version, cache, hash)) {
+    if (!sighash(tx_in_out, script_sign, inputindex, sighashtype, amount, sig_version, cache, hash)) {
         cstr_free(witness_set_scriptsig, true);
         cstr_free(script_sign, true);
         return BTC_SIGN_SIGHASH_FAILED;
@@ -1087,7 +1069,7 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
         return BTC_SIGN_FAILED;
     }
     sigder_plus_hashtype[sigderlen] = sighashtype;
-    sigderlen+=1; //+hashtype
+    sigderlen += 1; //+hashtype
     if (sigcompact_out) {
         memcpy(sigcompact_out, sig, siglen);
     }
@@ -1122,8 +1104,7 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
         // apply pubkey
         ser_varlen(tx_in->script_sig, pubkey.compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
         ser_bytes(tx_in->script_sig, pubkey.pubkey, pubkey.compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
-    }
-    else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH) {
+    } else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH) {
         // the script sig stays empty for native witness programs
         if (witness_set_scriptsig) {
             // apend the script sig in case of P2SH-P2WPKH
@@ -1137,8 +1118,7 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
 
         witness_item = cstr_new_buf(pubkey.pubkey, pubkey.compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
         vector_add(tx_in->witness_stack, witness_item);
-    }
-    else {
+    } else {
         // append nothing
         res = BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
     }
@@ -1146,7 +1126,8 @@ static enum btc_tx_sign_result sign_input(btc_tx *tx_in_out, const cstring *scri
     return res;
 }
 
-enum btc_tx_sign_result btc_tx_sign_input(btc_tx *tx_in_out, const cstring *script, uint64_t amount, const btc_key *privkey, int inputindex, int sighashtype, uint8_t *sigcompact_out, uint8_t *sigder_out, int *sigder_len_out) {
+enum btc_tx_sign_result btc_tx_sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len_out)
+{
     return sign_input(tx_in_out, script, amount, privkey, inputindex, sighashtype, true, NULL, sigcompact_out, sigder_out, sigder_len_out);
 }
 

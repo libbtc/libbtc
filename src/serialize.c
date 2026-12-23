@@ -3,8 +3,8 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.
  */
 
-#include <btc/cstr.h>
 #include <btc/serialize.h>
+#include <btc/cstr.h>
 
 #include <string.h>
 
@@ -290,7 +290,6 @@ int deser_varlen_file(uint32_t* lo, FILE* file, uint8_t* rawdata, size_t* buflen
 
     return varlen_decode(lo, c, data);
 }
-
 
 int deser_str(char* so, struct const_buffer* buf, size_t maxlen)
 {

@@ -29,7 +29,6 @@
 #include <stdint.h>
 #include <string.h>
 
-
 #include <btc/block.h>
 #include <btc/hash.h>
 

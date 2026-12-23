@@ -1246,7 +1246,8 @@ void test_taproot_tree_errors(void)
 
     /* BIP341: H is the point with SHA256 of the uncompressed point G as X */
     u_assert_int_eq(bytes_from_hex(point, 65, "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-                                              "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"), 1);
+                                              "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"),
+                    1);
     btc_hash_sngl_sha256(point, sizeof(point), hash);
     u_assert_mem_eq(btc_taproot_unspendable_key, hash, 32);
     u_assert_int_eq(btc_ecc_verify_xonly_pubkey(btc_taproot_unspendable_key), true);

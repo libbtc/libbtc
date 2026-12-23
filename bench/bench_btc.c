@@ -504,7 +504,8 @@ static void bench_transactions(void)
             d.tx = btc_tx_new();
             d.spent_outputs = make_spent_outputs(taproot ? p2tr : p2wpkh, d.inputs);
             bench_check(btc_tx_deserialize(d.raw, d.rawlen, d.tx, NULL, true) &&
-                        btc_tx_sighash_cache_init(&d.cache, d.tx, d.spent_outputs), "preparing the transaction failed");
+                            btc_tx_sighash_cache_init(&d.cache, d.tx, d.spent_outputs),
+                        "preparing the transaction failed");
             if (taproot) {
                 snprintf(name, sizeof(name), "sighash_taproot_%uin", d.inputs);
                 bench_run(name, do_sighash_taproot, &d, 0);

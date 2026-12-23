@@ -4,18 +4,17 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
-#include <btc/ctaes.h>
 #include <btc/aes256_cbc.h>
+#include <btc/ctaes.h>
 #include <btc/utils.h>
 #include "utest.h"
 
-struct nist_aes_test_vector
-{
+struct nist_aes_test_vector {
     char key[65];
     char iv[33];
     char in[33];
@@ -278,8 +277,7 @@ static const struct nist_aes_test_vector nist_aes_test_vectors_encrypt[] = {
     {"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8", "00000000000000000000000000000000", "00000000000000000000000000000000", "1f8a8133aa8ccf70e2bd3285831ca6b7"},
     {"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc", "00000000000000000000000000000000", "00000000000000000000000000000000", "27936bd27fb1468fc8b48bc483321725"},
     {"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe", "00000000000000000000000000000000", "00000000000000000000000000000000", "b07d4f3e2cd2ef2eb545980754dfea0f"},
-    {"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "00000000000000000000000000000000", "00000000000000000000000000000000", "4bf85f1b5d54adbc307b0a048389adcb"}
-};
+    {"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "00000000000000000000000000000000", "00000000000000000000000000000000", "4bf85f1b5d54adbc307b0a048389adcb"}};
 
 static const struct nist_aes_test_vector nist_aes_test_vectors_decrypt[] = {
     {"8000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000", "e35a6dcb19b201a01ebcfa8aa22b5759", "00000000000000000000000000000000"},
@@ -547,7 +545,6 @@ void test_aes(void)
 
     unsigned int i;
     for (i = 0; i < (sizeof(nist_aes_test_vectors_encrypt) / sizeof(nist_aes_test_vectors_encrypt[0])); i++) {
-
         struct nist_aes_test_vector tv = nist_aes_test_vectors_encrypt[i];
 
         int outlen_key;
@@ -573,7 +570,6 @@ void test_aes(void)
     }
 
     for (i = 0; i < (sizeof(nist_aes_test_vectors_decrypt) / sizeof(nist_aes_test_vectors_decrypt[0])); i++) {
-
         struct nist_aes_test_vector tv = nist_aes_test_vectors_decrypt[i];
 
         int outlen_key;
@@ -594,7 +590,7 @@ void test_aes(void)
 
         char hexout[128];
         utils_bin_to_hex(ciphertext_bin, outlen_cipthertext, hexout);
-        
+
         u_assert_str_eq(tv.out, hexout);
     }
 }

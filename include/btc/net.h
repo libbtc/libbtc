@@ -44,7 +44,7 @@ enum NODE_STATE {
     NODE_ERRORED = (1 << 2),
     NODE_TIMEOUT = (1 << 3),
     NODE_HEADERSYNC = (1 << 4),
-    NODE_BLOCKSYNC	= (1 << 5),
+    NODE_BLOCKSYNC = (1 << 5),
     NODE_MISSBEHAVED = (1 << 6),
     NODE_DISCONNECTED = (1 << 7),
     NODE_DISCONNECTED_FROM_REMOTE_PEER = (1 << 8),
@@ -157,7 +157,7 @@ LIBBTC_API void btc_node_connection_state_changed(btc_node* node);
 /* DNS */
 /* =================================== */
 
-LIBBTC_API bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group *group, const char *ips);
+LIBBTC_API bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group* group, const char* ips);
 LIBBTC_API int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int family);
 
 LIBBTC_END_DECL

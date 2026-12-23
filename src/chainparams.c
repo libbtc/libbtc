@@ -66,7 +66,6 @@ const btc_chainparams btc_chainparams_regtest = {
     {0},
 };
 
-
 const btc_checkpoint btc_mainnet_checkpoint_array[] = {
     {0, "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f", 1231006505, 0x1d00ffff},
     {20160, "000000000f1aef56190aee63d33a373e6487132d522ff4cd98ccfc96566d461e", 1248481816, 0x1d00ffff},

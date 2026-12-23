@@ -6,8 +6,8 @@
 
 #include <btc/bip32.h>
 
-#include "utest.h"
 #include <btc/utils.h>
+#include "utest.h"
 
 void test_bip32(void)
 {
@@ -52,7 +52,6 @@ void test_bip32(void)
     memset(&node3.private_key, 0, 32);
     u_assert_mem_eq(&node2, &node3, sizeof(btc_hdnode));
 
-
     /* [Chain m/0'] */
     char path0[] = "m/0'";
     btc_hd_generate_key(&node, path0, private_key_master, chain_code_master, false);
@@ -84,7 +83,6 @@ void test_bip32(void)
     memcpy(&node3, &node, sizeof(btc_hdnode));
     memset(&node3.private_key, 0, 32);
     u_assert_mem_eq(&node2, &node3, sizeof(btc_hdnode));
-
 
     /* [Chain m/0'/1] */
     char path1[] = "m/0'/1";
@@ -205,7 +203,6 @@ void test_bip32(void)
     memset(&node3.private_key, 0, 32);
     u_assert_mem_eq(&node2, &node3, sizeof(btc_hdnode));
 
-
     char str_pub_ckd[] = "xpub6LTiQPFh8tFrK56BQXuYcyam39cTXsBvudjQ7NM4EyRABPKapbm9dNe7aYQ6VNDzYHmhZYde5Pv8a6vTeQcfG3g1s7S8g1otXsK8d4qGyLs";
 
     r = btc_hdnode_deserialize(str_pub_ckd, &btc_chainparams_main, &node4);
@@ -214,10 +211,8 @@ void test_bip32(void)
     btc_hdnode_serialize_public(&node4, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str, "xpub6Mf5jT2qB3v8YP8frMBbgQ9L79UF6zXzdYbUSAwzezhEQep8w3GfBrbFGquW7T4PQXvmRh8DFEJFbm6qgsJXmT4FjNgrJL2m6YuKJRbsgUa");
 
-
-    r = btc_hdnode_public_ckd(&node4, 0x80000000 + 1); //try deriving a hardened key (= must fail)
+    r = btc_hdnode_public_ckd(&node4, 0x80000000 + 1); // try deriving a hardened key (= must fail)
     u_assert_int_eq(r, false);
-
 
     char str_pub_ckd_tn[] = "tprv8ZgxMBicQKsPd7Uf69XL1XwhmjHopUGep8GuEiJDZmbQz6o58LninorQAfcKZWARbtRtfnLcJ5MQ2AtHcQJCCRUcMRvmDUjyEmNUWwx8UbK";
 
@@ -237,9 +232,9 @@ void test_bip32(void)
     btc_hdnode_serialize_public(&node4, &btc_chainparams_test, str, sizeof(str));
     u_assert_str_eq(str, "tpubD8MQJFN9LVzG8pktwoQ7ApWWKLfUUhonQkeXe8gqi9tFMtMdC34g6Ntj5K6V1hdzR3to2z7dGnQbXaoZSsFkVky7TFWZjmC9Ez4Gog6ujaD");
 
-    btc_hdnode *nodeheap;
+    btc_hdnode* nodeheap;
     nodeheap = btc_hdnode_new();
-    btc_hdnode *nodeheap_copy = btc_hdnode_copy(nodeheap);
+    btc_hdnode* nodeheap_copy = btc_hdnode_copy(nodeheap);
 
     u_assert_int_eq(memcmp(nodeheap->private_key, nodeheap_copy->private_key, 32), 0);
     u_assert_int_eq(memcmp(nodeheap->public_key, nodeheap_copy->public_key, 33), 0);

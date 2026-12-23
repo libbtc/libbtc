@@ -24,10 +24,10 @@
 
  */
 
+#include <btc/wallet.h>
 #include <btc/base58.h>
 #include <btc/blockchain.h>
 #include <btc/serialize.h>
-#include <btc/wallet.h>
 #include <btc/utils.h>
 
 #include <assert.h>
@@ -38,9 +38,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #ifndef _MSC_VER
-#  include <unistd.h>
+#include <unistd.h>
 #endif
-
 
 #include <search.h>
 
@@ -55,17 +54,16 @@ uint8_t WALLET_DB_REC_TYPE_TX = 2;
 static const unsigned char file_hdr_magic[4] = {0xA8, 0xF0, 0x11, 0xC5}; /* header magic */
 static const uint32_t current_version = 1;
 
-
 /* ====================== */
 /* compare btree callback */
 /* ====================== */
-int btc_wallet_hdnode_compare(const void *l, const void *r)
+int btc_wallet_hdnode_compare(const void* l, const void* r)
 {
-    const btc_wallet_hdnode *lm = l;
-    const btc_wallet_hdnode *lr = r;
+    const btc_wallet_hdnode* lm = l;
+    const btc_wallet_hdnode* lr = r;
 
-    uint8_t *pubkeyA = (uint8_t *)lm->pubkeyhash;
-    uint8_t *pubkeyB = (uint8_t *)lr->pubkeyhash;
+    uint8_t* pubkeyA = (uint8_t*)lm->pubkeyhash;
+    uint8_t* pubkeyB = (uint8_t*)lr->pubkeyhash;
 
     /* byte per byte compare */
     /* TODO: switch to memcmp */
@@ -81,13 +79,13 @@ int btc_wallet_hdnode_compare(const void *l, const void *r)
     return 0;
 }
 
-int btc_wtx_compare(const void *l, const void *r)
+int btc_wtx_compare(const void* l, const void* r)
 {
-    const btc_wtx *lm = l;
-    const btc_wtx *lr = r;
+    const btc_wtx* lm = l;
+    const btc_wtx* lr = r;
 
-    uint8_t *hashA = (uint8_t *)lm->tx_hash_cache;
-    uint8_t *hashB = (uint8_t *)lr->tx_hash_cache;
+    uint8_t* hashA = (uint8_t*)lm->tx_hash_cache;
+    uint8_t* hashB = (uint8_t*)lr->tx_hash_cache;
 
     /* byte per byte compare */
     for (unsigned int i = 0; i < sizeof(uint256); i++) {
@@ -101,7 +99,6 @@ int btc_wtx_compare(const void *l, const void *r)
 
     return 0;
 }
-
 
 /*
  ==========================================================
@@ -168,7 +165,7 @@ void btc_wallet_hdnode_free(btc_wallet_hdnode* whdnode)
     btc_free(whdnode);
 }
 
-void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams *params, const btc_wallet_hdnode* whdnode)
+void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams* params, const btc_wallet_hdnode* whdnode)
 {
     ser_bytes(s, whdnode->pubkeyhash, sizeof(uint160));
     char strbuf[196];
@@ -176,11 +173,14 @@ void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams *params, cons
     ser_str(s, strbuf, sizeof(strbuf));
 }
 
-bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams *params, struct const_buffer* buf) {
+bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams* params, struct const_buffer* buf)
+{
     deser_bytes(&whdnode->pubkeyhash, buf, sizeof(uint160));
     char strbuf[196];
-    if (!deser_str(strbuf, buf, sizeof(strbuf))) return false;
-    if (!btc_hdnode_deserialize(strbuf, params, whdnode->hdnode)) return false;
+    if (!deser_str(strbuf, buf, sizeof(strbuf)))
+        return false;
+    if (!btc_hdnode_deserialize(strbuf, params, whdnode->hdnode))
+        return false;
     return true;
 }
 
@@ -211,7 +211,7 @@ void btc_wallet_output_free(btc_output* output)
  WALLET CORE FUNCTIONS
  ==========================================================
  */
-btc_wallet* btc_wallet_new(const btc_chainparams *params)
+btc_wallet* btc_wallet_new(const btc_chainparams* params)
 {
     btc_wallet* wallet;
     wallet = btc_calloc(1, sizeof(*wallet));
@@ -248,7 +248,7 @@ void btc_wallet_free(btc_wallet* wallet)
     btc_free(wallet);
 }
 
-bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool *created)
+bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool* created)
 {
     (void)(error);
     if (!wallet)
@@ -263,26 +263,26 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool
 
     if (*created) {
         // write file-header-magic
-        if (fwrite(file_hdr_magic, 4, 1, wallet->dbfile ) != 1 ) return false;
+        if (fwrite(file_hdr_magic, 4, 1, wallet->dbfile) != 1)
+            return false;
 
         // write version
         uint8_t v[sizeof(current_version)];
         write_le32(v, current_version);
-        if (fwrite(v, sizeof(v), 1, wallet->dbfile ) != 1) return false;
+        if (fwrite(v, sizeof(v), 1, wallet->dbfile) != 1)
+            return false;
 
         // write genesis
-        if (fwrite(wallet->chain->genesisblockhash, sizeof(uint256), 1, wallet->dbfile ) != 1) return false;
+        if (fwrite(wallet->chain->genesisblockhash, sizeof(uint256), 1, wallet->dbfile) != 1)
+            return false;
 
         btc_file_commit(wallet->dbfile);
-    }
-    else {
+    } else {
         // check file-header-magic, version and genesis
-        uint8_t buf[sizeof(file_hdr_magic)+sizeof(current_version)+sizeof(uint256)];
-        if ( (uint32_t)buffer.st_size < (uint32_t)(sizeof(buf)) ||
-             fread(buf, sizeof(buf), 1, wallet->dbfile ) != 1 ||
-             memcmp(buf, file_hdr_magic, sizeof(file_hdr_magic))
-            )
-        {
+        uint8_t buf[sizeof(file_hdr_magic) + sizeof(current_version) + sizeof(uint256)];
+        if ((uint32_t)buffer.st_size < (uint32_t)(sizeof(buf)) ||
+            fread(buf, sizeof(buf), 1, wallet->dbfile) != 1 ||
+            memcmp(buf, file_hdr_magic, sizeof(file_hdr_magic))) {
             fprintf(stderr, "Wallet file: error reading database file\n");
             return false;
         }
@@ -290,16 +290,15 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool
             fprintf(stderr, "Wallet file: unsupported file version\n");
             return false;
         }
-        if (memcmp(buf+sizeof(file_hdr_magic)+sizeof(current_version), wallet->chain->genesisblockhash, sizeof(uint256)) != 0) {
+        if (memcmp(buf + sizeof(file_hdr_magic) + sizeof(current_version), wallet->chain->genesisblockhash, sizeof(uint256)) != 0) {
             fprintf(stderr, "Wallet file: different network\n");
             return false;
         }
         // read
 
-        while (!feof(wallet->dbfile))
-        {
+        while (!feof(wallet->dbfile)) {
             uint8_t rectype;
-            if (fread(&rectype, 1, 1, wallet->dbfile ) != 1) {
+            if (fread(&rectype, 1, 1, wallet->dbfile) != 1) {
                 // no more record, break
                 break;
             }
@@ -308,19 +307,23 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool
                 uint32_t len;
                 char strbuf[196];
                 memset(strbuf, 0, 196);
-                if (!deser_varlen_from_file(&len, wallet->dbfile)) return false;
-                if (len > sizeof(strbuf)) { return false; }
-                if (fread(strbuf, len, 1, wallet->dbfile ) != 1) return false;
+                if (!deser_varlen_from_file(&len, wallet->dbfile))
+                    return false;
+                if (len > sizeof(strbuf)) {
+                    return false;
+                }
+                if (fread(strbuf, len, 1, wallet->dbfile) != 1)
+                    return false;
                 wallet->masterkey = btc_hdnode_new();
                 printf("xpriv: %s\n", strbuf);
-                btc_hdnode_deserialize(strbuf, wallet->chain, wallet->masterkey );
+                btc_hdnode_deserialize(strbuf, wallet->chain, wallet->masterkey);
             }
 
             if (rectype == WALLET_DB_REC_TYPE_PUBKEYCACHE) {
                 uint32_t len;
 
-                btc_wallet_hdnode *whdnode = btc_wallet_hdnode_new();
-                if (fread(whdnode->pubkeyhash, sizeof(uint160), 1, wallet->dbfile ) != 1) {
+                btc_wallet_hdnode* whdnode = btc_wallet_hdnode_new();
+                if (fread(whdnode->pubkeyhash, sizeof(uint160), 1, wallet->dbfile) != 1) {
                     btc_wallet_hdnode_free(whdnode);
                     return false;
                 }
@@ -331,8 +334,10 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool
                     btc_wallet_hdnode_free(whdnode);
                     return false;
                 }
-                if (len > sizeof(strbuf)) { return false; }
-                if (fread(strbuf, len, 1, wallet->dbfile ) != 1) {
+                if (len > sizeof(strbuf)) {
+                    return false;
+                }
+                if (fread(strbuf, len, 1, wallet->dbfile) != 1) {
                     btc_wallet_hdnode_free(whdnode);
                     return false;
                 }
@@ -344,7 +349,6 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool
 
                 // add the node to the binary tree
                 btc_wallet_hdnode* checknode = tsearch(whdnode, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare);
-
             }
         }
     }
@@ -364,9 +368,9 @@ void btc_wallet_set_master_key_copy(btc_wallet* wallet, btc_hdnode* masterkey)
         return;
 
     if (wallet->masterkey != NULL) {
-        //changing the master key should not be done,...
-        //anyways, we are going to accept that at this point
-        //consuming application needs to take care about that
+        // changing the master key should not be done,...
+        // anyways, we are going to accept that at this point
+        // consuming application needs to take care about that
         btc_hdnode_free(wallet->masterkey);
         wallet->masterkey = NULL;
     }
@@ -379,7 +383,7 @@ void btc_wallet_set_master_key_copy(btc_wallet* wallet, btc_hdnode* masterkey)
     printf("xpriv: %s\n", strbuf);
     ser_str(record, strbuf, sizeof(strbuf));
 
-    if ( fwrite(record->str, record->len, 1, wallet->dbfile) != 1 ) {
+    if (fwrite(record->str, record->len, 1, wallet->dbfile) != 1) {
         fprintf(stderr, "Writing master private key record failed\n");
     }
     cstr_free(record, true);
@@ -392,18 +396,18 @@ btc_wallet_hdnode* btc_wallet_next_key(btc_wallet* wallet)
     if (!wallet || !wallet->masterkey)
         return NULL;
 
-    //for now, only m/k is possible
-    btc_wallet_hdnode *whdnode = btc_wallet_hdnode_new();
+    // for now, only m/k is possible
+    btc_wallet_hdnode* whdnode = btc_wallet_hdnode_new();
     btc_hdnode_free(whdnode->hdnode);
     whdnode->hdnode = btc_hdnode_copy(wallet->masterkey);
     btc_hdnode_private_ckd(whdnode->hdnode, wallet->next_childindex);
     btc_hdnode_get_hash160(whdnode->hdnode, whdnode->pubkeyhash);
 
-    //add it to the binary tree
-    // tree manages memory
+    // add it to the binary tree
+    //  tree manages memory
     btc_wallet_hdnode* checknode = tsearch(whdnode, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare);
 
-    //serialize and store node
+    // serialize and store node
     cstring* record = cstr_new_sz(256);
     ser_bytes(record, &WALLET_DB_REC_TYPE_PUBKEYCACHE, 1);
     btc_wallet_hdnode_serialize(record, wallet->chain, whdnode);
@@ -415,7 +419,7 @@ btc_wallet_hdnode* btc_wallet_next_key(btc_wallet* wallet)
 
     btc_file_commit(wallet->dbfile);
 
-    //increase the in-memory counter (cache)
+    // increase the in-memory counter (cache)
     wallet->next_childindex++;
 
     return whdnode;
@@ -425,22 +429,22 @@ void btc_wallet_get_addresses(btc_wallet* wallet, vector* addr_out)
 {
     (void)(wallet);
     (void)(addr_out);
-//    rb_red_blk_node* hdkey_rbtree_node;
+    //    rb_red_blk_node* hdkey_rbtree_node;
 
-//    if (!wallet)
-//        return;
+    //    if (!wallet)
+    //        return;
 
-//    while ((hdkey_rbtree_node = rbtree_enumerate_next(wallet->hdkeys_rbtree))) {
-//        cstring* key = hdkey_rbtree_node->key;
-//        uint8_t hash160[sizeof(uint160)+1];
-//        hash160[0] = wallet->chain->b58prefix_pubkey_address;
-//        memcpy(hash160 + 1, key->str, sizeof(uint160));
+    //    while ((hdkey_rbtree_node = rbtree_enumerate_next(wallet->hdkeys_rbtree))) {
+    //        cstring* key = hdkey_rbtree_node->key;
+    //        uint8_t hash160[sizeof(uint160)+1];
+    //        hash160[0] = wallet->chain->b58prefix_pubkey_address;
+    //        memcpy(hash160 + 1, key->str, sizeof(uint160));
 
-//        size_t addrsize = 98;
-//        char* addr = btc_calloc(1, addrsize);
-//        btc_base58_encode_check(hash160, sizeof(uint160)+1, addr, addrsize);
-//        vector_add(addr_out, addr);
-//    }
+    //        size_t addrsize = 98;
+    //        char* addr = btc_calloc(1, addrsize);
+    //        btc_base58_encode_check(hash160, sizeof(uint160)+1, addr, addrsize);
+    //        vector_add(addr_out, addr);
+    //    }
 }
 
 btc_wallet_hdnode* btc_wallet_find_hdnode_byaddr(btc_wallet* wallet, const char* search_addr)
@@ -448,7 +452,7 @@ btc_wallet_hdnode* btc_wallet_find_hdnode_byaddr(btc_wallet* wallet, const char*
     if (!wallet || !search_addr)
         return NULL;
 
-    uint8_t *hashdata = (uint8_t *)btc_malloc(strlen(search_addr));
+    uint8_t* hashdata = (uint8_t*)btc_malloc(strlen(search_addr));
     memset(hashdata, 0, sizeof(uint160));
     int outlen = btc_base58_decode_check(search_addr, hashdata, strlen(search_addr));
     if (outlen == 0) {
@@ -458,11 +462,11 @@ btc_wallet_hdnode* btc_wallet_find_hdnode_byaddr(btc_wallet* wallet, const char*
 
     btc_wallet_hdnode* whdnode_search;
     whdnode_search = btc_calloc(1, sizeof(*whdnode_search));
-    memcpy(whdnode_search->pubkeyhash, hashdata+1, sizeof(uint160));
+    memcpy(whdnode_search->pubkeyhash, hashdata + 1, sizeof(uint160));
 
-    btc_wallet_hdnode *needle = tfind(whdnode_search, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare); /* read */
+    btc_wallet_hdnode* needle = tfind(whdnode_search, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare); /* read */
     if (needle) {
-        needle = *(btc_wallet_hdnode **)needle;
+        needle = *(btc_wallet_hdnode**)needle;
     }
     btc_free(whdnode_search);
 
@@ -479,26 +483,25 @@ bool btc_wallet_add_wtx_move(btc_wallet* wallet, btc_wtx* wtx)
     ser_bytes(record, &WALLET_DB_REC_TYPE_TX, 1);
     btc_wallet_wtx_serialize(record, wtx);
 
-    if (fwrite(record->str, record->len, 1, wallet->dbfile) ) {
+    if (fwrite(record->str, record->len, 1, wallet->dbfile)) {
         fprintf(stderr, "Writing master private key record failed\n");
     }
     cstr_free(record, true);
 
-    //add to spends
+    // add to spends
     btc_wallet_add_to_spent(wallet, wtx);
 
-    //add it to the binary tree
+    // add it to the binary tree
     btc_wtx* checkwtx = tsearch(wtx, &wallet->wtxes_rbtree, btc_wtx_compare);
     if (checkwtx) {
         // remove existing wtx
-        checkwtx = *(btc_wtx **)checkwtx;
+        checkwtx = *(btc_wtx**)checkwtx;
         tdelete(checkwtx, &wallet->wtxes_rbtree, btc_wtx_compare);
         btc_wallet_wtx_free(checkwtx);
 
         // insert again
         btc_wtx* checkwtx = tsearch(wtx, &wallet->wtxes_rbtree, btc_wtx_compare);
     }
-
 
     return true;
 }
@@ -512,9 +515,9 @@ bool btc_wallet_have_key(btc_wallet* wallet, uint160 hash160)
     whdnode_search = btc_calloc(1, sizeof(*whdnode_search));
     memcpy(whdnode_search->pubkeyhash, hash160, sizeof(uint160));
 
-    btc_wallet_hdnode *needle = tfind(whdnode_search, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare); /* read */
+    btc_wallet_hdnode* needle = tfind(whdnode_search, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare); /* read */
     if (needle) {
-        needle = *(btc_wallet_hdnode **)needle;
+        needle = *(btc_wallet_hdnode**)needle;
     }
     btc_free(whdnode_search);
 
@@ -528,11 +531,11 @@ int64_t btc_wallet_get_balance(btc_wallet* wallet)
     if (!wallet)
         return false;
 
-//    // enumerate over the rbtree, calculate balance
-//    while ((hdkey_rbtree_node = rbtree_enumerate_next(wallet->wtxes_rbtree))) {
-//        btc_wtx* wtx = hdkey_rbtree_node->info;
-//        credit += btc_wallet_wtx_get_credit(wallet, wtx);
-//    }
+    //    // enumerate over the rbtree, calculate balance
+    //    while ((hdkey_rbtree_node = rbtree_enumerate_next(wallet->wtxes_rbtree))) {
+    //        btc_wtx* wtx = hdkey_rbtree_node->info;
+    //        credit += btc_wallet_wtx_get_credit(wallet, wtx);
+    //    }
 
     return credit;
 }
@@ -564,16 +567,17 @@ int64_t btc_wallet_wtx_get_credit(btc_wallet* wallet, btc_wtx* wtx)
 
 bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out)
 {
-    if (!wallet || !tx_out) return false;
+    if (!wallet || !tx_out)
+        return false;
 
     bool ismine = false;
 
     vector* vec = vector_new(16, free);
     enum btc_tx_out_type type2 = btc_script_classify(tx_out->script_pubkey, vec);
 
-    //TODO: Multisig, etc.
+    // TODO: Multisig, etc.
     if (type2 == BTC_TX_PUBKEYHASH) {
-        //TODO: find a better format for vector elements (not a pure pointer)
+        // TODO: find a better format for vector elements (not a pure pointer)
         uint8_t* hash160 = vector_idx(vec, 0);
         if (btc_wallet_have_key(wallet, hash160))
             ismine = true;
@@ -584,9 +588,10 @@ bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out)
     return ismine;
 }
 
-bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx *tx)
+bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx* tx)
 {
-    if (!wallet || !tx) return false;
+    if (!wallet || !tx)
+        return false;
     if (tx->vout) {
         for (unsigned int i = 0; i < tx->vout->len; i++) {
             btc_tx_out* tx_out = vector_idx(tx->vout, i);
@@ -598,8 +603,10 @@ bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx *tx)
     return false;
 }
 
-int64_t btc_wallet_get_debit_txi(btc_wallet *wallet, const btc_tx_in *txin) {
-    if (!wallet || !txin) return 0;
+int64_t btc_wallet_get_debit_txi(btc_wallet* wallet, const btc_tx_in* txin)
+{
+    if (!wallet || !txin)
+        return 0;
 
     btc_wtx wtx;
     memcpy(wtx.tx_hash_cache, txin->prevout.hash, sizeof(wtx.tx_hash_cache));
@@ -607,18 +614,19 @@ int64_t btc_wallet_get_debit_txi(btc_wallet *wallet, const btc_tx_in *txin) {
     btc_wtx* checkwtx = tfind(&wtx, &wallet->wtxes_rbtree, btc_wtx_compare);
     if (checkwtx) {
         // remove existing wtx
-        checkwtx = *(btc_wtx **)checkwtx;
-        //todo get debig
+        checkwtx = *(btc_wtx**)checkwtx;
+        // todo get debig
     }
 
     return 0;
 }
 
-int64_t btc_wallet_get_debit_tx(btc_wallet *wallet, const btc_tx *tx) {
+int64_t btc_wallet_get_debit_tx(btc_wallet* wallet, const btc_tx* tx)
+{
     int64_t debit = 0;
     if (tx->vin) {
         for (unsigned int i = 0; i < tx->vin->len; i++) {
-            btc_tx_in* tx_in= vector_idx(tx->vin, i);
+            btc_tx_in* tx_in = vector_idx(tx->vin, i);
             if (tx_in) {
                 debit += btc_wallet_get_debit_txi(wallet, tx_in);
             }
@@ -627,12 +635,13 @@ int64_t btc_wallet_get_debit_tx(btc_wallet *wallet, const btc_tx *tx) {
     return debit;
 }
 
-bool btc_wallet_is_from_me(btc_wallet *wallet, const btc_tx *tx)
+bool btc_wallet_is_from_me(btc_wallet* wallet, const btc_tx* tx)
 {
     return (btc_wallet_get_debit_tx(wallet, tx) > 0);
 }
 
-void btc_wallet_add_to_spent(btc_wallet* wallet, btc_wtx* wtx) {
+void btc_wallet_add_to_spent(btc_wallet* wallet, btc_wtx* wtx)
+{
     if (!wallet || !wtx)
         return;
 
@@ -644,7 +653,7 @@ void btc_wallet_add_to_spent(btc_wallet* wallet, btc_wtx* wtx) {
         for (i = 0; i < wtx->tx->vin->len; i++) {
             btc_tx_in* tx_in = vector_idx(wtx->tx->vin, i);
 
-            //add to spends
+            // add to spends
             btc_tx_outpoint* outpoint = btc_calloc(1, sizeof(btc_tx_outpoint));
             memcpy(outpoint, &tx_in->prevout, sizeof(btc_tx_outpoint));
             vector_add(wallet->spends, outpoint);
@@ -670,42 +679,43 @@ bool btc_wallet_get_unspent(btc_wallet* wallet, vector* unspents)
     (void)(wallet);
     (void)(unspents);
     return true;
-//    rb_red_blk_node* hdkey_rbtree_node;
+    //    rb_red_blk_node* hdkey_rbtree_node;
 
-//    if (!wallet)
-//        return false;
+    //    if (!wallet)
+    //        return false;
 
-//    while ((hdkey_rbtree_node = rbtree_enumerate_next(wallet->wtxes_rbtree))) {
-//        btc_wtx* wtx = hdkey_rbtree_node->info;
-//        cstring* key = hdkey_rbtree_node->key;
-//        uint8_t* hash = (uint8_t*)key->str;
+    //    while ((hdkey_rbtree_node = rbtree_enumerate_next(wallet->wtxes_rbtree))) {
+    //        btc_wtx* wtx = hdkey_rbtree_node->info;
+    //        cstring* key = hdkey_rbtree_node->key;
+    //        uint8_t* hash = (uint8_t*)key->str;
 
-//        unsigned int i = 0;
-//        if (wtx->tx->vout) {
-//            for (i = 0; i < wtx->tx->vout->len; i++) {
-//                btc_tx_out* tx_out;
-//                tx_out = vector_idx(wtx->tx->vout, i);
+    //        unsigned int i = 0;
+    //        if (wtx->tx->vout) {
+    //            for (i = 0; i < wtx->tx->vout->len; i++) {
+    //                btc_tx_out* tx_out;
+    //                tx_out = vector_idx(wtx->tx->vout, i);
 
-//                if (!btc_wallet_is_spent(wallet, hash, i)) {
-//                    if (btc_wallet_txout_is_mine(wallet, tx_out)) {
-//                        btc_output* output = btc_wallet_output_new();
-//                        btc_wallet_wtx_free(output->wtx);
-//                        output->wtx = btc_wallet_wtx_copy(wtx);
-//                        output->i = i;
-//                        vector_add(unspents, output);
-//                    }
-//                }
-//            }
-//        }
-//    }
+    //                if (!btc_wallet_is_spent(wallet, hash, i)) {
+    //                    if (btc_wallet_txout_is_mine(wallet, tx_out)) {
+    //                        btc_output* output = btc_wallet_output_new();
+    //                        btc_wallet_wtx_free(output->wtx);
+    //                        output->wtx = btc_wallet_wtx_copy(wtx);
+    //                        output->i = i;
+    //                        vector_add(unspents, output);
+    //                    }
+    //                }
+    //            }
+    //        }
+    //    }
 
-//    return true;
+    //    return true;
 }
 
-void btc_wallet_check_transaction(void *ctx, btc_tx *tx, unsigned int pos, btc_blockindex *pindex) {
+void btc_wallet_check_transaction(void* ctx, btc_tx* tx, unsigned int pos, btc_blockindex* pindex)
+{
     (void)(pos);
     (void)(pindex);
-    btc_wallet *wallet = (btc_wallet *)ctx;
+    btc_wallet* wallet = (btc_wallet*)ctx;
     if (btc_wallet_is_mine(wallet, tx) || btc_wallet_is_from_me(wallet, tx)) {
         printf("\nFound relevant transaction!\n");
     }

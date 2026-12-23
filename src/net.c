@@ -17,8 +17,8 @@
 #include <btc/utils.h>
 
 #ifdef _WIN32
-#include <getopt.h>
 #include <winsock2.h>
+#include <getopt.h>
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
@@ -85,7 +85,7 @@ void read_cb(struct bufferevent* bev, void* ctx)
     char* read_upto = NULL;
 
     do {
-        //check if message is complete
+        // check if message is complete
         if (buf.len < BTC_P2P_HDRSZ) {
             break;
         }
@@ -97,11 +97,11 @@ void read_cb(struct bufferevent* bev, void* ctx)
             return;
         }
         if (buf.len < hdr.data_len) {
-            //if we haven't read the whole message, continue and wait for the next chunk
+            // if we haven't read the whole message, continue and wait for the next chunk
             break;
         }
         if (buf.len >= hdr.data_len) {
-            //at least one message is complete
+            // at least one message is complete
 
             struct const_buffer cmd_data_buf = {buf.p, buf.len};
             if ((node->state & NODE_CONNECTED) != NODE_CONNECTED) {
@@ -110,14 +110,14 @@ void read_cb(struct bufferevent* bev, void* ctx)
             }
             btc_node_parse_message(node, &hdr, &cmd_data_buf);
 
-            //skip the size of the whole message
+            // skip the size of the whole message
             buf.p = (const unsigned char*)buf.p + hdr.data_len;
             buf.len -= hdr.data_len;
 
             read_upto = (void*)buf.p;
         }
         if (buf.len == 0) {
-            //if we have "consumed" the whole buffer
+            // if we have "consumed" the whole buffer
             node->recvBuffer->len = 0;
             break;
         }
@@ -126,7 +126,7 @@ void read_cb(struct bufferevent* bev, void* ctx)
     if (read_upto != NULL && node->recvBuffer->len != 0 && read_upto != (node->recvBuffer->str + node->recvBuffer->len)) {
         char* end = node->recvBuffer->str + node->recvBuffer->len;
         size_t available_chunk_data = end - read_upto;
-        //partial message
+        // partial message
         cstring* tmp = cstr_new_buf(read_upto, available_chunk_data);
         cstr_free(node->recvBuffer, true);
         node->recvBuffer = tmp;
@@ -160,7 +160,7 @@ void node_periodical_timer(int fd, short event, void* ctx)
     }
 
     if (((node->state & NODE_CONNECTED) == NODE_CONNECTED) && node->lastping + BTC_PING_INTERVAL_S < now) {
-        //time for a ping
+        // time for a ping
         uint8_t nonce[8];
         btc_cheap_random_bytes(nonce, sizeof(nonce));
         cstring* pingmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PING, nonce, sizeof(nonce));
@@ -190,8 +190,7 @@ void event_cb(struct bufferevent* ev, short type, void* ctx)
         if ((type & BEV_EVENT_EOF) != 0) {
             node->nodegroup->log_write_cb("Disconnected from the remote peer %d.\n", node->nodeid);
             node->state |= NODE_DISCONNECTED_FROM_REMOTE_PEER;
-        }
-        else {
+        } else {
             node->nodegroup->log_write_cb("Error connecting to node %d.\n", node->nodeid);
         }
         btc_node_connection_state_changed(node);
@@ -228,7 +227,7 @@ bool btc_node_set_ipport(btc_node* node, const char* ipport)
 {
     int outlen = (int)sizeof(node->addr);
 
-    //return true in case of success (0 == no error)
+    // return true in case of success (0 == no error)
     return (evutil_parse_sockaddr_port(ipport, &node->addr, &outlen) == 0);
 }
 
@@ -308,7 +307,8 @@ btc_node_group* btc_node_group_new(const btc_chainparams* chainparams)
     return node_group;
 }
 
-void btc_node_group_shutdown(btc_node_group *group) {
+void btc_node_group_shutdown(btc_node_group* group)
+{
     for (size_t i = 0; i < group->nodes->len; i++) {
         btc_node* node = vector_idx(group->nodes, i);
         btc_node_disconnect(node);
@@ -380,7 +380,7 @@ bool btc_node_group_connect_next_nodes(btc_node_group* group)
     if (connect_amount <= 0)
         return true;
 
-    connect_amount = connect_amount*3;
+    connect_amount = connect_amount * 3;
     /* search for a potential node that has not errored and is not connected or in connecting state */
     for (size_t i = 0; i < group->nodes->len; i++) {
         btc_node* node = vector_idx(group->nodes, i);
@@ -587,7 +587,8 @@ int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int fami
     return ips_out->len;
 }
 
-bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group *group, const char *ips) {
+bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group* group, const char* ips)
+{
     if (ips == NULL) {
         /* === DNS QUERY === */
         /* get a couple of peers from a seed */

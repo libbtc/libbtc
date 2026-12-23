@@ -27,9 +27,9 @@
 #ifndef __LIBBTC_WALLET_H__
 #define __LIBBTC_WALLET_H__
 
-#include "btc.h"
-#include "blockchain.h"
 #include "bip32.h"
+#include "blockchain.h"
+#include "btc.h"
 #include "buffer.h"
 #include "tx.h"
 
@@ -37,9 +37,9 @@ LIBBTC_BEGIN_DECL
 
 /** single key/value record */
 typedef struct btc_wallet {
-    FILE *dbfile;
+    FILE* dbfile;
     btc_hdnode* masterkey;
-    uint32_t next_childindex; //cached next child index
+    uint32_t next_childindex; // cached next child index
     const btc_chainparams* chain;
     uint32_t bestblockheight;
     vector* spends;
@@ -57,7 +57,7 @@ typedef struct btc_wtx_ {
 
 typedef struct btc_wallet_hdnode_ {
     uint160 pubkeyhash;
-    btc_hdnode *hdnode;
+    btc_hdnode* hdnode;
 } btc_wallet_hdnode;
 
 typedef struct btc_output_ {
@@ -75,8 +75,8 @@ LIBBTC_API bool btc_wallet_wtx_deserialize(btc_wtx* wtx, struct const_buffer* bu
 /** wallet hdnode (wallet_hdnode) functions */
 LIBBTC_API btc_wallet_hdnode* btc_wallet_hdnode_new(void);
 LIBBTC_API void btc_wallet_hdnode_free(btc_wallet_hdnode* whdnode);
-LIBBTC_API void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams *params, const btc_wallet_hdnode* whdnode);
-LIBBTC_API bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams *params, struct const_buffer* buf);
+LIBBTC_API void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams* params, const btc_wallet_hdnode* whdnode);
+LIBBTC_API bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams* params, struct const_buffer* buf);
 /** ------------------------------------ */
 
 /** wallet outputs (prev wtx + n) functions */
@@ -84,11 +84,11 @@ LIBBTC_API btc_output* btc_wallet_output_new(void);
 LIBBTC_API void btc_wallet_output_free(btc_output* output);
 /** ------------------------------------ */
 
-LIBBTC_API btc_wallet* btc_wallet_new(const btc_chainparams *params);
+LIBBTC_API btc_wallet* btc_wallet_new(const btc_chainparams* params);
 LIBBTC_API void btc_wallet_free(btc_wallet* wallet);
 
 /** load the wallet, sets masterkey, sets next_childindex */
-LIBBTC_API bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int *error, bool *created);
+LIBBTC_API bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool* created);
 
 /** writes the wallet state to disk */
 LIBBTC_API bool btc_wallet_flush(btc_wallet* wallet);
@@ -127,7 +127,7 @@ LIBBTC_API bool btc_wallet_is_spent(btc_wallet* wallet, uint256 hash, uint32_t n
 LIBBTC_API bool btc_wallet_get_unspent(btc_wallet* wallet, vector* unspents);
 
 /** checks a transaction or relevance to the wallet */
-LIBBTC_API void btc_wallet_check_transaction(void *ctx, btc_tx *tx, unsigned int pos, btc_blockindex *pindex);
+LIBBTC_API void btc_wallet_check_transaction(void* ctx, btc_tx* tx, unsigned int pos, btc_blockindex* pindex);
 
 LIBBTC_END_DECL
 

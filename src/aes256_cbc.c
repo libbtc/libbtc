@@ -1,4 +1,3 @@
-
 #include <btc/aes256_cbc.h>
 #include <btc/ctaes.h>
 #include <btc/memory.h>

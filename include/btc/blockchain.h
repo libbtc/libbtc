@@ -27,8 +27,8 @@
 #ifndef __LIBBTC_BLOCKCHAIN_H__
 #define __LIBBTC_BLOCKCHAIN_H__
 
-#include "btc.h"
 #include "block.h"
+#include "btc.h"
 
 LIBBTC_BEGIN_DECL
 

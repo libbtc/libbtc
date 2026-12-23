@@ -44,8 +44,7 @@ static const int8_t b58digits_map[128] = {
     -1, 9, 10, 11, 12, 13, 14, 15, 16, -1, 17, 18, 19, 20, 21, -1,
     22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, -1, -1, -1, -1, -1,
     -1, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, -1, 44, 45, 46,
-    47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, -1, -1, -1, -1, -1
-};
+    47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, -1, -1, -1, -1, -1};
 
 /* 5 base58 digits fit into 32 bits */
 #define B58_LIMB_DIGITS 5
@@ -211,12 +210,13 @@ int btc_base58_decode_check(const char* str, uint8_t* data, size_t datalen)
     return ret;
 }
 
-bool btc_p2pkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout, int len) {
-    uint8_t hash160[sizeof(uint160)+1];
+bool btc_p2pkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char* addrout, int len)
+{
+    uint8_t hash160[sizeof(uint160) + 1];
     hash160[0] = chain->b58prefix_pubkey_address;
     memcpy(hash160 + 1, hashin, sizeof(uint160));
 
-    return (btc_base58_encode_check(hash160, sizeof(uint160)+1, addrout, len) > 0);
+    return (btc_base58_encode_check(hash160, sizeof(uint160) + 1, addrout, len) > 0);
 }
 
 bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char* addrout,
@@ -229,10 +229,12 @@ bool btc_p2sh_addr_from_hash160(const uint160 hashin, const btc_chainparams* cha
     return (btc_base58_encode_check(hash160, sizeof(uint160) + 1, addrout, len) > 0);
 }
 
-bool btc_p2wpkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char *addrout) {
+bool btc_p2wpkh_addr_from_hash160(const uint160 hashin, const btc_chainparams* chain, char* addrout)
+{
     return btc_segwit_addr_encode(addrout, chain->bech32_hrp, 0, hashin, sizeof(uint160));
 }
 
-bool btc_p2tr_addr_from_output_key(const uint8_t* output_key, const btc_chainparams* chain, char *addrout) {
+bool btc_p2tr_addr_from_output_key(const uint8_t* output_key, const btc_chainparams* chain, char* addrout)
+{
     return btc_segwit_addr_encode(addrout, chain->bech32_hrp, 1, output_key, 32);
 }

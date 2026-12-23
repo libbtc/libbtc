@@ -47,8 +47,14 @@ static size_t current_size = 0;
    ASAN_OPTIONS and UBSAN_OPTIONS still have priority. */
 const char* __asan_default_options(void);
 const char* __ubsan_default_options(void);
-const char* __asan_default_options(void) { return "abort_on_error=1"; }
-const char* __ubsan_default_options(void) { return "abort_on_error=1:print_stacktrace=1"; }
+const char* __asan_default_options(void)
+{
+    return "abort_on_error=1";
+}
+const char* __ubsan_default_options(void)
+{
+    return "abort_on_error=1:print_stacktrace=1";
+}
 
 /* saves the input that caused the crash, only uses functions that are allowed in a signal handler */
 static void on_crash(int sig)

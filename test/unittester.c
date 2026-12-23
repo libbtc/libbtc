@@ -8,10 +8,10 @@
 #include "libbtc-config.h"
 #endif
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/ecc.h>
 
@@ -235,7 +235,7 @@ int main(void)
     u_run_test(test_tool);
 
 #ifdef WITH_WALLET
-    //u_run_test(test_wallet);
+    // u_run_test(test_wallet);
     u_run_test(test_wallet_file_version);
 #endif
 

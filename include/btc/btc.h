@@ -35,11 +35,11 @@
 #include <string.h>
 
 #ifdef __cplusplus
-# define LIBBTC_BEGIN_DECL extern "C" {
-# define LIBBTC_END_DECL	}
+#define LIBBTC_BEGIN_DECL extern "C" {
+#define LIBBTC_END_DECL }
 #else
-# define LIBBTC_BEGIN_DECL /* empty */
-# define LIBBTC_END_DECL	/* empty */
+#define LIBBTC_BEGIN_DECL /* empty */
+#define LIBBTC_END_DECL /* empty */
 #endif
 
 #ifndef LIBBTC_API
@@ -70,8 +70,8 @@ typedef SSIZE_T ssize_t;
 #define BTC_ECKEY_PKEY_LENGTH 32
 #define BTC_HASH_LENGTH 32
 
-#define BTC_MIN(a,b) (((a)<(b))?(a):(b))
-#define BTC_MAX(a,b) (((a)>(b))?(a):(b))
+#define BTC_MIN(a, b) (((a) < (b)) ? (a) : (b))
+#define BTC_MAX(a, b) (((a) > (b)) ? (a) : (b))
 
 LIBBTC_BEGIN_DECL
 

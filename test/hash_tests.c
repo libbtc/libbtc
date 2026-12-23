@@ -4,10 +4,10 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/hash.h>
 
@@ -23,6 +23,6 @@ void test_bitcoin_hash(void)
     digest_expected = (uint256*)utils_hex_to_uint8(expected);
 
     uint256 hashout;
-    btc_hash((const unsigned char *)data, strlen(data), hashout);
+    btc_hash((const unsigned char*)data, strlen(data), hashout);
     assert(memcmp(hashout, digest_expected, sizeof(hashout)) == 0);
 }

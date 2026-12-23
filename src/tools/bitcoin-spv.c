@@ -21,7 +21,7 @@
  OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  OTHER DEALINGS IN THE SOFTWARE.
- 
+
 */
 
 #include "libbtc-config.h"
@@ -83,7 +83,8 @@ static bool showError(const char* er)
     return true;
 }
 
-bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node, btc_blockindex *newtip) {
+bool spv_header_message_processed(struct btc_spv_client_* client, btc_node* node, btc_blockindex* newtip)
+{
     (void)client;
     (void)node;
     if (newtip) {
@@ -93,12 +94,12 @@ bool spv_header_message_processed(struct btc_spv_client_ *client, btc_node *node
 }
 
 static bool quit_when_synced = true;
-void spv_sync_completed(btc_spv_client* client) {
+void spv_sync_completed(btc_spv_client* client)
+{
     printf("Sync completed, at height %d\n", client->headers_db->getchaintip(client->headers_db_ctx)->height);
     if (quit_when_synced) {
         btc_node_group_shutdown(client->nodegroup);
-    }
-    else {
+    } else {
         printf("Waiting for new blocks or relevant transactions...\n");
     }
 }
@@ -165,8 +166,8 @@ int main(int argc, char* argv[])
         btc_spv_client* client = btc_spv_client_new(chain, debug, (dbfile && (dbfile[0] == '0' || (strlen(dbfile) > 1 && dbfile[0] == 'n' && dbfile[0] == 'o'))) ? true : false);
         client->header_message_processed = spv_header_message_processed;
         client->sync_completed = spv_sync_completed;
-        #if WITH_WALLEt
-        btc_wallet *wallet = btc_wallet_new(chain);
+#if WITH_WALLEt
+        btc_wallet* wallet = btc_wallet_new(chain);
         int error;
         bool created;
         bool res = btc_wallet_load(wallet, "wallet.db", &error, &created);
@@ -186,8 +187,7 @@ int main(int argc, char* argv[])
             }
             btc_hdnode_from_seed(seed, sizeof(seed), &node);
             btc_wallet_set_master_key_copy(wallet, &node);
-        }
-        else {
+        } else {
             // ensure we have a key
             // TODO
         }
@@ -198,21 +198,20 @@ int main(int argc, char* argv[])
         btc_hdnode_get_p2pkh_address(node->hdnode, chain, str, strsize);
         printf("Wallet addr: %s (child %d)\n", str, node->hdnode->child_num);
 
-        vector *addrs = vector_new(1, free);
+        vector* addrs = vector_new(1, free);
         btc_wallet_get_addresses(wallet, addrs);
         for (unsigned int i = 0; i < addrs->len; i++) {
-            char* addr= vector_idx(addrs, i);
+            char* addr = vector_idx(addrs, i);
             printf("Addr: %s\n", addr);
         }
         vector_free(addrs, true);
         client->sync_transaction = btc_wallet_check_transaction;
         client->sync_transaction_ctx = wallet;
-        #endif
+#endif
         if (!btc_spv_client_load(client, (dbfile ? dbfile : "headers.db"))) {
             printf("Could not load or create headers database...aborting\n");
             ret = EXIT_FAILURE;
-        }
-        else {
+        } else {
             printf("Discover peers...");
             btc_spv_client_discover_peers(client, ips);
             printf("done\n");
@@ -222,8 +221,7 @@ int main(int argc, char* argv[])
             ret = EXIT_SUCCESS;
         }
         btc_ecc_stop();
-    }
-    else {
+    } else {
         printf("Invalid command (use -?)\n");
         ret = EXIT_FAILURE;
     }

@@ -1,26 +1,24 @@
 /**********************************************************************
-* Copyright (c) 2015 Jonas Schnelli                                  *
-* Distributed under the MIT software license, see the accompanying   *
-* file COPYING or http://www.opensource.org/licenses/mit-license.php.*
-**********************************************************************/
+ * Copyright (c) 2015 Jonas Schnelli                                  *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
 
 #include <btc/random.h>
 
 #include "utest.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 void test_random_init_cb(void)
 {
-
 }
 
-
-bool test_random_bytes_cb(uint8_t* buf, uint32_t len, const uint8_t update_seed) {
-
+bool test_random_bytes_cb(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
     (void)(update_seed);
     for (uint32_t i = 0; i < len; i++) {
         buf[i] = 0;

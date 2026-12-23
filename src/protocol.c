@@ -25,8 +25,8 @@
 */
 
 #include <btc/protocol.h>
-#include <btc/hash.h>
 #include <btc/buffer.h>
+#include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/serialize.h>
 #include <btc/utils.h>
@@ -109,7 +109,6 @@ void btc_p2p_ser_addr(unsigned int protover, const btc_p2p_address* addr, cstrin
     ser_bytes(s, addr->ip, 16);
     ser_u16(s, addr->port);
 }
-
 
 void btc_addr_to_p2paddr(struct sockaddr* addr, btc_p2p_address* addr_out)
 {
@@ -253,7 +252,7 @@ void btc_p2p_msg_getheaders(vector* blocklocators, uint256 hashstop, cstring* s)
     ser_u32(s, BTC_PROTOCOL_VERSION);
     ser_varlen(s, blocklocators->len);
     for (i = 0; i < blocklocators->len; i++) {
-        uint256 *hash = vector_idx(blocklocators, i);
+        uint256* hash = vector_idx(blocklocators, i);
         ser_bytes(s, hash, BTC_HASH_LENGTH);
     }
     if (hashstop)
@@ -274,7 +273,7 @@ bool btc_p2p_deser_msg_getheaders(vector* blocklocators, uint256 hashstop, struc
     if (vsize > BTC_MAX_LOCATOR_SIZE || vsize > buf->len / BTC_HASH_LENGTH)
         return false;
     for (unsigned int i = 0; i < vsize; i++) {
-        uint256 *hash = btc_malloc(BTC_HASH_LENGTH);
+        uint256* hash = btc_malloc(BTC_HASH_LENGTH);
         if (!deser_u256(*hash, buf)) {
             btc_free(hash);
             return false;

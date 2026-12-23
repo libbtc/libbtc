@@ -6,10 +6,10 @@
 
 #define _DEFAULT_SOURCE 1 /* for strdup, which strict C99 hides on Linux */
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/utils.h>
 #include <btc/vector.h>
@@ -73,7 +73,6 @@ void test_vector(void)
     assert(vec->len == 2);
     vector_free(vec, true);
 
-
     /* test resize */
     vec = vector_new(1, free);
     res = vector_resize(vec, 30);
@@ -98,7 +97,6 @@ void test_vector(void)
     vector_remove_range(vec, 0, 4);
     assert(strcmp(vector_idx(vec, 0), "TEST4") == 0);
     vector_free(vec, true);
-
 
     /* test custom free callback handler */
     struct teststruct* some_data = btc_calloc(1, sizeof(struct teststruct));

@@ -52,8 +52,7 @@ static const uint32_t K[64] = {
     0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5,
     0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3,
     0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208,
-    0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2
-};
+    0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2};
 
 void btc_sha256_transform_arm_shani(uint32_t* s, const unsigned char* chunk, size_t blocks)
 {
@@ -65,8 +64,7 @@ void btc_sha256_transform_arm_shani(uint32_t* s, const unsigned char* chunk, siz
     STATE0 = vld1q_u32(&s[0]);
     STATE1 = vld1q_u32(&s[4]);
 
-    while (blocks--)
-    {
+    while (blocks--) {
         // Save state
         ABCD_SAVE = STATE0;
         EFGH_SAVE = STATE1;

@@ -153,9 +153,10 @@ static size_t stack_touched(operation* op)
     memset(stack, STACK_PATTERN, STACK_SIZE);
 
     bench_check(pthread_attr_init(&attr) == 0 &&
-                pthread_attr_setstack(&attr, stack, STACK_SIZE) == 0 &&
-                pthread_create(&thread, &attr, stack_thread, op) == 0 &&
-                pthread_join(thread, NULL) == 0, "running a thread failed");
+                    pthread_attr_setstack(&attr, stack, STACK_SIZE) == 0 &&
+                    pthread_create(&thread, &attr, stack_thread, op) == 0 &&
+                    pthread_join(thread, NULL) == 0,
+                "running a thread failed");
     pthread_attr_destroy(&attr);
 
     while (unused < STACK_SIZE && stack[unused] == STACK_PATTERN)

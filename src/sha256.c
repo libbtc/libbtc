@@ -43,8 +43,8 @@
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
 #elif defined(ENABLE_ARM_SHANI) && defined(__APPLE__)
-#include <sys/types.h>
 #include <sys/sysctl.h>
+#include <sys/types.h>
 #endif
 
 #define Ch(x, y, z) ((z) ^ ((x) & ((y) ^ (z))))
@@ -55,12 +55,12 @@
 #define sigma1(x) (((x) >> 17 | (x) << 15) ^ ((x) >> 19 | (x) << 13) ^ ((x) >> 10))
 
 /* One round of SHA-256. k contains an assignment, so it must be evaluated exactly once. */
-#define Round(a, b, c, d, e, f, g, h, k)                          \
-    do {                                                          \
-        uint32_t t1 = (h) + Sigma1(e) + Ch((e), (f), (g)) + (k);  \
-        uint32_t t2 = Sigma0(a) + Maj((a), (b), (c));             \
-        (d) += t1;                                                \
-        (h) = t1 + t2;                                            \
+#define Round(a, b, c, d, e, f, g, h, k)                         \
+    do {                                                         \
+        uint32_t t1 = (h) + Sigma1(e) + Ch((e), (f), (g)) + (k); \
+        uint32_t t2 = Sigma0(a) + Maj((a), (b), (c));            \
+        (d) += t1;                                               \
+        (h) = t1 + t2;                                           \
     } while (0)
 
 static const uint32_t sha256_init_state[8] = {

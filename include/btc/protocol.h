@@ -35,9 +35,9 @@
 LIBBTC_BEGIN_DECL
 
 #ifdef _WIN32
-#  ifndef _MSC_VER
-#    include <getopt.h>
-#  endif
+#ifndef _MSC_VER
+#include <getopt.h>
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
@@ -77,7 +77,6 @@ static const char* BTC_MSG_CFHEADERS = "cfheaders";
 
 static const char* BTC_MSG_GETCFCHECKPT = "getcfcheckpt";
 static const char* BTC_MSG_CFCHECKPT = "cfcheckpt";
-
 
 enum BTC_INV_TYPE {
     BTC_INV_TYPE_ERROR = 0,
@@ -122,14 +121,13 @@ typedef struct btc_p2p_version_msg_ {
 } btc_p2p_version_msg;
 
 /** getdata message type flags */
-static const uint32_t MSG_TYPE_MASK    = 0xffffffff >> 2;
+static const uint32_t MSG_TYPE_MASK = 0xffffffff >> 2;
 
 /** getdata / inv message types.
  * These numbers are defined by the protocol. When adding a new value, be sure
  * to mention it in the respective BIP.
  */
-enum GetDataMsg
-{
+enum GetDataMsg {
     MSG_TX = 1,
     MSG_BLOCK = 2,
     // ORed into other flags to add witness
@@ -168,7 +166,6 @@ LIBBTC_API void btc_p2p_msg_inv_ser(btc_p2p_inv_msg* msg, cstring* buf);
 /* deserialize a p2p "inv" message-element */
 LIBBTC_API bool btc_p2p_msg_inv_deser(btc_p2p_inv_msg* msg, struct const_buffer* buf);
 
-
 /* =================================== */
 /* ADDR MESSAGE */
 /* =================================== */
@@ -188,7 +185,6 @@ LIBBTC_API void btc_p2p_ser_addr(unsigned int protover, const btc_p2p_address* a
 /* copy over a p2p addr to a sockaddr object, addr_out must have room for a sockaddr_in6 (use sockaddr_storage) */
 LIBBTC_API void btc_p2paddr_to_addr(btc_p2p_address* p2p_addr, struct sockaddr* addr_out);
 
-
 /* =================================== */
 /* P2P MSG-HDR */
 /* =================================== */
@@ -200,7 +196,6 @@ LIBBTC_API void btc_p2p_deser_msghdr(btc_p2p_msg_hdr* hdr, struct const_buffer* 
 /* btc_p2p_message_new does malloc a cstring, needs cleanup afterwards!
    returns NULL if the command has more than 12 characters */
 LIBBTC_API cstring* btc_p2p_message_new(const unsigned char netmagic[4], const char* command, const void* data, uint32_t data_len);
-
 
 /* =================================== */
 /* GETHEADER MESSAGE */

@@ -50,7 +50,7 @@ int cstr_alloc_minsize(cstring* s, size_t new_sz)
         return 0;
 
     /* contents of string tail undefined */
-    //s->len = new_sz;
+    // s->len = new_sz;
     s->str[s->len] = 0;
 
     return 1;
@@ -167,12 +167,10 @@ int cstr_append_cstr(cstring* s, cstring* append)
     return cstr_append_buf(s, append->str, append->len);
 }
 
-
 int cstr_append_c(cstring* s, char ch)
 {
     return cstr_append_buf(s, &ch, 1);
 }
-
 
 int cstr_equal(const cstring* a, const cstring* b)
 {

@@ -43,7 +43,6 @@ bool btc_ecc_start(void)
     return true;
 }
 
-
 void btc_ecc_stop(void)
 {
     secp256k1_context* ctx = secp256k1_ctx;
@@ -53,7 +52,6 @@ void btc_ecc_stop(void)
         secp256k1_context_destroy(ctx);
     }
 }
-
 
 bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, size_t* in_outlen, bool compressed)
 {
@@ -96,7 +94,6 @@ bool btc_ecc_public_key_tweak_add(uint8_t* public_key_inout, const uint8_t* twea
 
     return true;
 }
-
 
 bool btc_ecc_verify_privatekey(const uint8_t* private_key)
 {
@@ -147,7 +144,7 @@ bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsign
     return true;
 }
 
-bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigrec, size_t* outlen, int *recid)
+bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigrec, size_t* outlen, int* recid)
 {
     if (!secp256k1_ctx)
         return false;
@@ -164,7 +161,7 @@ bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 
     return true;
 }
 
-bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t *outlen)
+bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t* outlen)
 {
     if (!secp256k1_ctx)
         return false;

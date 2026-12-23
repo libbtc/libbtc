@@ -30,7 +30,7 @@
 
 #include <btc/random.h>
 #ifdef HAVE_CONFIG_H
-#  include "libbtc-config.h"
+#include "libbtc-config.h"
 #endif
 
 #include <btc/memory.h>
@@ -78,7 +78,7 @@ void btc_random_init_internal(void) {}
 /* never returns true unless all len bytes have been filled by the system RNG */
 bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
-    (void)update_seed; //unused
+    (void)update_seed; // unused
 #ifdef _WIN32
     HCRYPTPROV hProvider;
     if (!CryptAcquireContextW(&hProvider, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))

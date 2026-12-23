@@ -149,10 +149,10 @@ bool hd_derive(const btc_chainparams* chain, const char* masterkey, const char* 
     if (!btc_hdnode_deserialize(masterkey, chain, &node))
         return false;
 
-    //check if we only have the publickey
+    // check if we only have the publickey
     const bool pubckd = !btc_hdnode_has_privkey(&node);
 
-    //derive child key, use pubckd or privckd
+    // derive child key, use pubckd or privckd
     bool ret = btc_hd_generate_key(&nodenew, keypath, pubckd ? node.public_key : node.private_key, node.chain_code, pubckd);
 
     if (ret) {

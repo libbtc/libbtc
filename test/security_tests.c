@@ -414,11 +414,20 @@ void test_sec_serialize(void)
     } tests[] = {
         {"00", true, 0}, {"fc", true, 252}, {"fdfd00", true, 253}, {"fdffff", true, 0xffff}, {"fe00000100", true, 0x10000}, {"fe00000002", true, 0x02000000},
         /* non canonical */
-        {"fd0500", false, 0}, {"fdfc00", false, 0}, {"feffff0000", false, 0}, {"ff0500000000000000", false, 0}, {"ffffffffff00000000", false, 0},
+        {"fd0500", false, 0},
+        {"fdfc00", false, 0},
+        {"feffff0000", false, 0},
+        {"ff0500000000000000", false, 0},
+        {"ffffffffff00000000", false, 0},
         /* too large (was truncated to 5) */
-        {"fe01000002", false, 0}, {"ff0500000001000000", false, 0},
+        {"fe01000002", false, 0},
+        {"ff0500000001000000", false, 0},
         /* too short */
-        {"", false, 0}, {"fd", false, 0}, {"fdfd", false, 0}, {"fe000001", false, 0}, {"ff00000000010000", false, 0}};
+        {"", false, 0},
+        {"fd", false, 0},
+        {"fdfd", false, 0},
+        {"fe000001", false, 0},
+        {"ff00000000010000", false, 0}};
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
         cstring* s = cstr_from_hex(tests[i].hex);
         struct const_buffer buf = {s->str, s->len};
@@ -500,8 +509,7 @@ void test_sec_tx(void)
         /* unknown flag */
         "0100000000020100000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000",
         /* witness item count larger than the remaining data */
-        "01000000000101000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000fe0000010000000000"
-    };
+        "01000000000101000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000fe0000010000000000"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         btc_tx* tx = btc_tx_new();
         u_assert_int_eq(tx_from_hex(tx, invalid[i], NULL), false);

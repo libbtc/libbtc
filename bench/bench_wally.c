@@ -224,7 +224,8 @@ static void bench_bip32(void)
 {
     struct ext_key master, master_pub;
     bench_check(bip32_key_from_seed(bench_seed, sizeof(bench_seed), BIP32_VER_MAIN_PRIVATE, 0, &master) == WALLY_OK &&
-                bip32_key_from_base58(bench_xpub, &master_pub) == WALLY_OK, "BIP32 seed failed");
+                    bip32_key_from_base58(bench_xpub, &master_pub) == WALLY_OK,
+                "BIP32 seed failed");
     bench_run("bip32_from_seed", do_bip32_seed, NULL, 0);
     bench_run("bip32_private_child", do_bip32_private_child, &master, 0);
     /* with a private parent, libwally would derive the private child first */

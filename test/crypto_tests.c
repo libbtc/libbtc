@@ -44,8 +44,7 @@ static const struct ripemd160_vector ripemd160_vectors[] = {
     {"For this sample, this 63-byte string will be used as input data",
      "de90dbfee14b63fb5abf27c2ad4a82aaa5f27a11"},
     {"This is exactly 64 bytes long, not counting the terminating byte",
-     "eda31d51d3a623b81e19eb02e24ff65d27d67b37"}
-};
+     "eda31d51d3a623b81e19eb02e24ff65d27d67b37"}};
 
 struct hmac_vector {
     const char* key_hex;
@@ -93,8 +92,7 @@ static const struct hmac_vector hmac_sha256_vectors[] = {
     {"4a6566654a6566654a6566654a6566654a6566654a6566654a6566654a6566654a6566654a6566654a6566654a656665"
      "4a6566654a6566654a6566654a6566654a",
      "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
-     "d06af337f359a2330deffb8e3cbe4b5b7aa8ca1f208528cdbd245d5dc63c4483"}
-};
+     "d06af337f359a2330deffb8e3cbe4b5b7aa8ca1f208528cdbd245d5dc63c4483"}};
 
 static const struct hmac_vector hmac_sha512_vectors[] = {
     {"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
@@ -148,8 +146,7 @@ static const struct hmac_vector hmac_sha512_vectors[] = {
      "4a6566654a6566654a6566654a6566654a6566654a6566654a6566654a6566654a",
      "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
      "0b273325191cfc1b4b71d5075c8fcad67696309d292b1dad2cd23983a35feb8efb29795e79f2ef27f68cb1e16d76178c"
-     "307a67beaad9456fac5fdffeadb16e2c"}
-};
+     "307a67beaad9456fac5fdffeadb16e2c"}};
 
 #define ARRAYLEN(a) (sizeof(a) / sizeof((a)[0]))
 #define MILLION 1000000

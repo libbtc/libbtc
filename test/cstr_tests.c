@@ -5,10 +5,10 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include <btc/cstr.h>
 
@@ -18,7 +18,7 @@ void test_cstr(void)
     cstring* s2 = cstr_new("foo");
     cstring* s3 = cstr_new("bar");
     cstring* s4 = cstr_new("bar1");
-    
+
     cstring* s = cstr_new("foo");
     assert(s != NULL);
     assert(s->len == 3);
@@ -69,11 +69,11 @@ void test_cstr(void)
 
     cstr_free(s, true);
 
-    assert(cstr_compare(s1, s2) ==  0);
-    assert(cstr_compare(s1, s3) ==  1);
-    assert(cstr_compare(s3, s1) ==  -1);
-    assert(cstr_compare(s3, s4) ==  -1);
-    assert(cstr_compare(s4, s3) ==  1);
+    assert(cstr_compare(s1, s2) == 0);
+    assert(cstr_compare(s1, s3) == 1);
+    assert(cstr_compare(s3, s1) == -1);
+    assert(cstr_compare(s3, s4) == -1);
+    assert(cstr_compare(s4, s3) == 1);
 
     assert(cstr_equal(s1, s2) == true);
     assert(cstr_equal(s1, s3) == false);
