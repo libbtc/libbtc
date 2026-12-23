@@ -75,6 +75,7 @@ Documentation
 -------------
 
 * [doc/architecture.md](doc/architecture.md): the parts, how to link them, what they need from the system, the supported platforms, and what changed for existing users
+* [doc/regtest-walkthrough.md](doc/regtest-walkthrough.md): from the first key to the last spend with the command line tools, checked by Bitcoin Core
 * [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
 * [doc/fuzzing.md](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
 * [doc/code-style.md](doc/code-style.md): the code style, and how to format your changes
@@ -235,6 +236,20 @@ BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
 
 This takes a few seconds and isn't part of `ctest`, CI has a job for it. The node uses a temporary directory and has no connection to other nodes. If you run a node on the same computer, it isn't touched.
 
+#### Walkthrough with Bitcoin Core
+
+`regtest_walkthrough.py` is a test and a document at the same time. It uses the tools like a person would: it creates keys and addresses of all types, gets coins from Bitcoin Core, spends them, sends the transactions over the P2P network and reads the blocks. It explains each step, prints the real commands, and compares every result with Bitcoin Core. [doc/regtest-walkthrough.md](doc/regtest-walkthrough.md) is the output of one run.
+
+It needs a build with `WITH_NET` and takes about 40 seconds:
+
+```
+cmake -S . -B build -DWITH_NET=ON
+cmake --build build -j
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_walkthrough.py build
+```
+
+Neither `ctest` nor CI runs it. So run it after changes to the tools, to signing or to the network code. If the output has changed, add `--markdown doc/regtest-walkthrough.md` to update the document. It is only written if all checks pass.
+
 #### Live network test
 
 `livetest` tests the networking code against random peers of the Bitcoin network (Linux and macOS). It is built with the tests if `WITH_NET` is on, but `ctest` doesn't run it, because the result depends on the peers. It is most useful in a build with sanitizers:
@@ -296,6 +311,7 @@ The examples assume you are in the `build/` directory.
     > pubkey: 023d86ca58e2519cce1729b4d36dfe5a053ad5f4ae6f7ef9360bee4e657f7e41c9
     > p2pkh address: 1N5ZkjyabcZLLHMweJrSkn3qedsPGzAx9m
     > p2sh-p2wpkh address: 38mD71aoxeQ1oGZwkYevVTNdcnFkMprL5p
+    > p2wpkh address: bc1quum6t2p3nrzqrupr8jjd73u2995mghqf0w5psc
     > p2tr address: bc1pl523klzlfpkwj8hzl0wgn26nh57rcnuglu2rwefw3ncc9zcn40vs0qllkz
 
 ##### Get the addresses for a hex-encoded compressed public key
@@ -319,6 +335,7 @@ The examples assume you are in the `build/` directory.
     > depth: 0
     > child index: 0
     > p2pkh address: 1Fh1zA8mD6S2LBbCqdViEGuV3oDhggX3k4
+    > p2sh-p2wpkh address: 3KLAYnXWUMVces7H69xyoSwrnwMtdh5efd
     > p2wpkh address: bc1q5y3n3kszgzl6yql0qfdnu0uuclw0sdl8jtt97v
     > p2tr address: bc1pav9avzxp68jwwz742asm4hnxgk9srrjttqfe7sutyt40ftfgjhtst79xg2
     > pubkey hex: 0394a83fcfa131afc47a3fcd1d32db399a0ffa7e68844546b2df7ed9f5ebd07b09
@@ -332,6 +349,7 @@ The examples assume you are in the `build/` directory.
     > depth: 1
     > child index: 2147483649
     > p2pkh address: 1DFBGZdcADGTcWwDEgf15RGPqnjmW2gokC
+    > p2sh-p2wpkh address: 31sUoT7sFsm3epTjoV6DYn9FNt2VEsAZAF
     > p2wpkh address: bc1qse870z82v6a409gvy72lymm0mgjtzfxy5sr0ws
     > p2tr address: bc1ppn4md7kf4vxxljkxct2w4srh2j0ajx2mf92d3s83q9qscq2f83pqsdwn7m
     > pubkey hex: 0203a85ec401e66a218bf1583112599ee2a1268ebc90d91b7f457c87a50f2b011b
@@ -345,12 +363,35 @@ The examples assume you are in the `build/` directory.
     > depth: 5
     > child index: 0
     > p2pkh address: 1NsJS4DAHLcegD63trZurmkLm23TRAujXd
+    > p2sh-p2wpkh address: 39oRj36VbCJdky8wsPCT5FMQNRUUekuoUr
     > p2wpkh address: bc1qalwlmdxd2ggue4290ekzxl9tetg56neexr6amw
     > p2tr address: bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr
     > pubkey hex: 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115
     > extended pubkey: xpub6H3W6JmYJXN49h5TfcVjLC3onS6uPeUTTJoVvRC8oG9vsTn2J8LwigLzq5tHbrwAzH9DGo6ThGUdWsqce8dGfwHVBxSbixjDADGGdzF7t2B
 
 This is the example of BIP86. The `p2tr address` is the one to use with this path, the next addresses have the paths `m/86h/0h/0h/0/1`, `m/86h/0h/0h/0/2` and so on.
+
+##### Create a transaction
+
+    ./bitcointool -command createtx -inputs 201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201:0 -outputs bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:99000
+    > txid: 4029189548de2a58a17ca63c1989eee76539580e73614583b562883b0771646d
+    > The txid changes with the signature of a P2PKH or P2SH input
+    > unsigned TX: 02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000ffffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000
+
+* `-inputs` has the ID and the index of every output to spend: `txid:index,txid:index`.
+* `-outputs` has the addresses and the amounts in satoshis: `address:amount,address:amount`. `data:hex` adds an `OP_RETURN` output with up to 80 bytes.
+* **What the outputs don't use is the fee.** The tool doesn't know the amounts of the inputs, so it can't warn you if you forget the change.
+
+##### Show a transaction
+
+    ./bitcointool -command decodetx -txhex 02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000ffffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000
+    > txid: 4029189548de2a58a17ca63c1989eee76539580e73614583b562883b0771646d
+    > version: 2
+    > locktime: 0
+    > input 0 txid: 201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201
+    > input 0: index 0, sequence 4294967295, scriptSig 0 bytes, witness 0 items
+    > output 0: 99000 satoshis, TX_WITNESS_V0_PUBKEYHASH
+    > output 0 script: 0014751e76e8199196d454941c45d1b3a323f1433bd6
 
 ##### Sign an input of a transaction
 
@@ -367,7 +408,7 @@ This is the example of BIP86. The `p2tr address` is the one to use with this pat
 
 This spends an output of the Taproot address above. It also works for P2PKH, P2WPKH and P2SH-P2WPKH.
 
-* `-prevouts` has the amount in satoshis and the script of **every** output that the transaction spends, in the order of the inputs: `amount:script,amount:script`. A Taproot signature commits to all of them.
+* `-prevouts` has the amount in satoshis and the script of **every** output that the transaction spends, in the order of the inputs: `amount:script,amount:script`. Instead of a script, you can use its address. A Taproot signature commits to all of them.
 * The command signs one input, the first one or the one of `-inputindex`. For the next one, use the signed transaction as the new `-txhex`.
 * Without `-privkey`, it only prints the hash. The hash has the byte order of Bitcoin Core, which is the reverse of the one in the BIPs.
 * A Taproot signature contains random data, so it is different each time.
@@ -379,7 +420,7 @@ Add `--testnet` or `--regtest` to any command to use that network.
 The bitcoin-send-tx CLI
 -----------------------
 
-Needs a build with `WITH_NET`. This tool broadcasts a raw transaction to peers, which it gets from a DNS seed or from a list of IP:port pairs you specify. It connects to up to six peers, sends the transaction to two of them and listens on the others to check whether the transaction gets relayed back.
+Needs a build with `WITH_NET`. This tool broadcasts a raw transaction to peers, which it gets from a DNS seed or from a list of IP:port pairs you specify. It connects to up to six peers, sends the transaction to two of them and listens on the others to check whether the transaction gets relayed back. The exit code is 1 if no peer has requested the transaction.
 
 ##### Send a raw transaction to random peers on mainnet
 

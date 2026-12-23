@@ -47,6 +47,12 @@
 #include <string.h>
 #include <unistd.h>
 
+/* options without a short form */
+enum {
+    OPT_INPUTS = 256,
+    OPT_OUTPUTS
+};
+
 static struct option long_options[] =
     {
         {"privkey", required_argument, NULL, 'p'},
@@ -62,6 +68,8 @@ static struct option long_options[] =
         {"sighashtype", required_argument, NULL, 'h'},
         {"amount", required_argument, NULL, 'a'},
         {"prevouts", required_argument, NULL, 'o'},
+        {"inputs", required_argument, NULL, OPT_INPUTS},
+        {"outputs", required_argument, NULL, OPT_OUTPUTS},
         {NULL, 0, NULL, 0}};
 
 static void print_version(void)
@@ -73,7 +81,7 @@ static void print_usage(void)
 {
     print_version();
     printf("Usage: bitcointool (-m|-keypath <bip_keypath>) (-k|-pubkey <publickey>) (-p|-privkey <privatekey>) (-t[--testnet]) (-r[--regtest]) -c <command>\n");
-    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p), sign (requires -x TXHEX and either --prevouts AMOUNT:SCRIPTHEX,... with all spent outputs, or -s SCRIPTHEX and -a amount in satoshis, which isn't enough for Taproot. Optional -p WIF, -i inputindex, -h sighashtype), comp2der (requires -s 64 byte signature HEX), bip32maintotest (requires -p) \n");
+    printf("Available commands: pubfrompriv (requires -p WIF), addrfrompub (requires -k HEX), genkey, hdgenmaster, hdprintkey (requires -p), hdderive (requires -m and -p), createtx (requires --inputs TXID:INDEX,... and --outputs ADDRESS:AMOUNT,... with the amounts in satoshis, data:HEX is an OP_RETURN output. What the outputs don't use is the fee), decodetx (requires -x TXHEX), sign (requires -x TXHEX and either --prevouts AMOUNT:SCRIPTHEX,... or AMOUNT:ADDRESS,... with all spent outputs, or -s SCRIPTHEX and -a amount in satoshis, which isn't enough for Taproot. Optional -p WIF, -i inputindex, -h sighashtype), comp2der (requires -s 64 byte signature HEX), bip32maintotest (requires -p) \n");
     printf("\nExamples: \n");
     printf("Generate a testnet privatekey in WIF/HEX format:\n");
     printf("> bitcointool -c genkey --testnet\n\n");
@@ -101,11 +109,6 @@ static bool parse_number(const char* str, int64_t min, int64_t max, int64_t* out
     return true;
 }
 
-static void free_tx_out(void* tx_out)
-{
-    btc_tx_out_free((btc_tx_out*)tx_out);
-}
-
 /* hex to a cstring, returns NULL if it is empty or not valid */
 static cstring* parse_hex(const char* hex, size_t len)
 {
@@ -119,29 +122,54 @@ static cstring* parse_hex(const char* hex, size_t len)
     return s;
 }
 
-/* amount:scripthex,amount:scripthex,... to a vector of btc_tx_out, returns NULL if something is wrong */
-static vector* parse_prevouts(const char* str)
+/* copies len characters and terminates the string, returns false if the buffer is too small */
+static bool copy_part(char* out, size_t outsize, const char* str, size_t len)
 {
-    vector* outputs = vector_new(4, free_tx_out);
+    if (len >= outsize)
+        return false;
+    memcpy(out, str, len);
+    out[len] = 0;
+    return true;
+}
+
+/* adds an output for amount:address or amount:scripthex */
+static bool parse_prevout(btc_tx* tx, const btc_chainparams* chain, const char* str, size_t len)
+{
+    char amount_str[24], address[BTC_ADDRESS_MAX_SIZE];
+    int64_t amount;
+    const size_t amount_len = strcspn(str, ":,");
+    if (amount_len >= len || !copy_part(amount_str, sizeof(amount_str), str, amount_len) || !parse_number(amount_str, 0, MAX_AMOUNT, &amount))
+        return false;
+    str += amount_len + 1;
+    len -= amount_len + 1;
+    /* the address first: it has a checksum, so a script is never taken for an address */
+    if (copy_part(address, sizeof(address), str, len) && btc_tx_add_address_out(tx, chain, amount, address))
+        return true;
+    cstring* script = parse_hex(str, len);
+    if (!script)
+        return false;
+    btc_tx_out* out = btc_tx_out_new();
+    out->script_pubkey = script;
+    out->value = amount;
+    vector_add(tx->vout, out);
+    return true;
+}
+
+/* A comma separated list of prevouts to a transaction that only has these outputs, returns
+   NULL if something is wrong */
+static btc_tx* parse_prevouts(const btc_chainparams* chain, const char* str)
+{
+    btc_tx* tx = btc_tx_new();
     for (;;) {
-        char amount_str[24] = {0};
-        int64_t amount;
-        const size_t len = strcspn(str, ","), amount_len = strcspn(str, ":,");
-        btc_tx_out* out = btc_tx_out_new();
-        vector_add(outputs, out);
-        if (amount_len >= len || amount_len >= sizeof(amount_str))
-            break;
-        memcpy(amount_str, str, amount_len);
-        out->script_pubkey = parse_hex(str + amount_len + 1, len - amount_len - 1);
-        if (!out->script_pubkey || !parse_number(amount_str, 0, MAX_AMOUNT, &amount))
-            break;
-        out->value = amount;
+        const size_t len = strcspn(str, ",");
+        if (!parse_prevout(tx, chain, str, len)) {
+            btc_tx_free(tx);
+            return NULL;
+        }
         if (str[len] == 0)
-            return outputs;
+            return tx;
         str += len + 1;
     }
-    vector_free(outputs, true);
-    return NULL;
 }
 
 static void print_hex(const char* name, const void* data, size_t len)
@@ -150,6 +178,15 @@ static void print_hex(const char* name, const void* data, size_t len)
     utils_bin_to_hex((unsigned char*)data, len, hex);
     printf("%s: %s\n", name, hex);
     btc_free(hex);
+}
+
+/* hashes are printed like in Bitcoin Core, in the reverse byte order */
+static void print_hash(const char* name, const uint256 hash)
+{
+    char hex[sizeof(uint256) * 2 + 1];
+    utils_bin_to_hex((unsigned char*)hash, sizeof(uint256), hex);
+    utils_reverse_hex(hex, sizeof(uint256) * 2);
+    printf("%s: %s\n", name, hex);
 }
 
 /* The hash that btc_tx_sign_input signs. P2WPKH signs the script code of BIP143, and P2SH is
@@ -202,9 +239,7 @@ static const char* print_and_sign(btc_tx* tx, const cstring* script, const uint6
     if (is_segwit && !amount)
         printf("!!!Warning: the amount is part of the hash and is missing, 0 is used (use -a or --prevouts)\n");
     if (hash_ok) {
-        char* hex = utils_uint8_to_hex(sighash, 32);
-        utils_reverse_hex(hex, 64);
-        printf("hash: %s\n", hex);
+        print_hash("hash", sighash);
     } else {
         printf("hash: unknown, P2SH needs the private key\n");
     }
@@ -246,16 +281,150 @@ static const char* print_and_sign(btc_tx* tx, const cstring* script, const uint6
     return NULL;
 }
 
+/* returns an error, or NULL */
+static const char* parse_tx(const char* txhex, btc_tx* tx)
+{
+    size_t consumed = 0;
+    if (strlen(txhex) > 1024 * 100) // don't accept tx larger then 100kb
+        return "tx too large (max 100kb)";
+    cstring* data = parse_hex(txhex, strlen(txhex));
+    const bool ok = data && btc_tx_deserialize((const unsigned char*)data->str, data->len, tx, &consumed, true) && consumed == data->len;
+    cstr_free(data, true);
+    return ok ? NULL : "Invalid tx hex";
+}
+
+/* txid:index,txid:index,... returns an error, or NULL */
+static const char* add_inputs(btc_tx* tx, const char* str)
+{
+    static const char* const format_error = "Invalid inputs (use TXID:INDEX,TXID:INDEX,...)";
+    for (;;) {
+        char txid[sizeof(uint256) * 2 + 1], index_str[16];
+        int64_t index;
+        const size_t len = strcspn(str, ","), txid_len = strcspn(str, ":,");
+        if (txid_len != sizeof(txid) - 1 || txid_len >= len ||
+            !copy_part(txid, sizeof(txid), str, txid_len) || strspn(txid, "0123456789abcdefABCDEF") != txid_len ||
+            !copy_part(index_str, sizeof(index_str), str + txid_len + 1, len - txid_len - 1) || !parse_number(index_str, 0, UINT32_MAX, &index))
+            return format_error;
+
+        btc_tx_in* in = btc_tx_in_new();
+        utils_uint256_sethex(txid, in->prevout.hash);
+        in->prevout.n = (uint32_t)index;
+        for (size_t i = 0; i < tx->vin->len; i++) {
+            const btc_tx_in* other = vector_idx(tx->vin, i);
+            if (other->prevout.n == in->prevout.n && memcmp(other->prevout.hash, in->prevout.hash, sizeof(uint256)) == 0) {
+                btc_tx_in_free(in);
+                return "The same input is used twice";
+            }
+        }
+        vector_add(tx->vin, in);
+        if (str[len] == 0)
+            return NULL;
+        str += len + 1;
+    }
+}
+
+/* address:amount,address:amount,data:hex,... returns an error, or NULL */
+static const char* add_outputs(btc_tx* tx, const btc_chainparams* chain, const char* str)
+{
+    int64_t total = 0;
+    for (;;) {
+        char name[BTC_ADDRESS_MAX_SIZE], amount_str[24];
+        const size_t len = strcspn(str, ","), name_len = strcspn(str, ":,");
+        if (name_len >= len || !copy_part(name, sizeof(name), str, name_len))
+            return "Invalid outputs (use ADDRESS:AMOUNT,ADDRESS:AMOUNT,... with the amounts in satoshis, or data:HEX)";
+        const char* value = str + name_len + 1;
+        const size_t value_len = len - name_len - 1;
+
+        if (strcmp(name, "data") == 0) {
+            cstring* data = parse_hex(value, value_len);
+            const bool ok = data && btc_tx_add_data_out(tx, 0, (const uint8_t*)data->str, data->len);
+            cstr_free(data, true);
+            if (!ok)
+                return "Invalid data (use 1 to 80 bytes as hex)";
+        } else {
+            int64_t amount;
+            if (!copy_part(amount_str, sizeof(amount_str), value, value_len) || !parse_number(amount_str, 0, MAX_AMOUNT, &amount))
+                return "Invalid amount (use satoshis)";
+            total += amount;
+            if (total > MAX_AMOUNT)
+                return "The outputs have more than 21 million bitcoins";
+            if (!btc_tx_add_address_out(tx, chain, amount, name))
+                return "Invalid address, or an address of another network";
+        }
+        if (str[len] == 0)
+            return NULL;
+        str += len + 1;
+    }
+}
+
+static void print_txid(const btc_tx* tx)
+{
+    uint256 txid;
+    btc_tx_hash(tx, txid);
+    print_hash("txid", txid);
+}
+
+/* returns false after an error, which is already printed */
+static bool createtx_command(const btc_chainparams* chain, const char* inputs, const char* outputs)
+{
+    const char* error = "Missing inputs or outputs (use --inputs and --outputs)";
+    btc_tx* tx = btc_tx_new();
+    tx->version = 2;
+    if (inputs && outputs && !(error = add_inputs(tx, inputs)))
+        error = add_outputs(tx, chain, outputs);
+    if (!error) {
+        cstring* serialized = cstr_new_sz(1024);
+        btc_tx_serialize(serialized, tx, true);
+        print_txid(tx);
+        printf("The txid changes with the signature of a P2PKH or P2SH input\n");
+        print_hex("unsigned TX", serialized->str, serialized->len);
+        cstr_free(serialized, true);
+    }
+    btc_tx_free(tx);
+    if (error)
+        showError(error);
+    return !error;
+}
+
+/* returns false after an error, which is already printed */
+static bool decodetx_command(const char* txhex)
+{
+    btc_tx* tx = btc_tx_new();
+    const char* error = txhex ? parse_tx(txhex, tx) : "Missing tx-hex (use -x)";
+    if (!error) {
+        print_txid(tx);
+        printf("version: %d\n", (int)tx->version);
+        printf("locktime: %u\n", (unsigned int)tx->locktime);
+        for (size_t i = 0; i < tx->vin->len; i++) {
+            const btc_tx_in* in = vector_idx(tx->vin, i);
+            char name[32];
+            snprintf(name, sizeof(name), "input %u txid", (unsigned int)i);
+            print_hash(name, in->prevout.hash);
+            printf("input %u: index %u, sequence %u, scriptSig %u bytes, witness %u items\n", (unsigned int)i, (unsigned int)in->prevout.n,
+                   (unsigned int)in->sequence, (unsigned int)(in->script_sig ? in->script_sig->len : 0), (unsigned int)(in->witness_stack ? in->witness_stack->len : 0));
+        }
+        for (size_t i = 0; i < tx->vout->len; i++) {
+            const btc_tx_out* out = vector_idx(tx->vout, i);
+            char name[32];
+            printf("output %u: %lld satoshis, %s\n", (unsigned int)i, (long long)out->value, btc_tx_out_type_to_str(btc_script_classify(out->script_pubkey, NULL)));
+            snprintf(name, sizeof(name), "output %u script", (unsigned int)i);
+            print_hex(name, out->script_pubkey->str, out->script_pubkey->len);
+        }
+    }
+    btc_tx_free(tx);
+    if (error)
+        showError(error);
+    return !error;
+}
+
 /* returns false after an error, which is already printed */
 static bool sign_command(const btc_chainparams* chain, const char* txhex, const char* scripthex, const uint64_t* amount, const char* prevouts, int index, int sighashtype, const char* pkey)
 {
     const char* error = NULL;
     btc_tx* tx = btc_tx_new();
-    cstring* tx_data = NULL;
     cstring* script = NULL;
-    vector* spent_outputs = NULL;
+    btc_tx* spent_tx = NULL; /* only its outputs are used */
     uint64_t spent_amount = 0;
-    size_t consumed = 0;
     btc_key key;
     btc_privkey_init(&key);
 
@@ -263,22 +432,20 @@ static bool sign_command(const btc_chainparams* chain, const char* txhex, const 
         error = "Missing tx-hex, or script-hex or prevouts (use -x, and -s or --prevouts)";
     else if (prevouts && (scripthex || amount))
         error = "The script and the amount are already in the prevouts (use either --prevouts, or -s and -a)";
-    else if (strlen(txhex) > 1024 * 100) // don't accept tx larger then 100kb
-        error = "tx too large (max 100kb)";
-    else if (!(tx_data = parse_hex(txhex, strlen(txhex))) ||
-             !btc_tx_deserialize((const unsigned char*)tx_data->str, tx_data->len, tx, &consumed, true) || consumed != tx_data->len)
-        error = "Invalid tx hex";
+    else if ((error = parse_tx(txhex, tx)))
+        ;
     else if ((size_t)index >= tx->vin->len)
         error = "Inputindex out of range";
-    else if (prevouts && !(spent_outputs = parse_prevouts(prevouts)))
-        error = "Invalid prevouts (use AMOUNT:SCRIPTHEX,AMOUNT:SCRIPTHEX,... with the amounts in satoshis)";
-    else if (spent_outputs && spent_outputs->len != tx->vin->len)
+    else if (prevouts && !(spent_tx = parse_prevouts(chain, prevouts)))
+        error = "Invalid prevouts (use AMOUNT:SCRIPTHEX,... or AMOUNT:ADDRESS,... with the amounts in satoshis)";
+    else if (spent_tx && spent_tx->vout->len != tx->vin->len)
         error = "Wrong number of prevouts, each input needs one, in the order of the inputs";
-    else if (!spent_outputs && !(script = parse_hex(scripthex, strlen(scripthex))))
+    else if (!spent_tx && !(script = parse_hex(scripthex, strlen(scripthex))))
         error = "Invalid script hex";
     else if (pkey && !btc_privkey_decode_wif(pkey, chain, &key))
         error = "Invalid wif privkey";
     if (!error) {
+        const vector* spent_outputs = spent_tx ? spent_tx->vout : NULL;
         const btc_tx_out* spent = spent_outputs ? vector_idx(spent_outputs, index) : NULL;
         if (spent) {
             spent_amount = (uint64_t)spent->value;
@@ -289,10 +456,8 @@ static bool sign_command(const btc_chainparams* chain, const char* txhex, const 
 
     btc_privkey_cleanse(&key);
     btc_tx_free(tx);
-    cstr_free(tx_data, true);
+    btc_tx_free(spent_tx);
     cstr_free(script, true);
-    if (spent_outputs)
-        vector_free(spent_outputs, true);
     if (error)
         showError(error);
     return !error;
@@ -314,6 +479,8 @@ int main(int argc, char* argv[])
     uint64_t amount = 0;
     bool has_amount = false;
     char* prevouts = 0;
+    char* inputs = 0;
+    char* outputs = 0;
     const btc_chainparams* chain = &btc_chainparams_main;
 
     /* get arguments */
@@ -368,6 +535,12 @@ int main(int argc, char* argv[])
         case 'o':
             prevouts = optarg;
             break;
+        case OPT_INPUTS:
+            inputs = optarg;
+            break;
+        case OPT_OUTPUTS:
+            outputs = optarg;
+            break;
         default:
             print_usage();
             exit(EXIT_FAILURE);
@@ -411,6 +584,7 @@ int main(int argc, char* argv[])
             return showError("Operation failed");
         printf("p2pkh address: %s\n", address_p2pkh);
         printf("p2sh-p2wpkh address: %s\n", address_p2sh_p2wpkh);
+        printf("p2wpkh address: %s\n", address_p2wpkh);
         printf("p2tr address: %s\n", address_p2tr);
 
         /* clean memory */
@@ -541,6 +715,12 @@ int main(int argc, char* argv[])
         btc_mem_zero(newextkey, sizeout);
     } else if (strcmp(cmd, "sign") == 0) {
         if (!sign_command(chain, txhex, scripthex, has_amount ? &amount : NULL, prevouts, inputindex, sighashtype, pkey))
+            return 1;
+    } else if (strcmp(cmd, "createtx") == 0) {
+        if (!createtx_command(chain, inputs, outputs))
+            return 1;
+    } else if (strcmp(cmd, "decodetx") == 0) {
+        if (!decodetx_command(txhex))
             return 1;
     } else if (strcmp(cmd, "comp2der") == 0) {
         if (!scripthex || strlen(scripthex) != 128) {

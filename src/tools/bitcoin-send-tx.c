@@ -78,6 +78,7 @@ static bool showError(const char* er)
     return true;
 }
 
+/* returns false if no peer has requested the transaction */
 bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ips, int maxpeers, int timeout, bool debug);
 
 int main(int argc, char* argv[])
@@ -143,7 +144,8 @@ int main(int argc, char* argv[])
 
     btc_tx* tx = btc_tx_new();
     if (btc_tx_deserialize(data_bin, outlen, tx, NULL, true)) {
-        broadcast_tx(chain, tx, ips, maxnodes, timeout, debug);
+        if (!broadcast_tx(chain, tx, ips, maxnodes, timeout, debug))
+            ret = 1;
     } else {
         showError("Transaction is invalid\n");
         ret = 1;
@@ -354,8 +356,9 @@ bool broadcast_tx(const btc_chainparams* chain, const btc_tx* tx, const char* ip
 
     if (ctx.getdata_from_peers == 0) {
         printf("\nError: The transaction was not requested by the informed nodes. This usually happens when the transaction has already been broadcasted\n");
-    } else if (ctx.found_on_non_inved_peers == 0) {
+    } else if (ctx.found_on_non_inved_peers == 0 && ctx.connected_to_peers > ctx.inved_to_peers) {
+        /* a peer never announces a transaction to the one it got it from, so this needs another peer */
         printf("\nError: The transaction was not relayed back. Your transaction is very likely invalid (or was already broadcased and picked up by an invalid node)\n");
     }
-    return true;
+    return ctx.getdata_from_peers > 0;
 }

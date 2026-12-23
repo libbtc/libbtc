@@ -14,65 +14,13 @@ The node runs in a temporary directory, without connections to other nodes and
 without a wallet. An existing node on the same computer isn't touched.
 """
 
-import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
+import os, shutil, subprocess, sys, tempfile
 
-
-class RPCError(Exception):
-    pass
-
-
-class Node:
-    def __init__(self, bitcoind, datadir):
-        self.datadir = datadir
-        with socket.socket() as s:  # a free port
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
-        self.log = open(os.path.join(datadir, "output.txt"), "w+")
-        self.process = subprocess.Popen(
-            [bitcoind, "-regtest", "-datadir=" + datadir, "-rpcport=%d" % self.port, "-server", "-listen=0", "-connect=0",
-             "-dnsseed=0", "-fixedseeds=0", "-disablewallet", "-printtoconsole=0"], stdout=self.log, stderr=self.log)
-
-    def wait_until_ready(self):
-        for _ in range(600):
-            if self.process.poll() is not None:
-                self.log.seek(0)
-                sys.exit("ERROR: bitcoind has stopped: " + self.log.read())
-            try:
-                self.rpc("getblockcount")
-                return
-            except (OSError, RPCError, http.client.HTTPException):
-                time.sleep(0.1)
-        sys.exit("ERROR: bitcoind doesn't answer")
-
-    def rpc(self, method, *params):
-        with open(os.path.join(self.datadir, "regtest", ".cookie"), "rb") as f:
-            auth = base64.b64encode(f.read()).decode()
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
-        try:
-            conn.request("POST", "/", json.dumps({"id": 0, "method": method, "params": params}), {"Authorization": "Basic " + auth})
-            reply = json.loads(conn.getresponse().read())
-        except json.JSONDecodeError as e:
-            raise RPCError("no JSON") from e
-        finally:
-            conn.close()
-        if reply["error"]:
-            raise RPCError(reply["error"]["message"])
-        return reply["result"]
-
-    def stop(self):
-        try:
-            self.rpc("stop")
-            self.process.wait(60)
-        except (OSError, RPCError, http.client.HTTPException, subprocess.TimeoutExpired):
-            self.process.kill()
-            self.process.wait()
-        self.log.close()
+from regtest_node import Node, RPCError, find_bitcoind
 
 
 def main():
-    bitcoind = os.environ.get("BITCOIND")
-    if not bitcoind or not os.path.isfile(bitcoind):
-        sys.exit("ERROR: set BITCOIND to the path of bitcoind (Bitcoin Core)")
+    bitcoind = find_bitcoind()
     helper = os.path.join(sys.argv[1] if len(sys.argv) > 1 else ".", "regtest_helper")
     if not os.path.isfile(helper):
         sys.exit("ERROR: %s not found, use the build directory as the argument" % helper)
@@ -81,7 +29,7 @@ def main():
         return subprocess.run([helper] + list(args), check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout.rstrip("\n")
 
     datadir = tempfile.mkdtemp(prefix="libbtc-regtest-")
-    node = Node(bitcoind, datadir)
+    node = Node(bitcoind, datadir, ["-listen=0", "-disablewallet"])
     try:
         node.wait_until_ready()
         print("node:", node.rpc("getnetworkinfo")["subversion"])

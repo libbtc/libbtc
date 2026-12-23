@@ -37,7 +37,7 @@ commands2 = []
 commands2.append(["-v", 1])
 commands2.append(["?", 1])
 commands2.append(["-t -s 10 -d 0200000001554fb2f9", 1])
-commands2.append(["-t -s 5 -i 127.0.0.1:1 " + tx, 0]) #peer not reachable
+commands2.append(["-t -s 5 -i 127.0.0.1:1 " + tx, 1]) #peer not reachable
 
 
 def tool_command(tool):
@@ -186,6 +186,62 @@ def test_sign_taproot():
     check_error("bitcointool", "-c sign -x %s00 --prevouts %s" % (unsigned, prevouts[0]), "Invalid tx hex")
     check_error("bitcointool", complete + " -p " + "L" * 52, "Invalid wif privkey")
 
+# the unsigned transactions of BIP143 have the version 1, createtx uses 2
+def test_create_and_decode():
+    txids = ["9f96ade4b41d5433f4eda31e1738ec2b36f6e7d1420d94a6af99801a88f7f7ff", "8ac60eb9575db5b2d987e29f301b5b819ea83a5c6579d282d189cc04b8e151ef"]
+    # the key 1 as P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (BIP86)
+    outputs = [("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", 112340000, "76a914751e76e8199196d454941c45d1b3a323f1433bd688ac", "TX_PUBKEYHASH"),
+               ("3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN", 2100000000000000 - 112340000 - 546, "a914bcfeb728b584253d5f3f70bcb780e9ef218a68f487", "TX_SCRIPTHASH"),
+               ("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 0, "0014751e76e8199196d454941c45d1b3a323f1433bd6", "TX_WITNESS_V0_PUBKEYHASH"),
+               ("bc1pmfr3p9j00pfxjh0zmgp99y8zftmd3s5pmedqhyptwy6lm87hf5sspknck9", 546, "5120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d21", "TX_WITNESS_V1_TAPROOT")]
+    check_output("bitcointool", "-c pubfrompriv -p " + private_key_wif("%064x" % 1), ["%s address: %s" % (name, output[0]) for name, output in zip(("p2pkh", "p2sh-p2wpkh", "p2wpkh", "p2tr"), outputs)])
+    data = "6c6962627463"
+    create = "-c createtx --inputs %s:0,%s:4294967295 --outputs " % tuple(txids)
+    unsigned = "0200000002" + reverse_hex(txids[0]) + "0000000000ffffffff" + reverse_hex(txids[1]) + "ffffffff00ffffffff" + "05"
+    for _, amount, script, _ in outputs:
+        unsigned += struct.pack("<qB", amount, len(script) // 2).hex() + script
+    unsigned += "0" * 16 + "086a06" + data + "00000000"
+    txid = "txid: " + txid_of(unsigned)
+    valid_outputs = ",".join("%s:%d" % output[:2] for output in outputs)
+    check_output("bitcointool", create + valid_outputs + ",data:" + data, [txid, "unsigned TX: " + unsigned])
+    lines = [txid, "version: 2", "locktime: 0", "input 0 txid: " + txids[0], "input 0: index 0, sequence 4294967295, scriptSig 0 bytes, witness 0 items",
+             "input 1 txid: " + txids[1], "input 1: index 4294967295, sequence 4294967295, scriptSig 0 bytes, witness 0 items"]
+    for i, (_, amount, script, name) in enumerate(outputs):
+        lines += ["output %d: %d satoshis, %s" % (i, amount, name), "output %d script: %s" % (i, script)]
+    lines += ["output 4: 0 satoshis, TX_NONSTANDARD", "output 4 script: 6a06" + data]
+    check_output("bitcointool", "-c decodetx -x " + unsigned, lines)
+
+    # a script or its address, the result is the same
+    prevouts = " --prevouts 1000:%s,2000:%s -i 1 -p " + private_key_wif("%064x" % 1)
+    results = [run(tool_command("bitcointool") + ("-c sign -x " + unsigned + prevouts % (outputs[0][i], outputs[1][i])).split(), stdout=PIPE, universal_newlines=True) for i in (0, 2)]
+    if results[0].returncode != 0 or "signed TX: " not in results[0].stdout or results[0].stdout != results[1].stdout:
+        print("ERROR: prevouts with addresses and with scripts are not the same: %s %s" % (results[0].stdout, results[1].stdout))
+        sys.exit(1)
+    # signed: the script of the P2SH-P2WPKH input is part of the txid, the witness isn't
+    signed = re.search("^signed TX: (.*)$", results[0].stdout, re.M).group(1)
+    without_witness = unsigned.replace("ffffffff00ffffffff", "ffffffff17160014751e76e8199196d454941c45d1b3a323f1433bd6ffffffff")
+    check_output("bitcointool", "-c decodetx -x " + signed, ["txid: " + txid_of(without_witness), "input 0: index 0, sequence 4294967295, scriptSig 0 bytes, witness 0 items",
+                                                          "input 1: index 4294967295, sequence 4294967295, scriptSig 23 bytes, witness 2 items"])
+
+    output = "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH:1000"
+    for args in ("", " --inputs %s:0" % txids[0], " --outputs " + output):
+        check_error("bitcointool", "-c createtx" + args, "Missing inputs or outputs")
+    for wrong in (txids[0], txids[0] + ":", ":0", txids[0][:-1] + ":0", txids[0] + "0:0", txids[0][:-1] + "x:0", "0x" + txids[0][2:] + ":0", txids[0] + ":-1",
+                  txids[0] + ":4294967296", txids[0] + ":0x", txids[0] + ":0:0", txids[0] + ":0,", "," + txids[0] + ":0"):
+        check_error("bitcointool", "-c createtx --inputs %s --outputs %s" % (wrong, output), "Invalid inputs")
+    check_error("bitcointool", "-c createtx --inputs %s:1,%s:1 --outputs %s" % (txids[0], txids[0].upper(), output), "The same input is used twice")
+    for wrong, message in ((output[:-5], "Invalid outputs"), (output + ",", "Invalid outputs"), ("," + output, "Invalid outputs"), ("1" * 100 + ":1000", "Invalid outputs"),
+                           (output[:-4], "Invalid amount"), (output + "x", "Invalid amount"), (output[:-4] + "-1", "Invalid amount"), (output[:-4] + "0.5", "Invalid amount"),
+                           (output[:-4] + "2100000000000001", "Invalid amount"), (output + "," + output[:-4] + "2100000000000000", "The outputs have more than 21 million"),
+                           (":1000", "Invalid address"), ("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMh:1000", "Invalid address"), ("bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080:1000", "Invalid address"),
+                           ("data:", "Invalid data"), ("data:0", "Invalid data"), ("data:xx", "Invalid data"), ("data:" + "00" * 81, "Invalid data")):
+        check_error("bitcointool", "-c createtx --inputs %s:0 --outputs %s" % (txids[0], wrong), message)
+    check_error("bitcointool", "-c createtx --regtest --inputs %s:0 --outputs %s" % (txids[0], output), "Invalid address")
+    check_output("bitcointool", "-c createtx --inputs %s:0 --outputs data:%s" % (txids[0], "00" * 80), [])
+    check_error("bitcointool", "-c decodetx", "Missing tx-hex")
+    for wrong in ("00", unsigned + "00", unsigned[:-2], unsigned[:-1]):
+        check_error("bitcointool", "-c decodetx -x " + wrong, "Invalid tx hex")
+
 def recv_exact(conn, length):
     data = b""
     while len(data) < length:
@@ -197,6 +253,10 @@ def recv_exact(conn, length):
 
 def checksum(payload):
     return hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+
+# of a transaction without a witness
+def txid_of(tx_hex):
+    return hashlib.sha256(hashlib.sha256(bytes.fromhex(tx_hex)).digest()).digest()[::-1].hex()
 
 # Minimal mainnet peer, so that the test doesn't need the internet (and doesn't
 # send transactions to real nodes): does the handshake, requests the announced
@@ -248,6 +308,7 @@ bip86_address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
 check_output("bitcointool", "-c hdderive -m m/86h/0h/0h/0/0 -p xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu", ["p2tr address: " + bip86_address])
 check_output("bitcointool", "-c hdderive -m m/0/0 -p xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ", ["p2tr address: " + bip86_address])
 check_output("bitcointool", "-c addrfrompub -k 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115", ["p2tr (bc1p / bech32m) address: " + bip86_address])
+test_create_and_decode()
 test_sign_segwit()
 test_sign_taproot()
 # bitcoin-send-tx only exists in builds with networking

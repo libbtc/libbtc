@@ -51,3 +51,4 @@ regtest_helper
 *.gcov
 *.gcno
 !.gitignore
+__pycache__/
