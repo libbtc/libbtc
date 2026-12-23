@@ -1,0 +1,6 @@
+# Commits that only change the format of the code. git blame skips them with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub does this on its own.
+
+# Format all C code with clang-format
+4d0247b3e7fb08217eff79993e1b7c73e6fbec59

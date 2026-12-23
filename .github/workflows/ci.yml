@@ -13,6 +13,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # doc/code-style.md explains the style and how to format your changes
+  style:
+    name: Code style
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install clang-format
+        run: pipx install "clang-format==$(contrib/format.sh --version)"
+
+      - name: Check the format of the C code
+        run: contrib/format.sh --check
+
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
