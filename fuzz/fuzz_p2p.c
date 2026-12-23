@@ -182,14 +182,14 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
     struct const_buffer buf = {data, size};
     btc_p2p_msg_hdr hdr;
-    char command[sizeof(hdr.command) + 1] = {0}; /* without a NUL if it uses all 12 characters */
 
     btc_p2p_deser_msghdr(&hdr, &buf);
     if (size < BTC_P2P_HDRSZ) {
         FUZZ_CHECK(buf.len == size && hdr.data_len == 0);
         return 0;
     }
-    memcpy(command, hdr.command, sizeof(hdr.command));
+    const char* command = hdr.command;
+    FUZZ_CHECK(command[BTC_P2P_COMMAND_SIZE] == 0);
     check_message(&hdr, command, &buf);
 
     cstring* s = cstr_new_sz(256);

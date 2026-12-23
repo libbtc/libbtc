@@ -133,6 +133,9 @@ extern void test_wallet_file_version(void);
 extern void test_net_basics_plus_download_block(void);
 extern void test_net_sigpipe(void);
 extern void test_protocol(void);
+extern void test_protocol_address(void);
+extern void test_protocol_msghdr(void);
+extern void test_protocol_version_relay(void);
 extern void test_sec_protocol(void);
 extern void test_netspv(void);
 extern void test_headersdb_file_version(void);
@@ -257,6 +260,9 @@ int main(void)
     u_run_test(test_headersdb_memory);
 
     u_run_test(test_protocol);
+    u_run_test(test_protocol_address);
+    u_run_test(test_protocol_msghdr);
+    u_run_test(test_protocol_version_relay);
     u_run_test(test_net_basics_plus_download_block);
     u_run_test(test_net_sigpipe);
 #endif

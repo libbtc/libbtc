@@ -127,3 +127,115 @@ void test_protocol(void)
     vector_free(blocklocators_check, true);
     cstr_free(p2p_msg, true);
 }
+
+/* the port is in network byte order, unlike all other numbers */
+void test_protocol_address(void)
+{
+    static const uint8_t expected[30] = {
+        0x04, 0x03, 0x02, 0x01, /* time */
+        0x09, 0, 0, 0, 0, 0, 0, 0, /* services */
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 0, 0, 1, /* 10.0.0.1 */
+        0x20, 0x8d}; /* 8333 */
+    btc_p2p_address addr, addr_check;
+    btc_p2p_address_init(&addr);
+    addr.time = 0x01020304;
+    addr.services = 9;
+    memcpy(addr.ip, expected + 12, sizeof(addr.ip));
+    addr.port = 8333;
+
+    cstring* s = cstr_new_sz(sizeof(expected));
+    btc_p2p_ser_addr(BTC_PROTOCOL_VERSION, &addr, s);
+    u_assert_int_eq(s->len, sizeof(expected));
+    u_assert_mem_eq(s->str, expected, sizeof(expected));
+
+    /* and back, also to the type of the system */
+    struct const_buffer buf = {s->str, s->len};
+    u_assert_int_eq(btc_p2p_deser_addr(BTC_PROTOCOL_VERSION, &addr_check, &buf), true);
+    u_assert_int_eq(addr_check.port, 8333);
+    struct sockaddr_storage storage;
+    memset(&storage, 0, sizeof(storage));
+    btc_p2paddr_to_addr(&addr_check, (struct sockaddr*)&storage);
+    u_assert_int_eq(ntohs(((struct sockaddr_in*)&storage)->sin_port), 8333);
+
+    /* too short */
+    for (size_t len = 0; len < sizeof(expected); len++) {
+        buf.p = expected;
+        buf.len = len;
+        u_assert_int_eq(btc_p2p_deser_addr(BTC_PROTOCOL_VERSION, &addr_check, &buf), false);
+    }
+    cstr_free(s, true);
+}
+
+/* whether the header of a message with this command field is valid */
+static bool command_is_valid(const char command[12])
+{
+    btc_p2p_msg_hdr hdr;
+    cstring* msg = btc_p2p_message_new(btc_chainparams_main.netmagic, "ping", NULL, 0);
+    memcpy(msg->str + 4, command, 12);
+    struct const_buffer buf = {msg->str, msg->len};
+    memset(&hdr, 0xff, sizeof(hdr));
+    btc_p2p_deser_msghdr(&hdr, &buf);
+    /* a string in any case, even if the message has no zero */
+    const bool terminated = hdr.command[BTC_P2P_COMMAND_SIZE] == 0 && memcmp(hdr.command, command, 12) == 0;
+    const bool valid = btc_p2p_msghdr_is_valid(&hdr, btc_chainparams_main.netmagic);
+    cstr_free(msg, true);
+    return terminated && valid;
+}
+
+void test_protocol_msghdr(void)
+{
+    u_assert_int_eq(command_is_valid("ping\0\0\0\0\0\0\0"), true);
+    u_assert_int_eq(command_is_valid("getcfcheckpt"), true); /* uses all 12 characters */
+    u_assert_int_eq(command_is_valid("\0\0\0\0\0\0\0\0\0\0\0"), true); /* Bitcoin Core accepts it too */
+    u_assert_int_eq(command_is_valid("ping\0\0\0\0\0\0\0x"), false); /* something after the end */
+    u_assert_int_eq(command_is_valid("pi\x1bng\0\0\0\0\0\0"), false);
+    u_assert_int_eq(command_is_valid("pi\x7fng\0\0\0\0\0\0"), false);
+    u_assert_int_eq(command_is_valid("pi\x80ng\0\0\0\0\0\0"), false);
+
+    btc_p2p_msg_hdr hdr;
+    memset(&hdr, 0, sizeof(hdr));
+    memcpy(hdr.netmagic, btc_chainparams_main.netmagic, sizeof(hdr.netmagic));
+    hdr.data_len = BTC_MAX_P2P_MSG_SIZE;
+    u_assert_int_eq(btc_p2p_msghdr_is_valid(&hdr, btc_chainparams_main.netmagic), true);
+    u_assert_int_eq(btc_p2p_msghdr_is_valid(&hdr, btc_chainparams_test.netmagic), false);
+    hdr.data_len++;
+    u_assert_int_eq(btc_p2p_msghdr_is_valid(&hdr, btc_chainparams_main.netmagic), false);
+
+    /* the checksum covers the payload, and only that */
+    cstring* msg = btc_p2p_message_new(btc_chainparams_main.netmagic, "ping", "12345678", 8);
+    struct const_buffer buf = {msg->str, msg->len};
+    btc_p2p_deser_msghdr(&hdr, &buf);
+    u_assert_int_eq(btc_p2p_msg_checksum_ok(&hdr, buf.p), true);
+    u_assert_int_eq(btc_p2p_msg_checksum_ok(&hdr, "12345679"), false);
+    hdr.data_len = 7;
+    u_assert_int_eq(btc_p2p_msg_checksum_ok(&hdr, buf.p), false);
+    cstr_free(msg, true);
+}
+
+/* BIP37: the last byte of a version message is optional */
+void test_protocol_version_relay(void)
+{
+    btc_p2p_version_msg msg, check;
+    btc_p2p_msg_version_init(&msg, NULL, NULL, "client", false);
+    cstring* s = cstr_new_sz(256);
+    btc_p2p_msg_version_ser(&msg, s);
+
+    struct const_buffer buf = {s->str, s->len};
+    u_assert_int_eq(btc_p2p_msg_version_deser(&check, &buf), true);
+    u_assert_int_eq(check.relay, false);
+    u_assert_int_eq(buf.len, 0);
+
+    buf.p = s->str;
+    buf.len = s->len - 1;
+    u_assert_int_eq(btc_p2p_msg_version_deser(&check, &buf), true);
+    u_assert_int_eq(check.relay, true);
+    u_assert_int_eq(buf.len, 0);
+
+    /* everything in front of it isn't */
+    for (size_t len = 0; len < s->len - 1; len++) {
+        buf.p = s->str;
+        buf.len = len;
+        u_assert_int_eq(btc_p2p_msg_version_deser(&check, &buf), false);
+    }
+    cstr_free(s, true);
+}

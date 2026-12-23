@@ -35,7 +35,6 @@ While fixing, 25 more issues were found (1 high, 8 medium, 16 low), all fixed. S
 * AES-CBC has no authentication. Callers need their own MAC.
 * `btc_tx_in_copy` leaks an existing script or witness of the destination, and `btc_tx_out_copy` an existing script.
 * On macOS `btc_file_commit` never uses `F_FULLFSYNC` (missing include). Fixing it would slow down the header sync a lot, so it stays until the SPV client is reworked.
-* The port in P2P addresses is serialized little-endian, but the protocol requires big-endian (a protocol bug, not a security issue).
 * The wallet unit test is still disabled. Only the version of the wallet file is tested.
 
 ### 0.2 API and behaviour changes
@@ -347,7 +346,7 @@ For every red node, `r->left` is `pointer | 1`. The recursion dereferences a mis
 **Fix:** copy at most 127 bytes and terminate. Use `sizeof(useragent)` as the `ser_str` limit.
 
 ### M-2 Message command not NUL-terminated: `%s` and `strcmp` read past the stack variable  **[PoC ✔]**
-> **Status: ⏸ Deferred.** Network client. The missing terminator is now documented in `protocol.h`
+> **Status: ✅ Fixed.** `btc_p2p_msg_hdr.command` has 13 bytes and is always terminated. `btc_p2p_msghdr_is_valid` refuses characters that aren't printable, and anything after the end of the command
 
 `hdr->command` is 12 bytes. A peer can fill all 12 with non-NUL bytes. [net.c:473](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L473) (log), [net.c:481-502](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L481-L502), [netspv.c:366-554](https://github.com/libbtc/libbtc/blob/92c44b2050/src/netspv.c#L366-L554) and [bitcoin-send-tx.c:239-266](https://github.com/libbtc/libbtc/blob/92c44b2050/src/tools/bitcoin-send-tx.c#L239-L266) use `%s`/`strcmp`. ASan (with logging enabled): `stack-buffer-overflow READ … read_cb net.c:55 'hdr' (line 79) <== overflows this variable`.
 **Fix:** reject commands that are not NUL-padded (Bitcoin Core rule), or copy into a 13-byte buffer. Compare with `strncmp(…, 12)`.
