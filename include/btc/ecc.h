@@ -105,6 +105,8 @@ LIBBTC_API bool btc_ecc_xonly_tweak_add(const uint8_t* xonly, const uint8_t* twe
 //! private_key_out can be the same buffer as private_key
 LIBBTC_API bool btc_ecc_private_key_xonly_tweak_add(const uint8_t* private_key, const uint8_t* tweak, uint8_t* private_key_out);
 
+LIBBTC_API btc_bool btc_ecc_serialize_pubkey(const uint8_t* public_key, btc_bool compressed, unsigned char* output);
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_ECC_H__
