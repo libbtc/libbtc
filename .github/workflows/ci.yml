@@ -222,24 +222,38 @@ jobs:
         if: ${{ !matrix.valgrind }}
         run: ctest --test-dir build -V -j 2 --timeout 900
 
-      - name: Unit tests (valgrind)
+      # at the same time, because one after the other takes more than 30 minutes
+      - name: Tests (valgrind)
         if: ${{ matrix.valgrind }}
-        working-directory: build
-        run: |
-          for tests in ./tests ./tests_net ./tests_wallet; do
-            valgrind --leak-check=full --track-origins=yes --error-exitcode=99 $tests
-          done
-
-      - name: CLI tests (valgrind)
-        if: ${{ matrix.valgrind && !cancelled() }}
         working-directory: build
         env:
           VALGRIND_TOOLTESTS: 1
-          VALGRIND_OPTS: --quiet # only errors, because tooltests_wallet.py compares stderr
         run: |
-          python3 ../tooltests.py
-          python3 ../net/test/tooltests_net.py
-          python3 ../apps/spv-wallet/test/tooltests_wallet.py
+          check() {
+            local name=$1 result=0
+            shift
+            timeout 25m "$@" > "$name.log" 2>&1 || result=$? # before the limit of the job, to see the log
+            echo "$name: exit code $result after $SECONDS seconds"
+            echo "$result" > "$name.result"
+          }
+          for name in tests tests_net tests_wallet; do
+            check $name valgrind --leak-check=full --track-origins=yes --error-exitcode=99 ./$name &
+          done
+          export VALGRIND_OPTS=--quiet # only errors, because tooltests_wallet.py compares stderr
+          check tooltests python3 ../tooltests.py &
+          check tooltests_net python3 ../net/test/tooltests_net.py &
+          for format in logdb sqlite; do
+            check tooltests_wallet_$format python3 ../apps/spv-wallet/test/tooltests_wallet.py $format &
+          done
+          wait
+          failed=0
+          for name in tests tests_net tests_wallet tooltests tooltests_net tooltests_wallet_logdb tooltests_wallet_sqlite; do
+            echo "::group::$name"
+            cat $name.log
+            echo "::endgroup::"
+            [ "$(cat $name.result)" = 0 ] || failed=1
+          done
+          exit $failed
 
   # The core must not need anything from the other parts, see doc/architecture.md
   core:
