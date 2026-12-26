@@ -828,6 +828,12 @@ static void run_with_failure(unsigned int number, bool broken, unsigned int part
 /* a full or broken disk, at every call of the system */
 void test_logdb_failures(void)
 {
+    /* write and sync of each of the 5 commits, and sync of the directory of the new file. Windows can't do the last one */
+#ifdef _WIN32
+    const int calls = 10;
+#else
+    const int calls = 11;
+#endif
     for (int broken = 0; broken < 2; broken++) {
         for (int read_again = 0; read_again < 2; read_again++) {
             for (unsigned int part = 0; part <= 4; part++) {
@@ -835,8 +841,7 @@ void test_logdb_failures(void)
                 bool reached = true;
                 while (reached && number < 100)
                     run_with_failure(++number, broken != 0, part, read_again != 0, &reached);
-                /* write and sync of each commit, and the directory of the new file. Then number 12 is never reached */
-                u_assert_int_eq((int)number, 12);
+                u_assert_int_eq((int)number, calls + 1); /* the first one that is never reached */
             }
         }
     }
