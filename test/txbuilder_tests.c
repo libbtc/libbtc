@@ -407,6 +407,72 @@ void test_txbuilder_errors(void)
     CHECK_CALL(btc_txbuilder_add_key(b, &invalid_key), BTC_ERR_INVALID_KEY);
 }
 
+/* an output to somebody else can't be below the dust limit, unless the caller wants that */
+void test_txbuilder_dust(void)
+{
+    static const struct {
+        const char* script;
+        int64_t dust;
+    } tests[] = {
+        {"76a914000102030405060708090a0b0c0d0e0f1011121388ac", 546},
+        {"a914000102030405060708090a0b0c0d0e0f1011121387", 540},
+        {"0014000102030405060708090a0b0c0d0e0f10111213", 294},
+        {"5120000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", 330},
+        {"51024e73", 240},
+        {"6a03010203", 0}}; /* nobody can spend it, so 0 is right */
+    btc_tx* tx;
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        const size_t size = strlen(tests[i].script) / 2;
+        cstring* script = cstr_new_buf(u_hex_to_uint8(tests[i].script), size);
+        btc_txbuilder* builder = simple_builder(60000, 50000);
+        u_assert_int_eq(btc_txbuilder_add_output_script(builder, script, tests[i].dust), BTC_OK);
+        u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
+        u_assert_int_eq(tx->vout->len, 2);
+        btc_tx_free(tx);
+        if (tests[i].dust > 0) {
+            /* the refused output is not in the transaction, and there is no transaction any more */
+            u_assert_int_eq(btc_txbuilder_add_output_script(builder, script, tests[i].dust - 1), BTC_ERR_DUST);
+            u_assert_int_eq(fails_with(builder, BTC_ERR_DUST), 1);
+            /* allowing it afterwards doesn't repair that */
+            u_assert_int_eq(btc_txbuilder_allow_dust(builder, true), BTC_OK);
+            u_assert_int_eq(fails_with(builder, BTC_ERR_DUST), 1);
+            btc_txbuilder_free(builder);
+
+            builder = simple_builder(60000, 50000);
+            u_assert_int_eq(btc_txbuilder_allow_dust(builder, true), BTC_OK);
+            u_assert_int_eq(btc_txbuilder_add_output_script(builder, script, tests[i].dust - 1), BTC_OK);
+            u_assert_int_eq(btc_txbuilder_add_output_script(builder, script, 0), BTC_OK);
+            u_assert_int_eq(btc_txbuilder_add_output_script(builder, script, -1), BTC_ERR_INVALID_AMOUNT);
+            btc_txbuilder_free(builder);
+
+            builder = simple_builder(60000, 50000);
+            btc_txbuilder_allow_dust(builder, true);
+            btc_txbuilder_add_output_script(builder, script, tests[i].dust - 1);
+            u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
+            u_assert_int_eq(((const btc_tx_out*)vector_idx(tx->vout, 1))->value == tests[i].dust - 1, true);
+            btc_tx_free(tx);
+            u_assert_int_eq(btc_txbuilder_allow_dust(builder, false), BTC_OK);
+            u_assert_int_eq(btc_txbuilder_add_output_script(builder, script, 0), BTC_ERR_DUST);
+        }
+        btc_txbuilder_free(builder);
+        cstr_free(script, true);
+    }
+
+    /* with an address */
+    const char* address = address_of(0, BTC_ADDRESS_P2WPKH);
+    CHECK_CALL(btc_txbuilder_add_output(b, address, 293), BTC_ERR_DUST);
+    CHECK_CALL(btc_txbuilder_add_output(b, address, 0), BTC_ERR_DUST);
+
+    /* the change never goes below the limit */
+    int64_t fee, change;
+    btc_txbuilder* builder = simple_builder(50000 + 110 + 31 + 293, 50000);
+    btc_txbuilder_allow_dust(builder, true);
+    btc_txbuilder_set_change(builder, address, 1000);
+    u_assert_int_eq(btc_txbuilder_get_fee(builder, &fee, &change, NULL), BTC_OK);
+    u_assert_int_eq(fee == 110 + 31 + 293 && change == 0, true);
+    btc_txbuilder_free(builder);
+}
+
 /* what is only noticed when the transaction is created or signed */
 void test_txbuilder_refused(void)
 {
@@ -422,6 +488,7 @@ void test_txbuilder_refused(void)
     u_assert_int_eq(btc_txbuilder_add_input_script(NULL, txid_of(1), 0, 1, NULL), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_txbuilder_add_output(NULL, address_of(0, BTC_ADDRESS_P2PKH), 1), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_txbuilder_add_output_script(NULL, NULL, 1), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_txbuilder_allow_dust(NULL, true), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_txbuilder_add_data(NULL, txid_of(1), 1), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_txbuilder_set_change(NULL, address_of(0, BTC_ADDRESS_P2PKH), 1), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_txbuilder_set_fee_limit(NULL, 1, 1), BTC_ERR_INVALID_ARGUMENT);
@@ -432,7 +499,7 @@ void test_txbuilder_refused(void)
     /* no inputs, no outputs */
     builder = btc_txbuilder_new(chain);
     u_assert_int_eq(fails_with(builder, BTC_ERR_INVALID_ARGUMENT), 1);
-    u_assert_int_eq(btc_txbuilder_add_output(builder, address_of(0, BTC_ADDRESS_P2PKH), 0), BTC_OK);
+    u_assert_int_eq(btc_txbuilder_add_output(builder, address_of(0, BTC_ADDRESS_P2PKH), 1000), BTC_OK);
     u_assert_int_eq(fails_with(builder, BTC_ERR_INVALID_ARGUMENT), 1);
     btc_txbuilder_free(builder);
     builder = btc_txbuilder_new(chain);
@@ -524,6 +591,7 @@ void test_txbuilder_large(void)
         btc_txbuilder_add_output(builder, address, 1000);
         for (uint32_t i = 0; i < 679; i++)
             btc_txbuilder_add_input(builder, txid, i, 1000, address);
+        btc_txbuilder_allow_dust(builder, true); /* no satoshis are left for this output */
         btc_txbuilder_add_output_script(builder, script, 0);
         if (size == 98) {
             u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, NULL, &vsize), BTC_OK);

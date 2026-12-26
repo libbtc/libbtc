@@ -129,7 +129,7 @@ How it was checked:
 The core got new functions after the review: a transaction builder (`txbuilder.h`), `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive`, and transactions from and to hex. **Nobody but the author (an AI) has reviewed them yet.** They were compared with the kinds of findings in this document:
 
 * Results of the random number generator, of signing and of key derivation are checked. After an error, there is no key and no transaction, and private keys are erased.
-* The builder refuses invalid keys, addresses of another network, the same input twice, amounts above 21 million bitcoins (also in total), and a fee above 0.1 BTC or 0.1 BTC per 1,000 virtual bytes. It remembers the first error, so a missing output can't become a fee by accident.
+* The builder refuses invalid keys, addresses of another network, the same input twice, amounts above 21 million bitcoins (also in total), and a fee above 0.1 BTC or 0.1 BTC per 1,000 virtual bytes. It also refuses outputs below the dust limit, see 0.11. It remembers the first error, so a missing output can't become a fee by accident.
 * **It can't check the amounts of the inputs.** They have to come from a trusted source. Only P2TR signatures commit to all of them, see [Signing](doc/transactions.md#signing).
 * Every buffer comes with its size, and none of the functions uses the static buffers of `utils.c`.
 
@@ -160,6 +160,7 @@ In December 2026, another language model reviewed the library with its documenta
 | ISS-05 | The example for scripts used the point H of BIP341 as the internal key. Each spend then shows that there was no other way to spend the output | ✅ Fixed. `btc_taproot_generate_unspendable_key` creates `H + r * G` with a random `r`, as BIP341 recommends, and the example uses such a key |
 | ISS-06 | `OP_RETURN` outputs had the same type as unknown scripts, so an application couldn't tell that nobody can spend them | ✅ Fixed. There is a new type `BTC_TX_NULL_DATA`, with the same rule as in Bitcoin Core |
 | ISS-08 | `BTC_SIGN_OK` was 1 and the errors were negative, so `if (result)` was always true. `btc_error` uses 0 for success | ✅ Fixed. `BTC_SIGN_OK` is 0. All error codes use 0 for success now, and a `bool` is `true` for success. [Getting started](doc/getting-started.md#errors) has a table |
+| ISS-11 (dust) | The transaction builder accepted outputs below the dust limit. Nodes don't relay such a transaction | ✅ Fixed. It refuses them with `BTC_ERR_DUST`, unless `btc_txbuilder_allow_dust` was called |
 | ISS-13 | `btc_tx_sign_input_prevouts` replaces `SIGHASH_DEFAULT` with `SIGHASH_ALL` if the output isn't P2TR. That could hide a mistake, and must never happen the other way round | ✅ Fixed. It didn't happen the other way round, now a test proves it and the documentation says it. The replacement itself is useful for transactions with inputs of several types, so it stays. `btc_tx_sighash` calculated a hash for the type 0, now it refuses it |
 | ISS-14 | ECDSA signatures had 71 or 72 bytes with the hash type, depending on R. That wastes half a byte on average, and shows which software has created a transaction | ✅ Fixed. libbtc signs again until R is low, exactly like Bitcoin Core. Both create the same signatures now, which the test vectors of Bitcoin Core and of a separate implementation in Python confirm |
 

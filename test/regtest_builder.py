@@ -183,7 +183,11 @@ class Tests:
             limit, last = result[1], amount
         if self.check("dust limit of " + t, limit, "no change output"):
             self.accept("change of %d, the dust limit of %s" % (limit, t), coin, ["output %s %d" % (self.addresses[2]["P2WPKH"], last), change], 1000)
-            self.refuse("output of %d for %s" % (limit - 1, t), "dust", self.take("P2TR"), ["output %s %d" % (self.addresses[2][t], limit - 1)])
+            # the same limit for the other outputs. The node agrees if the builder is told to do it anyway
+            coin, output = self.take("P2TR"), "output %s %d" % (self.addresses[2][t], limit - 1)
+            result = self.build(coin, [output])
+            self.check("output of %d for %s" % (limit - 1, t), result == "error: the amount is below the dust limit", result)
+            self.refuse("output of %d for %s" % (limit - 1, t), "dust", coin, ["dust", output])
 
     def random_tests(self):
         rng = random.Random(1)

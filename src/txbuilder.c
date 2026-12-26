@@ -38,6 +38,7 @@ struct btc_txbuilder_ {
     int64_t fee_rate;
     int64_t max_fee, max_fee_rate;
     uint32_t sequence;
+    bool allow_dust;
 };
 
 static void free_output(void* output)
@@ -165,6 +166,8 @@ static btc_error add_output(btc_txbuilder* builder, const cstring* script, int64
 {
     if (!is_amount(amount) || !is_amount(builder->total_out + amount))
         return BTC_ERR_INVALID_AMOUNT;
+    if (!builder->allow_dust && amount < btc_script_get_dust_limit(script))
+        return BTC_ERR_DUST;
     btc_tx_out* tx_out = btc_tx_out_new();
     tx_out->value = amount;
     tx_out->script_pubkey = cstr_new_cstr(script);
@@ -190,6 +193,14 @@ btc_error btc_txbuilder_add_output(btc_txbuilder* builder, const char* address, 
         error = add_output(builder, script, amount);
     cstr_free(script, true);
     return result(builder, error);
+}
+
+btc_error btc_txbuilder_allow_dust(btc_txbuilder* builder, bool allow)
+{
+    if (!builder)
+        return BTC_ERR_INVALID_ARGUMENT;
+    builder->allow_dust = allow;
+    return BTC_OK;
 }
 
 btc_error btc_txbuilder_add_data(btc_txbuilder* builder, const uint8_t* data, size_t size)

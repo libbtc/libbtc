@@ -60,6 +60,8 @@ const char* btc_error_to_str(btc_error error)
         return "there is a password, but the key isn't encrypted";
     case BTC_ERR_UNSUPPORTED_FORMAT:
         return "this format needs SQLite, but libbtc was built without it";
+    case BTC_ERR_DUST:
+        return "the amount is below the dust limit";
     }
     return "unknown error";
 }

@@ -381,6 +381,7 @@ builder_calls = {
     "missing-key": ALL_TYPES + add_output(7, 60000) + set_change(2, 1000) + KEY_0,
     "no-change": add_input(1, 0, 3, 50000) + add_output(0, 45000) + KEY_0,
     "dust-change": add_input(1, 0, 2, 50000) + add_output(3, 49500) + set_change(3, 1000) + KEY_0,
+    "allowed-dust": add_input(1, 0, 3, 50000) + b"\xfb" + add_output(2, 293) + add_output(3, 49707) + KEY_0,
     "only-change": add_input(1, 0, 1, 50000) + set_change(3, 5000) + KEY_0,
     "too-little": add_input(1, 0, 0, 1000) + add_output(1, 999) + set_change(3, 1000) + KEY_0,
     "duplicate": add_input(1, 0, 0, 1000) + add_input(1, 0, 0, 1000) + add_output(1, 100) + KEY_0,

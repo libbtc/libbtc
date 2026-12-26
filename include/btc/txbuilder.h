@@ -69,19 +69,29 @@ LIBBTC_API btc_error btc_txbuilder_add_input_script(btc_txbuilder* builder, cons
 
 //! Pay to an address. The outputs keep their order.
 //!
-//! Nodes don't relay a transaction that pays less than the dust limit, see btc_script_get_dust_limit(). The builder
-//! doesn't check that.
+//! Nodes don't relay a transaction with an output below the dust limit, see btc_script_get_dust_limit(). So the builder
+//! refuses it, unless btc_txbuilder_allow_dust() was called before.
 //!
 //! @return
 //! - BTC_ERR_INVALID_AMOUNT: also if all outputs together have more than BTC_MAX_MONEY
+//! - BTC_ERR_DUST
 //! - BTC_ERR_INVALID_ADDRESS, BTC_ERR_WRONG_NETWORK
 LIBBTC_API btc_error btc_txbuilder_add_output(btc_txbuilder* builder, const char* address, int64_t amount);
 
 //! Pay to any script, also one that has no address.
 //!
-//! @param script the scriptPubKey, it gets copied. The builder doesn't check it
-//! @return BTC_ERR_INVALID_AMOUNT, see btc_txbuilder_add_output()
+//! @param script the scriptPubKey, it gets copied. The builder doesn't check if it is useful
+//! @return BTC_ERR_INVALID_AMOUNT or BTC_ERR_DUST, see btc_txbuilder_add_output()
 LIBBTC_API btc_error btc_txbuilder_add_output_script(btc_txbuilder* builder, const cstring* script, int64_t amount);
+
+//! Accept outputs below the dust limit, or refuse them again, which is the default.
+//!
+//! Such a transaction has to go directly to a miner. The exception is ephemeral dust: Bitcoin Core 31 and later relay it
+//! if a single output is below the limit, if it pays no fee, and if it is sent in a package with the transaction that
+//! spends this output.
+//!
+//! This concerns the outputs that are added afterwards. The change is never below the limit.
+LIBBTC_API btc_error btc_txbuilder_allow_dust(btc_txbuilder* builder, bool allow);
 
 //! Add an OP_RETURN output with data and without an amount.
 //!

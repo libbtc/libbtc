@@ -81,6 +81,8 @@ static void call(btc_txbuilder* builder, const char* line)
         btc_txbuilder_add_data(builder, data, (size_t)size);
     } else if (sscanf(line, "change %99s %lld", address, &amount) == 2) {
         btc_txbuilder_set_change(builder, address, amount);
+    } else if (!strcmp(line, "dust\n")) {
+        btc_txbuilder_allow_dust(builder, true);
     } else if (sscanf(line, "sequence %u", &number) == 1) {
         btc_txbuilder_set_sequence(builder, number);
     } else if (sscanf(line, "locktime %u", &number) == 1) {

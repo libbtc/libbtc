@@ -32,6 +32,7 @@ struct state {
     btc_error error; /* the first one */
     size_t inputs, outputs;
     int64_t in, out;
+    bool allow_dust;
     bool has_key[2];
     bool needs_key[2], needs_other_key;
 };
@@ -59,6 +60,14 @@ static int64_t read_amount(struct const_buffer* buf)
     }
     deser_s64(&amount, buf);
     return amount;
+}
+
+/* an output below the limit is refused, and only that */
+static void check_dust(const struct state* s, btc_error error, const cstring* script, int64_t amount)
+{
+    const bool is_dust = amount < btc_script_get_dust_limit(script);
+    FUZZ_CHECK(error != BTC_OK || s->allow_dust || !is_dust);
+    FUZZ_CHECK(error != BTC_ERR_DUST || (!s->allow_dust && is_dust && amount >= 0));
 }
 
 static void call(struct state* s, uint8_t function, struct const_buffer* buf)
@@ -90,6 +99,10 @@ static void call(struct state* s, uint8_t function, struct const_buffer* buf)
         address = read_address(buf, &index);
         amount = read_amount(buf);
         error = btc_txbuilder_add_output(s->builder, address, amount);
+        cstring* script = cstr_new_sz(0);
+        if (btc_address_to_script(address, &btc_chainparams_regtest, script) == BTC_OK)
+            check_dust(s, error, script, amount);
+        cstr_free(script, true);
         if (!error) {
             FUZZ_CHECK(amount >= 0 && strcmp(address, "") != 0 && strcmp(address, other_addresses[0]) != 0);
             s->outputs++;
@@ -119,6 +132,10 @@ static void call(struct state* s, uint8_t function, struct const_buffer* buf)
         deser_u32(&number, buf);
         error = function % 2 ? btc_txbuilder_set_sequence(s->builder, number) : btc_txbuilder_set_locktime(s->builder, number);
         FUZZ_CHECK(!error);
+    } else if (function < 252) {
+        s->allow_dust = function % 2;
+        error = btc_txbuilder_allow_dust(s->builder, s->allow_dust);
+        FUZZ_CHECK(!error);
     } else {
         cstring* script = cstr_new_sz(0);
         deser_bytes(&byte, buf, 1);
@@ -126,6 +143,7 @@ static void call(struct state* s, uint8_t function, struct const_buffer* buf)
         deser_bytes(script->str, buf, script->len);
         amount = read_amount(buf);
         error = btc_txbuilder_add_output_script(s->builder, script, amount);
+        check_dust(s, error, script, amount);
         if (!error) {
             s->outputs++;
             s->out += amount;
