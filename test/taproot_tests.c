@@ -497,6 +497,60 @@ static int tweak_is_refused(const uint8_t* key, const uint8_t* tweak)
            !btc_ecc_private_key_xonly_tweak_add(key, tweak, key_out) && is_zero(key_out, 32);
 }
 
+static void no_random_init(void);
+static bool failing_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed);
+
+/* H + r * G. The expected keys were calculated with a small program in Python that only uses the formulas */
+void test_taproot_unspendable_key(void)
+{
+    static const struct {
+        const char *r, *key;
+    } tests[] = {
+        {"0000000000000000000000000000000000000000000000000000000000000001", "337b7285fc31a330c3e05d10c1cbbc009bf37c9c5dcf192adfd221bc8450d79a"},
+        {"0000000000000000000000000000000000000000000000000000000000000002", "c84c98d5aecd3429a8de4db7c637ec94eca192407d1e387b81e76c7a354564f2"},
+        {"0000000000000000000000000000000000000000000000000000000000000003", "63ed256bcac0f48fabdd28184aaf0dc05c5d0019bf88ab78f842c437b5159830"},
+        {"7840a1619f99ef3989fe08829fde470a97b7d709d797e60352a1c5c0040b273a", "32615da5d12c828a1444fa74dcbb9d59accbc5392598dd9be5d9e7fc18b12f11"},
+        /* the largest number, H - G */
+        {"fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140", "1d325d840aeb50fe036fc4a3dc5d3d75e24d4e534de2d2d07b3ea30bcea2bf71"}};
+    static const char* const invalid[] = {
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
+    static const uint8_t zero[32] = {0};
+    uint8_t r[32], key[32], expected[32], last[32];
+
+    for (size_t i = 0; i < COUNT(tests); i++) {
+        u_assert_int_eq(bytes_from_hex(r, 32, tests[i].r) && bytes_from_hex(expected, 32, tests[i].key), 1);
+        u_assert_int_eq(btc_taproot_get_unspendable_key(r, key), true);
+        u_assert_mem_eq(key, expected, 32);
+    }
+    for (size_t i = 0; i < COUNT(invalid); i++) {
+        memset(key, 0xaa, sizeof(key));
+        u_assert_int_eq(bytes_from_hex(r, 32, invalid[i]), 1);
+        u_assert_int_eq(btc_taproot_get_unspendable_key(r, key), false);
+        u_assert_mem_eq(key, zero, 32);
+    }
+
+    /* random ones: always different, and r leads to the same key */
+    memcpy(last, btc_taproot_unspendable_key, sizeof(last));
+    for (int i = 0; i < 20; i++) {
+        u_assert_int_eq(btc_taproot_generate_unspendable_key(r, key), true);
+        u_assert_int_eq(memcmp(key, last, 32) != 0, 1);
+        u_assert_int_eq(btc_ecc_verify_xonly_pubkey(key), true);
+        u_assert_int_eq(btc_taproot_get_unspendable_key(r, expected), true);
+        u_assert_mem_eq(key, expected, 32);
+        memcpy(last, key, sizeof(last));
+    }
+    const btc_rnd_mapper failing = {no_random_init, failing_random_bytes};
+    memset(r, 0xaa, sizeof(r));
+    btc_rnd_set_mapper(failing);
+    const bool ok = btc_taproot_generate_unspendable_key(r, key);
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(ok, false);
+    u_assert_mem_eq(r, zero, 32);
+    u_assert_mem_eq(key, zero, 32);
+}
+
 void test_taproot_tweak_invalid(void)
 {
     static const char order[] = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";

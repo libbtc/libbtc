@@ -22,6 +22,10 @@
 static const btc_key OWNER = {{[31] = 1}};
 static const btc_key HEIR = {{[31] = 2}};
 
+/* A wallet derives another number for each output from its seed, with a hardened path. It can also be a random one from
+   btc_taproot_generate_unspendable_key(), which has to be stored: without it, nobody can spend the output */
+static const uint8_t R[32] = {[31] = 3};
+
 /* [scripts] */
 /* <key> OP_CHECKSIG. With a lock, <block 1000000> OP_CHECKLOCKTIMEVERIFY OP_DROP comes first */
 static bool make_script(cstring* script, const btc_key* key, bool lock)
@@ -42,20 +46,21 @@ static bool make_script(cstring* script, const btc_key* key, bool lock)
 /* [scripts] */
 
 /* [address] */
-/* The address of an output with these scripts. Nobody can spend it with a key alone, because the internal key is
-   btc_taproot_unspendable_key */
-static bool get_address(const btc_tapleaf* leaves, size_t count, uint8_t* output_key, char* address)
+/* The address of an output with these scripts. Nobody can spend it with a key alone, because nobody knows the private key
+   of this internal key */
+static bool get_address(const btc_tapleaf* leaves, size_t count, uint8_t* internal_key, uint8_t* output_key, char* address)
 {
     uint256 merkle_root;
-    return btc_taproot_merkle_root(leaves, count, merkle_root) &&
-           btc_taproot_tweak_pubkey(btc_taproot_unspendable_key, merkle_root, output_key, NULL) &&
+    return btc_taproot_get_unspendable_key(R, internal_key) &&
+           btc_taproot_merkle_root(leaves, count, merkle_root) &&
+           btc_taproot_tweak_pubkey(internal_key, merkle_root, output_key, NULL) &&
            btc_p2tr_addr_from_output_key(output_key, &btc_chainparams_main, address);
 }
 /* [address] */
 
 /* [spend] */
 /* Sign the first input with the key of a script, and add the script and the proof that it belongs to the output */
-static bool spend(btc_tx* tx, const vector* spent_outputs, const btc_tapleaf* leaves, size_t count, size_t leaf, const btc_key* key)
+static bool spend(btc_tx* tx, const vector* spent_outputs, const btc_tapleaf* leaves, size_t count, const uint8_t* internal_key, size_t leaf, const btc_key* key)
 {
     uint256 leaf_hash;
     cstring* signature = cstr_new_sz(65);
@@ -64,7 +69,7 @@ static bool spend(btc_tx* tx, const vector* spent_outputs, const btc_tapleaf* le
     vector_add(stack, signature);
     bool ok = btc_tapleaf_hash(leaves[leaf].leaf_version, leaves[leaf].script, leaf_hash) &&
               btc_tx_sign_tapscript(tx, spent_outputs, NULL, 0, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR, SIGHASH_DEFAULT, signature) == BTC_SIGN_OK &&
-              btc_taproot_control_block(leaves, count, leaf, btc_taproot_unspendable_key, control_block) &&
+              btc_taproot_control_block(leaves, count, leaf, internal_key, control_block) &&
               btc_tx_set_tapscript_witness(tx, spent_outputs, 0, stack, leaves[leaf].script, control_block);
     vector_free(stack, true);
     cstr_free(control_block, true);
@@ -75,7 +80,7 @@ static bool spend(btc_tx* tx, const vector* spent_outputs, const btc_tapleaf* le
 
 int main(void)
 {
-    uint8_t output_key[32];
+    uint8_t internal_key[32], output_key[32];
     char address[BTC_ADDRESS_MAX_SIZE];
     cstring* owner_script = cstr_new_sz(64);
     cstring* heir_script = cstr_new_sz(64);
@@ -91,7 +96,7 @@ int main(void)
         {1, BTC_TAPSCRIPT_LEAF_VERSION, heir_script},
     };
     /* [tree] */
-    ok = ok && get_address(leaves, 2, output_key, address);
+    ok = ok && get_address(leaves, 2, internal_key, output_key, address);
     if (ok)
         printf("%s\n", address);
 
@@ -106,7 +111,7 @@ int main(void)
     in->prevout.hash[0] = 1;
     vector_add(tx->vin, in);
     ok = ok && btc_tx_add_address_out(tx, &btc_chainparams_main, 99000, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu") &&
-         spend(tx, spent_outputs, leaves, 2, 1, &HEIR);
+         spend(tx, spent_outputs, leaves, 2, internal_key, 1, &HEIR);
     if (ok)
         printf("signed by the heir: %u virtual bytes, %u items in the witness\n", (unsigned int)btc_tx_get_vsize(tx), (unsigned int)in->witness_stack->len);
 

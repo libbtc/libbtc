@@ -122,6 +122,7 @@ extern void test_schnorr_without_context(void);
 extern void test_taproot_tweak_vectors(void);
 extern void test_taproot_tweak_random(void);
 extern void test_taproot_tweak_invalid(void);
+extern void test_taproot_unspendable_key(void);
 extern void test_taproot_tweak_without_context(void);
 extern void test_taproot_script_type(void);
 extern void test_taproot_no_ecdsa(void);
@@ -255,6 +256,7 @@ int main(void)
     u_run_test(test_taproot_tweak_vectors);
     u_run_test(test_taproot_tweak_random);
     u_run_test(test_taproot_tweak_invalid);
+    u_run_test(test_taproot_unspendable_key);
     u_run_test(test_taproot_tweak_without_context);
     u_run_test(test_taproot_script_type);
     u_run_test(test_taproot_no_ecdsa);

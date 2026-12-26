@@ -84,10 +84,46 @@ typedef struct btc_tapleaf_ {
 //!   btc_tapleaf_hash()
 LIBBTC_API bool btc_taproot_merkle_root(const btc_tapleaf* leaves, size_t count, uint256 root);
 
-//! The internal key (x-only, 32 bytes) for outputs that can only be spent with a script. It is the point H of BIP341.
+//! The point H of BIP341 (x-only, 32 bytes). Nobody knows its private key.
 //!
-//! Nobody knows its private key. With this key, everybody who sees a spend knows that there is only the script tree.
+//! As an internal key, it makes an output that can only be spent with a script. There are three ways to get such a key:
+//!
+//! - btc_taproot_unspendable_key, H itself: there is nothing to remember. But each spend with a script contains the
+//!   internal key, so everybody sees then that there was no other way to spend the output.
+//! - btc_taproot_get_unspendable_key() with r from a hardened path of an HD wallet: the best choice for a wallet. The key
+//!   looks like every other one, and can be calculated again from the seed.
+//! - btc_taproot_generate_unspendable_key() with a random r: the key looks like every other one too, but **r or the key
+//!   has to be stored for each output. Without them, nobody can spend it any more.**
+//!
+//! An output has to be spent with the internal key that it was created with. The scripts are always necessary too, and
+//! the seed alone isn't enough to calculate them.
 LIBBTC_API extern const uint8_t btc_taproot_unspendable_key[32];
+
+//! Create an internal key for an output that can only be spent with a script: H + r * G, with a random number r.
+//!
+//! Nobody knows the private key of the result, not even somebody who knows r. It looks like every other key, so a spend
+//! doesn't reveal that there was no other way to spend the output. Use a new one for each output.
+//!
+//! **Keep r or the key together with the scripts.** The control block contains the internal key, so without it, nobody
+//! can spend the output any more. A wallet can use btc_taproot_get_unspendable_key() instead, and has nothing more to
+//! store then.
+//!
+//! @param r_out 32 bytes. With r, you can prove to somebody else that the key is unspendable: they calculate it again with
+//!   btc_taproot_get_unspendable_key(). Zeroed if it fails
+//! @param internal_key x-only, 32 bytes. Zeroed if it fails
+//! @return false without random numbers
+LIBBTC_API bool btc_taproot_generate_unspendable_key(uint8_t* r_out, uint8_t* internal_key);
+
+//! The same as btc_taproot_generate_unspendable_key(), with a given r.
+//!
+//! For a wallet, r should be the private key of a path that is only used for this, with another index for each output, for
+//! example `m/1000h/5h`. Then the seed is enough to calculate the key again. Each step of the path has to be hardened,
+//! because r may be shown to others, see btc_taproot_generate_unspendable_key().
+//!
+//! @param r 32 bytes, not zero and less than the order of the curve
+//! @param internal_key x-only, 32 bytes. Zeroed if it fails
+//! @return false if r is invalid
+LIBBTC_API bool btc_taproot_get_unspendable_key(const uint8_t* r, uint8_t* internal_key);
 
 //! Get the control block, which proves that a script belongs to an output.
 //!

@@ -7,6 +7,7 @@
 #include <btc/taproot.h>
 
 #include <btc/ecc.h>
+#include <btc/ecc_key.h>
 #include <btc/hash.h>
 #include <btc/sha2.h>
 
@@ -26,6 +27,29 @@ static void taproot_tweak(const uint8_t* internal_key, const uint8_t* merkle_roo
     if (merkle_root)
         btc_sha256_update(&ctx, merkle_root, 32);
     btc_sha256_final(&ctx, tweak);
+}
+
+bool btc_taproot_get_unspendable_key(const uint8_t* r, uint8_t* internal_key)
+{
+    /* the same range as a private key. Zero would result in H itself */
+    if (!btc_ecc_verify_privatekey(r)) {
+        memset(internal_key, 0, 32);
+        return false;
+    }
+    return btc_ecc_xonly_tweak_add(btc_taproot_unspendable_key, r, internal_key, NULL);
+}
+
+bool btc_taproot_generate_unspendable_key(uint8_t* r_out, uint8_t* internal_key)
+{
+    btc_key r;
+    const bool ok = btc_privkey_gen(&r) && btc_taproot_get_unspendable_key(r.privkey, internal_key);
+    memset(r_out, 0, 32);
+    if (ok)
+        memcpy(r_out, r.privkey, 32);
+    else
+        memset(internal_key, 0, 32);
+    btc_privkey_cleanse(&r);
+    return ok;
 }
 
 bool btc_taproot_tweak_pubkey(const uint8_t* internal_key, const uint8_t* merkle_root, uint8_t* output_key, int* parity)
