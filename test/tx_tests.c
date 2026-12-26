@@ -1430,6 +1430,20 @@ void test_script_classify(void)
         /* no witness program of a known type */
         {"5220" DATA32, BTC_TX_NONSTANDARD, NULL},
         {"0002aabb", BTC_TX_NONSTANDARD, NULL},
+        /* OP_RETURN, followed only by complete pushes (up to OP_16) */
+        {"6a", BTC_TX_NULL_DATA, NULL},
+        {"6a00", BTC_TX_NULL_DATA, NULL},
+        {"6a066c6962627463", BTC_TX_NULL_DATA, NULL},
+        {"6a4c050102030405", BTC_TX_NULL_DATA, NULL},
+        {"6a4d0200abcd4e01000000ff", BTC_TX_NULL_DATA, NULL},
+        {"6a24aa21a9ed" DATA32, BTC_TX_NULL_DATA, NULL}, /* the witness commitment of a block */
+        {"6a5d0b00c0a2330382c1bd040100", BTC_TX_NULL_DATA, NULL}, /* OP_13 and a push of 11 bytes */
+        {"6a5d0b00c0a2330382c1bd0401", BTC_TX_NONSTANDARD, NULL}, /* the same with only 10 */
+        {"6a4f505160", BTC_TX_NULL_DATA, NULL},
+        {"6a0100010161", BTC_TX_NONSTANDARD, NULL}, /* OP_NOP */
+        {"6a6a", BTC_TX_NONSTANDARD, NULL},
+        {"6a05aabbccdd", BTC_TX_NONSTANDARD, NULL}, /* one byte is missing */
+        {"006a", BTC_TX_NONSTANDARD, NULL},
         /* OP_CHECKMULTISIG without keys */
         {"5151ae", BTC_TX_NONSTANDARD, NULL},
         {"51ae", BTC_TX_NONSTANDARD, NULL},
@@ -1503,6 +1517,26 @@ void test_script_classify(void)
                 cstr_free(script, true);
             }
         }
+    }
+
+    /* OP_RETURN with many pushes, more than fit on the stack. The last or any other operation can be wrong */
+    for (int pushes = 0; pushes <= 60; pushes++) {
+        cstring* script = cstr_new_sz(0);
+        btc_script_append_op(script, OP_RETURN);
+        for (int i = 0; i < pushes; i++)
+            btc_script_append_op(script, i % 2 ? OP_1 : OP_0);
+        u_assert_int_eq(btc_script_classify(script, NULL), BTC_TX_NULL_DATA);
+        u_assert_int_eq(classify_by_ops(script), BTC_TX_NULL_DATA);
+        for (int i = 1; i <= pushes; i++) {
+            const char original = script->str[i];
+            script->str[i] = (char)OP_NOP;
+            u_assert_int_eq(btc_script_classify(script, NULL), BTC_TX_NONSTANDARD);
+            u_assert_int_eq(classify_by_ops(script), BTC_TX_NONSTANDARD);
+            script->str[i] = original;
+        }
+        cstr_append_c(script, 1); /* a push without its byte */
+        u_assert_int_eq(btc_script_classify(script, NULL), BTC_TX_NONSTANDARD);
+        cstr_free(script, true);
     }
 
     /* the operations of btc_script_get_ops have their own copy of the data */

@@ -327,7 +327,7 @@ output 0: 250000 satoshis, TX_WITNESS_V1_TAPROOT
 output 0 script: 512022f9541067bf494cd4634254a8a0bbc3268b0b6ca264509e5807dfa26bebdb1a
 output 1: 148000 satoshis, TX_WITNESS_V1_TAPROOT
 output 1 script: 51207ade9c34c5007c9179e663c5adb516d935a6e4fb874c5006fe02815fec3dc660
-output 2: 0 satoshis, TX_NONSTANDARD
+output 2: 0 satoshis, TX_NULL_DATA
 output 2 script: 6a066c6962627463
 ```
 
@@ -471,7 +471,7 @@ transaction 1
   output 1: 0.00148000 BTC, TX_WITNESS_V1_TAPROOT
     address: bcrt1p0t0fcdx9qp7fz70xv0z6mdgkmy66de8msax9qph7q2q4lmpacesqrhhe0n
     script: 51207ade9c34c5007c9179e663c5adb516d935a6e4fb874c5006fe02815fec3dc660
-  output 2: 0.00000000 BTC, TX_NONSTANDARD
+  output 2: 0.00000000 BTC, TX_NULL_DATA
     script: 6a066c6962627463
   raw: 020000000001043ef202479d2b920545...24ea480b00000000
 ```

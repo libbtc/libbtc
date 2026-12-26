@@ -109,7 +109,7 @@ A complete library for the same purpose would also have these parts. The list co
 | Multiple signers | MuSig2 (BIP327) |
 | Keys and backups | Seed words (BIP39), derived entropy (BIP85), encrypted keys (BIP38), WIF of uncompressed keys (refused on purpose) |
 | Signed messages | "Bitcoin Signed Message" |
-| Addresses and scripts | A function that builds the script of a P2WSH output, recognizing `OP_RETURN` and P2A outputs |
+| Addresses and scripts | A function that builds the script of a P2WSH output, recognizing P2A outputs |
 | Transactions | A cache for `btc_tx_sighash` when the application signs SegWit scripts of many inputs (`btc_tx_sign_input_prevouts` has one) |
 | Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
 | Cryptography | ECDH, HKDF, SipHash |

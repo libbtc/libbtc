@@ -67,6 +67,24 @@ static enum btc_tx_out_type reference_classify(const uint8_t* p, size_t n, const
         if (pos + 2 == n && keys >= 1 && keys <= 16 && p[pos] == OP_1 + keys - 1 && p[pos + 1] == OP_CHECKMULTISIG && p[0] <= p[pos])
             return BTC_TX_MULTISIG;
     }
+    if (n > 0 && p[0] == OP_RETURN) {
+        size_t pos = 1;
+        while (pos < n && p[pos] <= OP_16) {
+            const uint8_t op = p[pos++];
+            const size_t size_len = op == OP_PUSHDATA1 ? 1 : (op == OP_PUSHDATA2 ? 2 : (op == OP_PUSHDATA4 ? 4 : 0));
+            size_t len = op < OP_PUSHDATA1 ? op : 0;
+            if (n - pos < size_len)
+                return BTC_TX_NONSTANDARD;
+            for (size_t i = 0; i < size_len; i++)
+                len |= (size_t)p[pos + i] << (8 * i);
+            pos += size_len;
+            if (n - pos < len)
+                return BTC_TX_NONSTANDARD;
+            pos += len;
+        }
+        if (pos == n)
+            return BTC_TX_NULL_DATA;
+    }
     return BTC_TX_NONSTANDARD;
 }
 

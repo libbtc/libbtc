@@ -257,6 +257,23 @@ static bool btc_script_is_multisig(const vector* ops)
     return true;
 }
 
+/* the same rule as in Bitcoin Core, where OP_RESERVED counts as a push too */
+static bool btc_script_is_push(const btc_script_op* op)
+{
+    return op->op <= OP_16;
+}
+
+// OP_RETURN, any number of pushes
+static bool btc_script_is_null_data(const vector* ops)
+{
+    if (ops->len == 0 || !btc_script_is_op(vector_idx(ops, 0), OP_RETURN))
+        return false;
+    for (size_t i = 1; i < ops->len; i++)
+        if (!btc_script_is_push(vector_idx(ops, i)))
+            return false;
+    return true;
+}
+
 enum btc_tx_out_type btc_script_classify_ops(const vector* ops)
 {
     if (btc_script_is_pubkeyhash(ops, NULL))
@@ -267,6 +284,8 @@ enum btc_tx_out_type btc_script_classify_ops(const vector* ops)
         return BTC_TX_PUBKEY;
     if (btc_script_is_multisig(ops))
         return BTC_TX_MULTISIG;
+    if (btc_script_is_null_data(ops))
+        return BTC_TX_NULL_DATA;
 
     return BTC_TX_NONSTANDARD;
 }
@@ -281,6 +300,14 @@ enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out
     void* op_ptrs[BTC_SCRIPT_MAX_STANDARD_OPS];
     vector ops = {op_ptrs, 0, BTC_SCRIPT_MAX_STANDARD_OPS, NULL};
     struct const_buffer buf = {script->str, script->len};
+    if (script->len > 0 && (uint8_t)script->str[0] == OP_RETURN) {
+        /* any number of pushes can follow, which wouldn't fit into the list */
+        deser_skip(&buf, 1);
+        while (buf.len > 0)
+            if (!btc_script_read_op(&buf, op) || !btc_script_is_push(op))
+                return BTC_TX_NONSTANDARD;
+        return BTC_TX_NULL_DATA;
+    }
     while (buf.len > 0) {
         /* a script that can't be parsed can't be spent */
         if (ops.len == ops.alloc || !btc_script_read_op(&buf, &op[ops.len]))
@@ -454,6 +481,8 @@ const char* btc_tx_out_type_to_str(const enum btc_tx_out_type type)
         return "TX_WITNESS_V0_SCRIPTHASH";
     } else if (type == BTC_TX_WITNESS_V1_TAPROOT) {
         return "TX_WITNESS_V1_TAPROOT";
+    } else if (type == BTC_TX_NULL_DATA) {
+        return "TX_NULL_DATA";
     } else {
         return "TX_NONSTANDARD";
     }

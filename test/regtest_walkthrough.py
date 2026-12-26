@@ -37,7 +37,7 @@ SCRIPT_TYPES = {
     "scripthash": "TX_SCRIPTHASH",
     "witness_v0_keyhash": "TX_WITNESS_V0_PUBKEYHASH",
     "witness_v1_taproot": "TX_WITNESS_V1_TAPROOT",
-    "nulldata": "TX_NONSTANDARD",
+    "nulldata": "TX_NULL_DATA",
 }
 
 

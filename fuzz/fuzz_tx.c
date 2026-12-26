@@ -315,7 +315,7 @@ static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
     int derlen = 0;
     btc_pubkey pubkey;
 
-    if (type == BTC_TX_NONSTANDARD)
+    if (type == BTC_TX_NONSTANDARD || type == BTC_TX_NULL_DATA)
         return; /* the signature would be the same as for the other unknown types */
 
     static const uint8_t zero[71] = {0};

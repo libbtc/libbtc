@@ -263,7 +263,7 @@ def test_create_and_decode():
              "input 1 txid: " + txids[1], "input 1: index 4294967295, sequence 4294967295, scriptSig 0 bytes, witness 0 items"]
     for i, (_, amount, script, name) in enumerate(outputs):
         lines += ["output %d: %d satoshis, %s" % (i, amount, name), "output %d script: %s" % (i, script)]
-    lines += ["output 4: 0 satoshis, TX_NONSTANDARD", "output 4 script: 6a06" + data]
+    lines += ["output 4: 0 satoshis, TX_NULL_DATA", "output 4 script: 6a06" + data]
     check_output("bitcointool", "-c decodetx -x " + unsigned, lines)
 
     # a script or its address, the result is the same

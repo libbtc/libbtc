@@ -201,7 +201,7 @@ enum opcodetype {
 //! The types of output scripts.
 enum btc_tx_out_type {
     BTC_TX_INVALID = -1,          //!< not used
-    BTC_TX_NONSTANDARD,           //!< everything else, for example OP_RETURN and future versions of SegWit
+    BTC_TX_NONSTANDARD,           //!< everything else, for example future versions of SegWit
     BTC_TX_PUBKEY,                //!< P2PK: a public key and OP_CHECKSIG
     BTC_TX_PUBKEYHASH,            //!< P2PKH
     BTC_TX_SCRIPTHASH,            //!< P2SH, also P2SH-P2WPKH, because the output doesn't show the difference
@@ -209,6 +209,8 @@ enum btc_tx_out_type {
     BTC_TX_WITNESS_V0_PUBKEYHASH, //!< P2WPKH
     BTC_TX_WITNESS_V0_SCRIPTHASH, //!< P2WSH
     BTC_TX_WITNESS_V1_TAPROOT,    //!< P2TR
+    BTC_TX_NULL_DATA,             //!< OP_RETURN, alone or followed by pushes of data. Nobody can spend it. That is true for
+                                  //!< every script that starts with OP_RETURN, but the others are BTC_TX_NONSTANDARD
 };
 
 //! One operation of a script.
@@ -243,7 +245,7 @@ LIBBTC_API enum btc_tx_out_type btc_script_classify_ops(const vector* ops);
 //! Find out the type of an output script.
 //!
 //! @param data_out gets the hash or the public key in the script, for Taproot the output key (32 bytes). For
-//!   BTC_TX_MULTISIG and BTC_TX_NONSTANDARD, it gets nothing. Create it with `vector_new(1, btc_free)`. May be `NULL`
+//!   BTC_TX_MULTISIG, BTC_TX_NULL_DATA and BTC_TX_NONSTANDARD, it gets nothing. Create it with `vector_new(1, btc_free)`. May be `NULL`
 LIBBTC_API enum btc_tx_out_type btc_script_classify(const cstring* script, vector* data_out);
 
 //! Get the opcode that pushes a small number, OP_0 to OP_16.

@@ -623,6 +623,7 @@ void test_taproot_script_type(void)
 
     u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_WITNESS_V1_TAPROOT), "TX_WITNESS_V1_TAPROOT");
     u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_WITNESS_V0_SCRIPTHASH), "TX_WITNESS_V0_SCRIPTHASH");
+    u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_NULL_DATA), "TX_NULL_DATA");
     u_assert_str_eq(btc_tx_out_type_to_str(BTC_TX_NONSTANDARD), "TX_NONSTANDARD");
     /* the older values have to stay the same for existing users */
     u_assert_int_eq(BTC_TX_WITNESS_V0_SCRIPTHASH, 6);
