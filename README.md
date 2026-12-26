@@ -83,7 +83,7 @@ Features
 --------
 
 * Private and public keys, WIF
-* ECDSA signing and verification, including recoverable signatures, with libsecp256k1. Each new signature is verified before it is returned, as a protection against hardware faults
+* ECDSA signing and verification, including recoverable signatures, with libsecp256k1. Each new signature is verified before it is returned, as a protection against hardware faults, and has a low R, which saves a byte
 * Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking, script trees and control blocks for Taproot (BIP341)
 * BIP32 hierarchical deterministic keys
 * Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. All types, including P2WSH and future versions of SegWit (Bech32 and Bech32m), from and to an output script
@@ -103,7 +103,7 @@ A complete library for the same purpose would also have these parts. The list co
 |---|---|
 | Taproot | Functions that build common scripts, for example for multiple signers. The application writes the script itself. `bitcointool` can only spend Taproot outputs without scripts |
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
-| ECDSA signing | Smaller signatures (low R), a protocol against leaking keys through the nonce (anti-exfil) |
+| ECDSA signing | A protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
 | Descriptors | Output descriptors (BIP380 to BIP387), Miniscript (BIP379) |
 | Multiple signers | MuSig2 (BIP327) |

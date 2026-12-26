@@ -558,8 +558,9 @@ void test_sec_tx(void)
     u_assert_int_eq(btc_tx_sign_input(tx, p2wpkh, 1000, &key, 1, 0x101, NULL, NULL, NULL), BTC_SIGN_SIGHASH_FAILED);
     u_assert_int_eq(btc_tx_sign_input(tx, p2wpkh, 1000, &key, 1, 0, NULL, NULL, NULL), BTC_SIGN_SIGHASH_FAILED);
 
-    /* DER signatures have different lengths, around 1 of 256 has less than 70 bytes */
-    size_t shortest = 100;
+    /* DER signatures have different lengths. R is always low, so there are never more than 71 bytes with
+       the hash type. Around 1 of 128 has less, because R or S is short */
+    size_t shortest = 100, longest = 0;
     for (int i = 0; i < 2000; i++) {
         uint8_t sigder[73];
         int sigderlen = 0;
@@ -570,8 +571,11 @@ void test_sec_tx(void)
         u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash, sigder, sigderlen - 1), true);
         if ((size_t)sigderlen < shortest)
             shortest = sigderlen;
+        if ((size_t)sigderlen > longest)
+            longest = sigderlen;
     }
     u_assert_int_eq(shortest <= 70, true);
+    u_assert_int_eq(longest, 71);
 
     cstr_free(p2wpkh, true);
     cstr_free(p2pkh, true);

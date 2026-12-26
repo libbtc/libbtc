@@ -113,6 +113,29 @@ bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed)
     return true;
 }
 
+/* the first byte of R in DER is 0 if its highest bit is set, so R needs 33 bytes then */
+static bool has_low_r(const secp256k1_ecdsa_signature* sig)
+{
+    uint8_t compact[64];
+    return secp256k1_ecdsa_signature_serialize_compact(secp256k1_ctx, compact, sig) && compact[0] < 0x80;
+}
+
+/* Signs again with another nonce until R is low, like Bitcoin Core, so that both give the same
+   signatures. Each attempt works with a probability of 50%. The limit is only reached if
+   libsecp256k1 or the hardware doesn't work. */
+static bool ecdsa_sign_low_r(const uint8_t* private_key, const uint256 hash, secp256k1_ecdsa_signature* sig)
+{
+    uint8_t extra_entropy[32] = {0}; /* the number of the attempt, little endian */
+    if (!secp256k1_ecdsa_sign(secp256k1_ctx, sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
+        return false;
+    while (!has_low_r(sig)) {
+        if (++extra_entropy[0] == 0 ||
+            !secp256k1_ecdsa_sign(secp256k1_ctx, sig, hash, private_key, secp256k1_nonce_function_rfc6979, extra_entropy))
+            return false;
+    }
+    return true;
+}
+
 /* A signature with a calculation error can reveal the private key, if there is also a
    correct one for the same hash. So each new signature is verified, with a public key
    that is calculated again from the private key. libsecp256k1 leaves that to the caller. */
@@ -120,7 +143,7 @@ static bool ecdsa_sign(const uint8_t* private_key, const uint256 hash, secp256k1
 {
     secp256k1_pubkey pubkey;
     return secp256k1_ctx &&
-           secp256k1_ecdsa_sign(secp256k1_ctx, sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL) &&
+           ecdsa_sign_low_r(private_key, hash, sig) &&
            secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, private_key) &&
            secp256k1_ecdsa_verify(secp256k1_ctx, sig, hash, &pubkey);
 }

@@ -202,9 +202,11 @@ static void check_sign(const uint8_t* data, size_t size)
     FUZZ_CHECK(btc_key_sign_hash(&key, hash, der, &derlen) == valid);
     if (!valid)
         return;
-    FUZZ_CHECK(derlen <= 72 && btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
+    FUZZ_CHECK(derlen <= 70 && btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
     FUZZ_CHECK(btc_key_sign_hash_compact_recoverable(&key, hash, compact, &len, &recid) && len == sizeof(compact));
-    FUZZ_CHECK(btc_ecc_der_to_compact(der, derlen, again) && memcmp(compact, again, sizeof(compact)) == 0);
+    /* the first signature signs again until R is low, the second one doesn't */
+    FUZZ_CHECK(btc_ecc_der_to_compact(der, derlen, again) && again[0] < 0x80);
+    FUZZ_CHECK((memcmp(compact, again, sizeof(compact)) == 0) == (compact[0] < 0x80));
     FUZZ_CHECK(btc_key_sign_recover_pubkey(compact, hash, recid, &recovered));
     FUZZ_CHECK(recovered.compressed && memcmp(recovered.pubkey, pubkey.pubkey, BTC_ECKEY_COMPRESSED_LENGTH) == 0);
     hash[0] ^= 1;

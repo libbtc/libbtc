@@ -22,7 +22,7 @@ KEYS = ["21" * 32, "22" * 32, "23" * 32]  # everybody knows these keys, never us
 COIN = 100000000
 VALUE = 100000  # of each output that is spent
 RANDOM_TESTS = 60
-# The builder expects ECDSA signatures of 72 bytes. Almost all have 71 or 70, a shorter one is rare
+# The builder expects ECDSA signatures of 71 bytes. Almost all have that, a shorter one is rare
 MAX_SHORTER = {"P2PKH": 6, "P2SH-P2WPKH": 2, "P2WPKH": 2, "P2TR": 0}
 
 

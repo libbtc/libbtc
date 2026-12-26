@@ -310,7 +310,7 @@ LIBBTC_API const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result r
 //! @param amount the value of the spent output. A wrong one makes a SegWit signature invalid
 //! @param sighashtype not SIGHASH_DEFAULT, which only exists for Taproot
 //! @param sigcompact_out 64 bytes for the signature without the hash type. May be `NULL`
-//! @param sigder_out the DER signature with the hash type, needs 73 bytes. May be `NULL`
+//! @param sigder_out the DER signature with the hash type, needs 71 bytes. May be `NULL`
 //! @param sigder_len gets the length of sigder_out. May be `NULL`
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len);
 

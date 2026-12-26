@@ -321,7 +321,7 @@ The operations are the same, the APIs are not. This is what to keep in mind:
 | SHA512, MB/s | 958 | 939 | Both plain C or C++ |
 | Verify a P2WPKH input, ns | 13,760 + about 340 | 15,046 | libbtc: `ecdsa_verify` + `sighash_segwit_1in`. Core: the whole script interpreter |
 
-`SignTransactionECDSA` of Core takes 60,735 ns, compared with 23,084 ns for `sign_tx_segwit_1in`. **This doesn't mean that libbtc is faster.** Core does more: it looks up the key, signs again until the signature is one byte shorter ("low R"), verifies the signature, and runs the finished script. For ECDSA, libbtc does nothing of that. Verifying a new signature protects the key against faults of the hardware and is worth its time.
+`SignTransactionECDSA` of Core takes 60,735 ns, compared with 23,084 ns for `sign_tx_segwit_1in`. **This doesn't mean that libbtc is faster.** Core does more: it looks up the key, signs again until the signature is one byte shorter ("low R"), verifies the signature, and runs the finished script. When this was measured, libbtc did nothing of that for ECDSA. Now it does the second and the third. Verifying a new signature protects the key against faults of the hardware and is worth its time.
 
 ## What we learned
 

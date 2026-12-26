@@ -1942,15 +1942,29 @@ static int witness_is_hex(const btc_tx* tx, size_t index, const char* hex)
     return in->witness_stack->len == 1 && cstr_is_hex(vector_idx(in->witness_stack, 0), hex);
 }
 
+/* The ECDSA signature with the hash type of a P2PKH or P2WPKH input, len becomes its length */
+static const uint8_t* ecdsa_signature(const btc_tx_in* in, size_t* len)
+{
+    if (in->witness_stack->len) {
+        const cstring* sig = vector_idx(in->witness_stack, 0);
+        *len = sig->len;
+        return (const uint8_t*)sig->str;
+    }
+    *len = (uint8_t)in->script_sig->str[0]; /* a push */
+    return (const uint8_t*)in->script_sig->str + 1;
+}
+
 /* The signed transaction of BIP341, byte for byte. The Schnorr signatures were created with
-   zeros as random data. Inputs 2 (P2PKH) and 5 (P2WPKH) belong to the private keys 1 and 3. */
+   zeros as random data. Inputs 2 (P2PKH) and 5 (P2WPKH) belong to the private keys 1 and 3.
+   BIP341 took their first ECDSA signature, also if its R was high. libbtc doesn't create these,
+   so such an input is only compared after a check of the new signature. */
 void test_taproot_sign_bip341(void)
 {
     static const btc_rnd_mapper zeros = {no_random_init, zero_random_bytes};
     btc_tx_sighash_cache cache;
     vector* spent;
     size_t i;
-    int with_cache, root_count = 0;
+    int with_cache, root_count = 0, high_r_count = 0;
     btc_tx* signed_tx = tx_from_hex(bip341_transaction.signed_tx);
     btc_tx* tx = bip341_tx(&spent);
     u_assert_int_eq(tx && signed_tx, 1);
@@ -1978,8 +1992,32 @@ void test_taproot_sign_bip341(void)
     for (i = 0; i < 2; i++) {
         btc_key key = {{0}};
         key.privkey[31] = i ? 3 : 1;
-        u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, &cache, i ? 5 : 2, &key, SIGHASH_ALL), BTC_SIGN_OK);
+        const size_t index = i ? 5 : 2;
+        u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, &cache, index, &key, SIGHASH_ALL), BTC_SIGN_OK);
+
+        btc_tx_in* in = vector_idx(tx->vin, index);
+        size_t len, expected_len;
+        const uint8_t* sig = ecdsa_signature(in, &len);
+        const uint8_t* expected_sig = ecdsa_signature(vector_idx(signed_tx->vin, index), &expected_len);
+        if (len != expected_len || memcmp(sig, expected_sig, len)) {
+            /* 30 <length> 02 <length of R> <R>, a high R starts with a zero */
+            u_assert_int_eq(expected_sig[3], 33);
+            u_assert_int_eq(sig[3] <= 32, true);
+            high_r_count++;
+
+            uint256 hash;
+            btc_pubkey pubkey;
+            const btc_tx_out* out = vector_idx(spent, index);
+            u_assert_int_eq(btc_tx_sighash(tx, out->script_pubkey, index, SIGHASH_ALL, out->value,
+                                           i ? SIGVERSION_WITNESS_V0 : SIGVERSION_BASE, hash),
+                            true);
+            u_assert_int_eq(btc_pubkey_from_key(&key, &pubkey), true);
+            u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash, sig, len - 1), true);
+            u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash, expected_sig, expected_len - 1), true);
+            btc_tx_in_copy(in, vector_idx(signed_tx->vin, index));
+        }
     }
+    u_assert_int_eq(high_r_count, 1);
     u_assert_int_eq(root_count > 0 && root_count < 2 * (int)COUNT(bip341_inputs), 1);
     u_assert_int_eq(tx->vin->len, COUNT(bip341_inputs) + 2);
     cstring* ser = serialize_tx(tx);

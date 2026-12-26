@@ -95,12 +95,12 @@ static bool is_amount(int64_t amount)
 }
 
 /* The largest weight of the signature (and the rest of what is added by signing) for an input that
-   spends this script. ECDSA signatures have up to 72 bytes with the hash type. Returns 0 if the
-   builder can't sign it. has_witness is not changed for P2PKH */
+   spends this script. ECDSA signatures have up to 71 bytes with the hash type, because R and S are
+   low. Returns 0 if the builder can't sign it. has_witness is not changed for P2PKH */
 static size_t signature_weight(const cstring* script, bool* has_witness)
 {
     enum { ITEMS = 1,
-           SIG = 1 + 72,
+           SIG = 1 + 71,
            PUBKEY = 1 + BTC_ECKEY_COMPRESSED_LENGTH,
            SCHNORR_SIG = 1 + 64,
            P2WPKH_SCRIPT = 1 + 22 };

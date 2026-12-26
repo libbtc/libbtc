@@ -29,6 +29,7 @@ enum {
     FAULT_NONCE, /* the signature doesn't fit to the nonce */
     FAULT_PUBKEY,
     FAULT_RECID,
+    FAULT_HIGH_R, /* R is never low */
     FAULT_COUNT
 };
 
@@ -53,8 +54,13 @@ static int faulty_ecdsa_sign(const secp256k1_context* ctx, secp256k1_ecdsa_signa
     if (!secp256k1_ecdsa_sign(ctx, sig, faulty_copy(hash, FAULT_HASH, a), faulty_copy(key, FAULT_KEY, b), noncefp, ndata))
         return 0;
     /* R stays the same and S is wrong, this is the kind that reveals the key */
-    if (fault != FAULT_NONCE)
+    if (fault != FAULT_NONCE && fault != FAULT_HIGH_R)
         return 1;
+    if (fault == FAULT_HIGH_R) {
+        faults_made++;
+        return secp256k1_ecdsa_signature_serialize_compact(ctx, compact, sig) && memset(compact, 0x80, 1) &&
+               secp256k1_ecdsa_signature_parse_compact(ctx, sig, compact);
+    }
     return secp256k1_ecdsa_signature_serialize_compact(ctx, compact, sig) &&
            faulty_copy(compact + 32, FAULT_NONCE, a) && memcpy(compact + 32, a, 32) &&
            secp256k1_ecdsa_signature_parse_compact(ctx, sig, compact);
@@ -199,10 +205,13 @@ void test_ecc_faults(void)
         for (int type = FAULT_NONE + 1; type < FAULT_COUNT; type++) {
             fault = type;
             faults_made = 0;
-            /* a wrong recovery ID only matters for this kind of signature. Signing with Schnorr gets the
-               public key from the same calculation that is used for signing (secp256k1_keypair_create) */
-            check_all(key, hash, type == FAULT_RECID, false, type == FAULT_PUBKEY || type == FAULT_RECID);
+            /* A wrong recovery ID and a high R only matter for one kind of signature. Signing with Schnorr
+               gets the public key from the calculation that is used for signing (secp256k1_keypair_create) */
+            check_all(key, hash, type == FAULT_RECID, type == FAULT_HIGH_R, type >= FAULT_PUBKEY);
             u_assert_int_eq(faults_made > 0, true);
+            /* it doesn't try forever */
+            if (type == FAULT_HIGH_R)
+                u_assert_int_eq(faults_made, 2 * 256);
         }
     }
     fault = FAULT_NONE;

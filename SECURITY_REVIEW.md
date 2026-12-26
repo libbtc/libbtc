@@ -156,6 +156,7 @@ In December 2026, another language model reviewed the library with its documenta
 | ID | Issue | Result |
 |---|---|---|
 | ISS-01 | A new ECDSA signature wasn't verified. One with a calculation error, for example because of a hardware fault, can reveal the private key | ✅ Fixed. All functions that sign with ECDSA verify the signature now, those for Schnorr signatures did it before. `test/ecc_fault_tests.c` signs with a libsecp256k1 that makes mistakes on purpose, and expects that no signature is returned |
+| ISS-14 | ECDSA signatures had 71 or 72 bytes with the hash type, depending on R. That wastes half a byte on average, and shows which software has created a transaction | ✅ Fixed. libbtc signs again until R is low, exactly like Bitcoin Core. Both create the same signatures now, which the test vectors of Bitcoin Core and of a separate implementation in Python confirm |
 
 ---
 

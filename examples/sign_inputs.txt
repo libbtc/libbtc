@@ -1,4 +1,4 @@
-TX_PUBKEYHASH: 107 bytes in the script, 0 items in the witness
+TX_PUBKEYHASH: 106 bytes in the script, 0 items in the witness
 TX_SCRIPTHASH: 23 bytes in the script, 2 items in the witness
 TX_WITNESS_V0_PUBKEYHASH: 0 bytes in the script, 2 items in the witness
 TX_WITNESS_V1_TAPROOT: 0 bytes in the script, 1 items in the witness

@@ -85,12 +85,13 @@ LIBBTC_API bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed
 
 //! Create an ECDSA signature in the DER format. Needs btc_ecc_start().
 //!
-//! The same key and hash always give the same signature (RFC 6979). It has a low S, as nodes require.
+//! The same key and hash always give the same signature (RFC 6979). It has a low S, as nodes require, and a low R, which
+//! makes it one byte shorter in half of the cases. Bitcoin Core creates exactly the same signatures.
 //!
 //! All functions that sign verify the new signature before they return it. One with a calculation error, for example
 //! because of a hardware fault, could reveal the private key.
 //!
-//! @param sigder 72 bytes are always enough, usually it has 70 or 71. Its first 72 bytes are zeroed if it fails
+//! @param sigder 70 bytes are always enough, and usually needed. Its first 72 bytes are zeroed if it fails
 //! @param outlen the size of the buffer, it becomes the length of the signature. 0 if it fails
 //! @return false if the private key is invalid, the buffer is too small, or the new signature is wrong
 LIBBTC_API bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char* sigder, size_t* outlen);
@@ -103,6 +104,9 @@ LIBBTC_API bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, uns
 LIBBTC_API bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen);
 
 //! The same as btc_ecc_sign_compact(), with a number that makes it possible to get the public key from the signature.
+//!
+//! R isn't always low here, because it doesn't make this format shorter. So the signature can be another one than that
+//! of btc_ecc_sign_compact(). Bitcoin Core does the same.
 //!
 //! @param sigcomprec needs 64 bytes. The number isn't a part of it. Zeroed if it fails
 //! @param outlen only gets the length, 64, or 0 if it fails. The size of the buffer isn't checked

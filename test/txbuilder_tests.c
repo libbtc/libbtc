@@ -27,7 +27,7 @@ static const struct {
     btc_address_type type;
     size_t input_weight;
     bool has_witness;
-} input_types[] = {{BTC_ADDRESS_P2PKH, 592, false}, {BTC_ADDRESS_P2SH_P2WPKH, 364, true}, {BTC_ADDRESS_P2WPKH, 272, true}, {BTC_ADDRESS_P2TR, 230, true}};
+} input_types[] = {{BTC_ADDRESS_P2PKH, 588, false}, {BTC_ADDRESS_P2SH_P2WPKH, 363, true}, {BTC_ADDRESS_P2WPKH, 271, true}, {BTC_ADDRESS_P2TR, 230, true}};
 
 static const char* address_of(int key, btc_address_type type)
 {
@@ -168,7 +168,7 @@ void test_txbuilder_sign(void)
     btc_tx_free(spent);
 }
 
-/* The calculated size is the one with signatures of 72 bytes */
+/* The calculated size is the one with signatures of 71 bytes, which almost all have */
 void test_txbuilder_size(void)
 {
     btc_tx* tx;
@@ -184,7 +184,7 @@ void test_txbuilder_size(void)
                     btc_txbuilder_add_input(builder, txid_of(1), j, 100000, address);
                 if (with_p2pkh) {
                     btc_txbuilder_add_input(builder, txid_of(2), 0, 100000, address_of(0, BTC_ADDRESS_P2PKH));
-                    weight += 592 + input_types[i].has_witness; /* an empty witness */
+                    weight += 588 + input_types[i].has_witness; /* an empty witness */
                 }
                 if (input_types[i].has_witness)
                     weight += 2;
@@ -194,7 +194,7 @@ void test_txbuilder_size(void)
                 u_assert_int_eq(vsize, (weight + 3) / 4);
                 u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
                 const size_t real = btc_tx_get_vsize(tx);
-                u_assert_int_eq(real <= vsize && vsize - real <= 2 * (count + with_p2pkh), true);
+                u_assert_int_eq(real <= vsize && vsize - real <= count + with_p2pkh, true);
                 if (input_types[i].type == BTC_ADDRESS_P2TR && !with_p2pkh)
                     u_assert_int_eq(real, vsize);
                 btc_tx_free(tx);
@@ -494,36 +494,38 @@ void test_txbuilder_refused(void)
 /* the limit for standard transactions is a weight of 400,000 */
 void test_txbuilder_large(void)
 {
-    /* 10 + 34 virtual bytes, and 2 for the number of inputs, and 148 for each: 675 inputs have a weight of 399,784 */
+    /* 10 + 2 * 34 virtual bytes, and 2 for the number of inputs, and 147 for each: 679 inputs have a weight of 399,572 */
     btc_txbuilder* builder = btc_txbuilder_new(chain);
     const char* address = address_of(0, BTC_ADDRESS_P2PKH);
     const uint8_t* txid = txid_of(1);
     size_t vsize;
     btc_txbuilder_add_output(builder, address, 1000);
-    for (uint32_t i = 0; i < 675; i++)
+    btc_txbuilder_add_output(builder, address, 1000);
+    for (uint32_t i = 0; i < 679; i++)
         btc_txbuilder_add_input(builder, txid, i, 1000, address);
     u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, NULL, &vsize), BTC_OK);
-    u_assert_int_eq(vsize, 10 + 2 + 34 + 675 * 148);
+    u_assert_int_eq(vsize, 10 + 2 + 2 * 34 + 679 * 147);
 
-    /* the change output has 34 bytes, 14 bytes of data have 25 */
-    static const uint8_t data[14] = {0};
+    /* the change output has 34 bytes, 70 bytes of data have 81 */
+    static const uint8_t data[70] = {0};
     u_assert_int_eq(btc_txbuilder_add_data(builder, data, sizeof(data)), BTC_OK);
     u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, NULL, &vsize), BTC_OK);
     u_assert_int_eq(btc_txbuilder_set_change(builder, address, 1000), BTC_OK);
     u_assert_int_eq(fails_with(builder, BTC_ERR_TX_TOO_LARGE), 1);
     btc_txbuilder_free(builder);
 
-    /* an output with 9 bytes and a script of 45: exactly 400,000. One byte more is too much */
-    for (size_t size = 45; size <= 46; size++) {
+    /* an output with 9 bytes and a script of 98: exactly 400,000. One byte more is too much */
+    for (size_t size = 98; size <= 99; size++) {
         cstring* script = cstr_new_sz(size);
         cstr_resize(script, size);
         memset(script->str, 0, size);
         builder = btc_txbuilder_new(chain);
         btc_txbuilder_add_output(builder, address, 1000);
-        for (uint32_t i = 0; i < 675; i++)
+        btc_txbuilder_add_output(builder, address, 1000);
+        for (uint32_t i = 0; i < 679; i++)
             btc_txbuilder_add_input(builder, txid, i, 1000, address);
         btc_txbuilder_add_output_script(builder, script, 0);
-        if (size == 45) {
+        if (size == 98) {
             u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, NULL, &vsize), BTC_OK);
             u_assert_int_eq(4 * vsize, BTC_MAX_STANDARD_TX_WEIGHT);
         } else {
@@ -535,7 +537,7 @@ void test_txbuilder_large(void)
 
     builder = btc_txbuilder_new(chain);
     btc_txbuilder_add_output(builder, address, 1000);
-    for (uint32_t i = 0; i < 676; i++)
+    for (uint32_t i = 0; i < 680; i++)
         btc_txbuilder_add_input(builder, txid, i, 1000, address);
     u_assert_int_eq(fails_with(builder, BTC_ERR_TX_TOO_LARGE), 1);
     btc_txbuilder_free(builder);
