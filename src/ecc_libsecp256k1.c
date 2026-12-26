@@ -113,52 +113,64 @@ bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed)
     return true;
 }
 
+/* A signature with a calculation error can reveal the private key, if there is also a
+   correct one for the same hash. So each new signature is verified, with a public key
+   that is calculated again from the private key. libsecp256k1 leaves that to the caller. */
+static bool ecdsa_sign(const uint8_t* private_key, const uint256 hash, secp256k1_ecdsa_signature* sig)
+{
+    secp256k1_pubkey pubkey;
+    return secp256k1_ctx &&
+           secp256k1_ecdsa_sign(secp256k1_ctx, sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL) &&
+           secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, private_key) &&
+           secp256k1_ecdsa_verify(secp256k1_ctx, sig, hash, &pubkey);
+}
+
 bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char* sigder, size_t* outlen)
 {
-    if (!secp256k1_ctx)
-        return false;
-
+    const size_t size = *outlen;
     secp256k1_ecdsa_signature sig;
-    if (!secp256k1_ecdsa_sign(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
-        return false;
+    if (ecdsa_sign(private_key, hash, &sig) &&
+        secp256k1_ecdsa_signature_serialize_der(secp256k1_ctx, sigder, outlen, &sig))
+        return true;
 
-    if (!secp256k1_ecdsa_signature_serialize_der(secp256k1_ctx, sigder, outlen, &sig))
-        return false;
-
-    return true;
+    memset(sigder, 0, size);
+    *outlen = 0;
+    return false;
 }
 
 bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen)
 {
-    if (!secp256k1_ctx)
-        return false;
-
     secp256k1_ecdsa_signature sig;
-    if (!secp256k1_ecdsa_sign(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
-        return false;
+    if (ecdsa_sign(private_key, hash, &sig) &&
+        secp256k1_ecdsa_signature_serialize_compact(secp256k1_ctx, sigcomp, &sig)) {
+        *outlen = 64;
+        return true;
+    }
 
-    *outlen = 64;
-    if (!secp256k1_ecdsa_signature_serialize_compact(secp256k1_ctx, sigcomp, &sig))
-        return false;
-
-    return true;
+    memset(sigcomp, 0, 64);
+    *outlen = 0;
+    return false;
 }
 
 bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigrec, size_t* outlen, int* recid)
 {
-    if (!secp256k1_ctx)
-        return false;
-
+    /* the recovered key is only the right one if the signature and the recovery id are correct */
     secp256k1_ecdsa_recoverable_signature sig;
-    if (!secp256k1_ecdsa_sign_recoverable(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL))
-        return false;
+    secp256k1_pubkey pubkey, recovered;
+    if (secp256k1_ctx &&
+        secp256k1_ecdsa_sign_recoverable(secp256k1_ctx, &sig, hash, private_key, secp256k1_nonce_function_rfc6979, NULL) &&
+        secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, private_key) &&
+        secp256k1_ecdsa_recover(secp256k1_ctx, &recovered, &sig, hash) &&
+        secp256k1_ec_pubkey_cmp(secp256k1_ctx, &pubkey, &recovered) == 0 &&
+        secp256k1_ecdsa_recoverable_signature_serialize_compact(secp256k1_ctx, sigrec, recid, &sig)) {
+        *outlen = 64; /* the recovery id is not part of sigrec */
+        return true;
+    }
 
-    /* 64 bytes, the recovery id is not part of sigrec */
-    *outlen = 64;
-    if (!secp256k1_ecdsa_recoverable_signature_serialize_compact(secp256k1_ctx, sigrec, recid, &sig))
-        return false;
-
-    return true;
+    memset(sigrec, 0, 64);
+    *outlen = 0;
+    *recid = -1;
+    return false;
 }
 
 bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t* outlen)
@@ -257,8 +269,7 @@ bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, const 
     secp256k1_xonly_pubkey pubkey;
     bool ret;
 
-    /* A signature with a calculation error can reveal the private key, so BIP340
-       recommends to verify it. libsecp256k1 leaves that to the caller. */
+    /* verified for the same reason as in ecdsa_sign, BIP340 recommends it too */
     ret = secp256k1_ctx &&
           secp256k1_keypair_create(secp256k1_ctx, &keypair, private_key) &&
           secp256k1_schnorrsig_sign32(secp256k1_ctx, sig64, hash, &keypair, aux_rand32) &&

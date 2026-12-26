@@ -533,6 +533,7 @@ IF(USE_TESTS)
         test/chacha20poly1305_tests.c
         test/crypto_tests.c
         test/cstr_tests.c
+        test/ecc_fault_tests.c
         test/ecc_tests.c
         test/eckey_tests.c
         test/error_tests.c
@@ -550,7 +551,7 @@ IF(USE_TESTS)
         test/utils_tests.c
         test/vector_tests.c
     )
-    # taproot_tests.c calls libsecp256k1 directly. A shared libbtc doesn't export it,
+    # ecc_fault_tests.c and taproot_tests.c call libsecp256k1 directly. A shared libbtc doesn't export it,
     # so the tests get their own copy then.
     TARGET_COMPILE_DEFINITIONS(tests PRIVATE ${SECP256K1_DEFINITIONS})
     IF(BUILD_SHARED_LIBS)

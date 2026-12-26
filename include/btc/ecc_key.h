@@ -114,19 +114,24 @@ LIBBTC_API bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* 
 //!
 //! The nonce comes from the key and the hash (RFC 6979), so the same input results in the same signature.
 //!
-//! @param sigout needs 72 bytes
-//! @param outlen the size of sigout. It becomes the length of the signature
+//! This function and the next two verify the new signature before they return it. One with a calculation error, for
+//! example because of a hardware fault, could reveal the private key.
+//!
+//! @param sigout needs 72 bytes. Zeroed if it fails
+//! @param outlen the size of sigout. It becomes the length of the signature, or 0 if it fails
+//! @return false if the private key is invalid, the buffer is too small, or the new signature is wrong
 LIBBTC_API bool btc_key_sign_hash(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen);
 
 //! Sign a hash with ECDSA. The result has the compact format, which always has 64 bytes.
 //!
-//! @param sigout needs 64 bytes
-//! @param outlen becomes 64. **The size of the buffer isn't checked**
+//! @param sigout needs 64 bytes. Zeroed if it fails
+//! @param outlen becomes 64, or 0 if it fails. **The size of the buffer isn't checked**
+//! @return false if the private key is invalid or the new signature is wrong
 LIBBTC_API bool btc_key_sign_hash_compact(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen);
 
 //! The same as btc_key_sign_hash_compact(), with a number that makes it possible to calculate the public key.
 //!
-//! @param recid gets the recovery ID, 0 to 3, for btc_key_sign_recover_pubkey()
+//! @param recid gets the recovery ID, 0 to 3, for btc_key_sign_recover_pubkey(), or -1 if it fails
 LIBBTC_API bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen, int* recid);
 
 //! Calculate the public key that has created a signature. Compare it with the expected one, because almost every

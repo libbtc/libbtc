@@ -72,6 +72,8 @@ extern void test_bip32(void);
 extern void test_hdnode_derive(void);
 extern void test_hdnode_generate(void);
 extern void test_ecc(void);
+extern void test_ecc_faults(void);
+extern void test_ecc_sign_errors(void);
 extern void test_vector(void);
 extern void test_vector_empty(void);
 extern void test_tx_serialization(void);
@@ -196,6 +198,8 @@ int main(void)
     u_run_test(test_hdnode_derive);
     u_run_test(test_hdnode_generate);
     u_run_test(test_ecc);
+    u_run_test(test_ecc_faults);
+    u_run_test(test_ecc_sign_errors);
     u_run_test(test_vector);
     u_run_test(test_vector_empty);
     u_run_test(test_tx_serialization);

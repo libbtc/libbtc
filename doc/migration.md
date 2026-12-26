@@ -27,6 +27,7 @@ These changes break the API or the build of an application. They are collected f
 | `cstr_compare` compared signed bytes on some platforms | It always compares unsigned bytes, like `memcmp` |
 | `btc_script_op_free` only freed the data of an operation | It frees the operation too, like all other functions with this name. `NULL` is allowed |
 | `btc_tx_in_copy` and `btc_tx_out_copy` leaked the old content of the destination | They free it, so the destination has to be initialized, for example with `btc_tx_in_new` or zeros |
+| `btc_ecc_sign`, `btc_ecc_sign_compact`, `btc_ecc_sign_compact_recoverable` and the same functions of `ecc_key.h` left their output as it was after an error | The signature is zeroed, its length is 0 and the recovery ID is -1. They also verify the new signature, so signing takes about three times as long |
 | `bitcointool` printed no Taproot address | `pubfrompriv`, `addrfrompub`, `hdprintkey` and `hdderive` print an additional line with it, which matters if a script reads the output |
 | `bitcointool -c sign` always printed the hash of the original algorithm | It prints the hash that gets signed, which is a different one for P2WPKH and P2SH-P2WPKH. Without the private key, the one of P2SH is unknown |
 | `bitcointool -c sign` printed a hash for a Taproot script (`-s`) | It returns an error, use `--prevouts` |

@@ -87,23 +87,27 @@ LIBBTC_API bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed
 //!
 //! The same key and hash always give the same signature (RFC 6979). It has a low S, as nodes require.
 //!
-//! @param sigder 72 bytes are always enough, usually it has 70 or 71
-//! @param outlen the size of the buffer, it becomes the length of the signature
-//! @return false if the private key is invalid or the buffer is too small
+//! All functions that sign verify the new signature before they return it. One with a calculation error, for example
+//! because of a hardware fault, could reveal the private key.
+//!
+//! @param sigder 72 bytes are always enough, usually it has 70 or 71. Zeroed if it fails
+//! @param outlen the size of the buffer, it becomes the length of the signature. 0 if it fails
+//! @return false if the private key is invalid, the buffer is too small, or the new signature is wrong
 LIBBTC_API bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char* sigder, size_t* outlen);
 
 //! Create an ECDSA signature in the compact format: R and S, 32 bytes each. Needs btc_ecc_start().
 //!
-//! @param sigcomp needs 64 bytes
-//! @param outlen only gets the length, 64. The size of the buffer isn't checked
-//! @return false if the private key is invalid
+//! @param sigcomp needs 64 bytes. Zeroed if it fails
+//! @param outlen only gets the length, 64, or 0 if it fails. The size of the buffer isn't checked
+//! @return false if the private key is invalid or the new signature is wrong
 LIBBTC_API bool btc_ecc_sign_compact(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomp, size_t* outlen);
 
 //! The same as btc_ecc_sign_compact(), with a number that makes it possible to get the public key from the signature.
 //!
-//! @param sigcomprec needs 64 bytes. The number isn't a part of it
-//! @param outlen only gets the length, 64. The size of the buffer isn't checked
-//! @param recid gets the number, 0 to 3
+//! @param sigcomprec needs 64 bytes. The number isn't a part of it. Zeroed if it fails
+//! @param outlen only gets the length, 64, or 0 if it fails. The size of the buffer isn't checked
+//! @param recid gets the number, 0 to 3, or -1 if it fails
+//! @return false if the private key is invalid or the new signature is wrong
 //! @see btc_ecc_recover_pubkey()
 LIBBTC_API bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, const uint256 hash, unsigned char* sigcomprec, size_t* outlen, int* recid);
 
@@ -151,12 +155,10 @@ LIBBTC_API bool btc_ecc_get_xonly_pubkey(const uint8_t* private_key, uint8_t* xo
 
 //! Create a Schnorr signature (BIP340). Needs btc_ecc_start().
 //!
-//! The signature is verified before it is returned, because one with a calculation error could reveal the private key.
-//!
 //! @param aux_rand32 32 new random bytes, they protect the key against side-channel attacks. `NULL` is the same as 32
 //!   zeros: still secure, but without this protection
 //! @param sig64 64 bytes, zeroed if it fails
-//! @return false if the private key is invalid
+//! @return false if the private key is invalid or the new signature is wrong
 LIBBTC_API bool btc_ecc_schnorr_sign(const uint8_t* private_key, const uint256 hash, const uint8_t* aux_rand32, uint8_t* sig64);
 
 //! Verify a Schnorr signature (BIP340).

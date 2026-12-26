@@ -149,6 +149,14 @@ It was written again from scratch, first on top of SQLite. Now its default is an
 * A payment to a key in the lookup window moves the index of the next address. Only somebody who knows the extended public key can calculate these addresses, so a stranger can't use this to waste them.
 * `bitcoin-wallet` never prints the master key. It reads the password only from stdin, not from the command line, and hides it in a terminal. It inherits the limits of the network client, see [0.8](#08-the-network-client): if all nodes belong to an attacker, they can hide payments.
 
+### 0.11 Review of the documentation
+
+In December 2026, another language model reviewed the library with its documentation as the only source, and reported 14 issues (ISS-01 to ISS-14). Each one was compared with the code before it was changed.
+
+| ID | Issue | Result |
+|---|---|---|
+| ISS-01 | A new ECDSA signature wasn't verified. One with a calculation error, for example because of a hardware fault, can reveal the private key | ✅ Fixed. All functions that sign with ECDSA verify the signature now, those for Schnorr signatures did it before. `test/ecc_fault_tests.c` signs with a libsecp256k1 that makes mistakes on purpose, and expects that no signature is returned |
+
 ---
 
 ## 1. Summary (original review)
