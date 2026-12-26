@@ -108,6 +108,7 @@ extern void test_sec_bip32(void);
 extern void test_sec_keys(void);
 extern void test_sec_random_failure(void);
 extern void test_sec_serialize(void);
+extern void test_sec_sign_errors(void);
 extern void test_sec_tx(void);
 extern void test_sec_script(void);
 extern void test_sec_copy(void);
@@ -239,6 +240,7 @@ int main(void)
     u_run_test(test_sec_keys);
     u_run_test(test_sec_random_failure);
     u_run_test(test_sec_serialize);
+    u_run_test(test_sec_sign_errors);
     u_run_test(test_sec_tx);
     u_run_test(test_sec_script);
     u_run_test(test_sec_copy);

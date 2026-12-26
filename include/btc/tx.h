@@ -287,7 +287,7 @@ LIBBTC_API bool btc_tx_has_witness(const btc_tx* tx);
 enum btc_tx_sign_result {
     BTC_SIGN_UNKNOWN = 0,                  //!< not used
     BTC_SIGN_INVALID_KEY = -2,             //!< the private key is invalid. Except for P2TR, also without btc_ecc_start()
-    BTC_SIGN_NO_KEY_MATCH = -3,            //!< the key doesn't match the script. btc_tx_sign_input() signs anyways, the other functions don't
+    BTC_SIGN_NO_KEY_MATCH = -3,            //!< the key doesn't belong to the script
     BTC_SIGN_SIGHASH_FAILED = -4,          //!< the hash type is undefined, or impossible for this input
     BTC_SIGN_UNKNOWN_SCRIPT_TYPE = -5,     //!< the function can't sign for this type of script
     BTC_SIGN_INVALID_TX_OR_SCRIPT = -6,    //!< something is missing, or the number of spent outputs is wrong
@@ -300,18 +300,21 @@ LIBBTC_API const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result r
 
 //! Sign an input with ECDSA and apply the signature. btc_tx_sign_input_prevouts() is easier to use and safer.
 //!
-//! An existing signature is replaced. **If the key doesn't match, it signs anyways**, and returns BTC_SIGN_NO_KEY_MATCH.
+//! An existing signature is replaced. Needs btc_ecc_start().
 //!
-//! Needs btc_ecc_start().
+//! It can also create a signature for another legacy script, for example multisig. The transaction doesn't change then,
+//! the result is BTC_SIGN_UNKNOWN_SCRIPT_TYPE, and the signature is in the buffers. The application has to check that the
+//! key belongs to the script, and to assemble the input.
 //!
-//! @param script the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH. For other scripts, the transaction
-//!   doesn't change and the result is BTC_SIGN_UNKNOWN_SCRIPT_TYPE, but there is a signature of the original algorithm
-//!   in the buffers. Taproot results in the same error, but without a signature
+//! @param script the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH. Or another legacy script, for P2SH
+//!   the redeem script
 //! @param amount the value of the spent output. A wrong one makes a SegWit signature invalid
 //! @param sighashtype not SIGHASH_DEFAULT, which only exists for Taproot
 //! @param sigcompact_out 64 bytes for the signature without the hash type. May be `NULL`
 //! @param sigder_out the DER signature with the hash type, needs 71 bytes. May be `NULL`
-//! @param sigder_len gets the length of sigder_out. May be `NULL`
+//! @param sigder_len gets the length of sigder_out, 0 if there is no signature. May be `NULL`
+//! @return everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. The buffers are zeroed then,
+//!   except for BTC_SIGN_UNKNOWN_SCRIPT_TYPE. This result has no signature either if the output is P2TR
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len);
 
 //! Sign an input that spends a Taproot output with its key (BIP341), and set the witness.
@@ -361,8 +364,8 @@ LIBBTC_API bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent_out
 //! @param spent_outputs the script and the amount come from here, see btc_tx_sighash_cache_init()
 //! @param cache may be `NULL`, see btc_tx_sighash_cache_init(). It isn't used for P2PKH
 //! @param sighashtype SIGHASH_DEFAULT for all inputs and outputs, it becomes SIGHASH_ALL if the output isn't P2TR
-//! @return everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. So, other than with
-//!   btc_tx_sign_input(), it's possible to try several keys: a wrong one results in BTC_SIGN_NO_KEY_MATCH
+//! @return everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. So it's
+//!   possible to try several keys: a wrong one results in BTC_SIGN_NO_KEY_MATCH
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input_prevouts(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, int sighashtype);
 
 LIBBTC_END_DECL

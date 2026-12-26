@@ -1320,13 +1320,21 @@ void test_tx_sign_p2pkh_i2(btc_tx* tx)
     btc_privkey_init(&pkey);
     btc_privkey_decode_wif(pkey_wif, &btc_chainparams_regtest, &pkey);
 
-    uint8_t sigcomp[64] = {0};
-    uint8_t sigder[76] = {0};
-    int sigder_len = 0;
+    uint8_t sigcomp[64];
+    uint8_t sigder[76];
+    int sigder_len = 5;
+    static const uint8_t zero[71] = {0};
+    memset(sigcomp, 0xaa, sizeof(sigcomp));
+    memset(sigder, 0xaa, sizeof(sigder));
     enum btc_tx_sign_result res = btc_tx_sign_input(tx, script_wrong, amount, &pkey, inputindex, sighashtype, sigcomp, sigder, &sigder_len);
     u_assert_int_eq(res, BTC_SIGN_NO_KEY_MATCH);
-    btc_tx_in* in = vector_idx(tx->vin, 1);
-    cstr_resize(in->script_sig, 0);
+    /* no signature, neither in the transaction nor in the buffers */
+    const btc_tx_in* in = vector_idx(tx->vin, 1);
+    u_assert_int_eq(in->script_sig->len, 0);
+    u_assert_int_eq(sigder_len, 0);
+    u_assert_mem_eq(sigcomp, zero, sizeof(sigcomp));
+    u_assert_mem_eq(sigder, zero, sizeof(zero));
+    u_assert_int_eq(sigder[71], 0xaa); /* only 71 bytes are used */
     res = btc_tx_sign_input(tx, script, amount, &pkey, inputindex, sighashtype, sigcomp, sigder, &sigder_len);
     u_assert_int_eq(res, BTC_SIGN_OK);
     // u_assert_mem_eq(sigcomp, expected_sigcomp_data, 64);

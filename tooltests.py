@@ -92,6 +92,7 @@ def test_sign_segwit():
     check_output("bitcointool", "-c sign -x %s -s %s -a 1000000000%s" % (unsigned, script, key), [sighash, der, "signed TX: " + signed])
     check_output("bitcointool", prevouts, ["hash: unknown, P2SH needs the private key"])
     check_error("bitcointool", prevouts + " -p L15mEfW7s13utgsTrziK52z6HC1jEZbp3R9ma7qPfwCphhtJFmjp", "No signature created") # another key
+    check_error("bitcointool", "-c sign -x %s -s %s -a 1000000000 -p L15mEfW7s13utgsTrziK52z6HC1jEZbp3R9ma7qPfwCphhtJFmjp" % (unsigned, script), "No signature created")
 
     unsigned = "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57b90ec68a0100000000ffffffff02202cb206000000001976a9148280b37df378db99f66f85c95a783a76ac7a6d5988ac9093510d000000001976a9143bde42dbee7e4dbe6a21b2d50ce2f0167faa815988ac11000000"
     prevouts = "625000000:2103c9f4836b9a4f77fc0d81f7bcb01b7f1b35916864b9476c241ce9fc198bd25432ac,600000000:00141d0f172a0ecb48aee1be1f2687d2963ae33f71a1"

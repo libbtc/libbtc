@@ -291,6 +291,13 @@ static void check_sighash_taproot(const btc_tx* tx, cstring* script, size_t inde
     vector_free(spent, true);
 }
 
+static cstring* serialized(const btc_tx* tx)
+{
+    cstring* s = cstr_new_sz(256);
+    btc_tx_serialize(s, tx, true);
+    return s;
+}
+
 /* signs one input and verifies the signature */
 static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
 {
@@ -305,33 +312,59 @@ static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
     if (type == BTC_TX_NONSTANDARD)
         return; /* the signature would be the same as for the other unknown types */
 
-    cstring* before = cstr_new_sz(256);
-    btc_tx_serialize(before, tx, true);
-    const enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, 1000, &key, (int)index, SIGHASH_ALL, compact, der, &derlen);
-    if (type == BTC_TX_WITNESS_V1_TAPROOT) {
-        /* no ECDSA signature, and the transaction stays the same */
-        cstring* now = cstr_new_sz(256);
-        btc_tx_serialize(now, tx, true);
-        FUZZ_CHECK(res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE && derlen == 0);
+    static const uint8_t zero[71] = {0};
+    cstring* before = serialized(tx);
+    enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, 1000, &key, (int)index, SIGHASH_ALL, compact, der, &derlen);
+    if (res != BTC_SIGN_OK) {
+        /* the transaction stays the same */
+        cstring* now = serialized(tx);
         FUZZ_CHECK(cstr_equal(before, now));
         cstr_free(now, true);
-        cstr_free(before, true);
-        return;
     }
     cstr_free(before, true);
-    FUZZ_CHECK(res == BTC_SIGN_OK || res == BTC_SIGN_NO_KEY_MATCH || res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
-    FUZZ_CHECK(derlen > 1 && derlen <= (int)sizeof(der) && der[derlen - 1] == SIGHASH_ALL);
+    FUZZ_CHECK(btc_pubkey_from_key(&key, &pubkey));
 
-    if (type == BTC_TX_PUBKEYHASH) {
+    const bool known = type == BTC_TX_PUBKEYHASH || type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_SCRIPTHASH;
+    if (!known) {
+        /* only a signature in the buffers, and not even that for Taproot */
+        FUZZ_CHECK(res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+        FUZZ_CHECK((derlen == 0) == (type == BTC_TX_WITNESS_V1_TAPROOT));
+        if (derlen == 0)
+            return;
         FUZZ_CHECK(btc_tx_sighash(tx, script, index, SIGHASH_ALL, 1000, SIGVERSION_BASE, hash));
-        FUZZ_CHECK(btc_pubkey_from_key(&key, &pubkey));
-        FUZZ_CHECK(btc_pubkey_verify_sig(&pubkey, hash, der, derlen - 1));
+        FUZZ_CHECK(der[derlen - 1] == SIGHASH_ALL && btc_pubkey_verify_sig(&pubkey, hash, der, derlen - 1));
+        return;
     }
-    if (type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_SCRIPTHASH) {
-        const btc_tx_in* in = vector_idx(tx->vin, index);
-        FUZZ_CHECK(in->witness_stack->len == 2);
-        FUZZ_CHECK((in->script_sig->len == 0) == (type == BTC_TX_WITNESS_V0_PUBKEYHASH));
+
+    FUZZ_CHECK(res == BTC_SIGN_OK || res == BTC_SIGN_NO_KEY_MATCH);
+    if (res == BTC_SIGN_NO_KEY_MATCH) {
+        FUZZ_CHECK(derlen == 0 && !memcmp(compact, zero, sizeof(compact)) && !memcmp(der, zero, sizeof(zero)));
+
+        /* the same script for the right key */
+        cstring* own_script = cstr_new_sz(25);
+        uint160 key_hash;
+        btc_pubkey_get_hash160(&pubkey, key_hash);
+        if (type == BTC_TX_PUBKEYHASH) {
+            btc_script_build_p2pkh(own_script, key_hash);
+        } else {
+            btc_script_build_p2wpkh(own_script, key_hash);
+            if (type == BTC_TX_SCRIPTHASH) {
+                btc_script_get_scripthash(own_script, key_hash);
+                btc_script_build_p2sh(own_script, key_hash);
+            }
+        }
+        res = btc_tx_sign_input(tx, own_script, 1000, &key, (int)index, SIGHASH_ALL, compact, der, &derlen);
+        FUZZ_CHECK(res == BTC_SIGN_OK);
+        if (type == BTC_TX_PUBKEYHASH) {
+            FUZZ_CHECK(btc_tx_sighash(tx, own_script, index, SIGHASH_ALL, 1000, SIGVERSION_BASE, hash));
+            FUZZ_CHECK(btc_pubkey_verify_sig(&pubkey, hash, der, derlen - 1));
+        }
+        cstr_free(own_script, true);
     }
+    FUZZ_CHECK(derlen > 1 && derlen <= 71 && der[derlen - 1] == SIGHASH_ALL);
+    const btc_tx_in* in = vector_idx(tx->vin, index);
+    FUZZ_CHECK(in->witness_stack->len == (type == BTC_TX_PUBKEYHASH ? 0 : 2));
+    FUZZ_CHECK((in->script_sig->len == 0) == (type == BTC_TX_WITNESS_V0_PUBKEYHASH));
 }
 
 /* signs one input that spends a P2WPKH or P2SH-P2WPKH output, with or without a cache, and verifies the signature */

@@ -458,6 +458,96 @@ void test_sec_serialize(void)
     u_assert_str_eq(odd, "abc");
 }
 
+/* The result of btc_tx_sign_input, or 0 if the transaction or anything outside of the signature has changed,
+   or if a signature is left in the buffers after an error */
+static int sign_result(btc_tx* tx, const cstring* script, const btc_key* key, int index, int hashtype)
+{
+    uint8_t compact[64 + 1], der[71 + 1];
+    int der_len = 1234;
+    cstring *before = cstr_new_sz(256), *after = cstr_new_sz(256);
+    memset(compact, 0xaa, sizeof(compact));
+    memset(der, 0xaa, sizeof(der));
+    btc_tx_serialize(before, tx, true);
+    const enum btc_tx_sign_result res = btc_tx_sign_input(tx, script, 1000, key, index, hashtype, compact, der, &der_len);
+    btc_tx_serialize(after, tx, true);
+    bool ok = compact[64] == 0xaa && der[71] == 0xaa && (res == BTC_SIGN_OK || cstr_equal(before, after));
+    if (res != BTC_SIGN_OK && der_len == 0) {
+        for (size_t i = 0; i < 64; i++)
+            ok = ok && compact[i] == 0;
+        for (size_t i = 0; i < 71; i++)
+            ok = ok && der[i] == 0;
+    } else {
+        ok = ok && der_len >= 60 && der_len <= 71 && der[der_len - 1] == hashtype;
+        ok = ok && (res == BTC_SIGN_OK || res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+    }
+    cstr_free(before, true);
+    cstr_free(after, true);
+    return ok ? (int)res : 0;
+}
+
+/* no error may change the transaction, whether it has a signature already or not */
+void test_sec_sign_errors(void)
+{
+    btc_key key, other, invalid;
+    btc_pubkey pubkey;
+    uint160 hash;
+    btc_tx* tx = btc_tx_new();
+    u_assert_int_eq(btc_privkey_gen(&key) && btc_privkey_gen(&other) && btc_pubkey_from_key(&key, &pubkey), true);
+    btc_privkey_init(&invalid);
+    vector_add(tx->vin, btc_tx_in_new());
+    vector_add(tx->vin, btc_tx_in_new());
+    u_assert_int_eq(btc_tx_add_p2pkh_out(tx, 1000, &pubkey), true);
+
+    cstring* scripts[3];
+    for (int i = 0; i < 3; i++)
+        scripts[i] = cstr_new_sz(32);
+    btc_pubkey_get_hash160(&pubkey, hash);
+    btc_script_build_p2pkh(scripts[0], hash);
+    btc_script_build_p2wpkh(scripts[1], hash);
+    btc_script_get_scripthash(scripts[1], hash);
+    btc_script_build_p2sh(scripts[2], hash);
+
+    for (int i = 0; i < 3; i++) {
+        for (int is_signed = 0; is_signed < 2; is_signed++) {
+            u_assert_int_eq(sign_result(tx, scripts[i], &other, 1, SIGHASH_ALL), BTC_SIGN_NO_KEY_MATCH);
+            u_assert_int_eq(sign_result(tx, scripts[i], &invalid, 1, SIGHASH_ALL), BTC_SIGN_INVALID_KEY);
+            u_assert_int_eq(sign_result(tx, scripts[i], &key, 2, SIGHASH_ALL), BTC_SIGN_INPUTINDEX_OUT_OF_RANGE);
+            u_assert_int_eq(sign_result(tx, scripts[i], &key, -1, SIGHASH_ALL), BTC_SIGN_INPUTINDEX_OUT_OF_RANGE);
+            u_assert_int_eq(sign_result(tx, scripts[i], &key, 1, SIGHASH_DEFAULT), BTC_SIGN_SIGHASH_FAILED);
+            u_assert_int_eq(sign_result(tx, NULL, &key, 1, SIGHASH_ALL), BTC_SIGN_INVALID_TX_OR_SCRIPT);
+            if (i == 0) /* there is no output for input 1 */
+                u_assert_int_eq(sign_result(tx, scripts[i], &key, 1, SIGHASH_SINGLE), BTC_SIGN_SIGHASH_FAILED);
+            if (!is_signed)
+                u_assert_int_eq(sign_result(tx, scripts[i], &key, 1, SIGHASH_ALL), BTC_SIGN_OK);
+        }
+    }
+
+    /* 1 of 1 multisig, a script without a function of its own: only the buffers get a signature */
+    cstring* multisig = cstr_new_sz(64);
+    btc_script_append_op(multisig, OP_1);
+    btc_script_append_pushdata(multisig, pubkey.pubkey, BTC_ECKEY_COMPRESSED_LENGTH);
+    btc_script_append_op(multisig, OP_1);
+    btc_script_append_op(multisig, OP_CHECKMULTISIG);
+    u_assert_int_eq(sign_result(tx, multisig, &key, 1, SIGHASH_ALL), BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+    uint8_t der[71];
+    int der_len;
+    uint256 sighash;
+    u_assert_int_eq(btc_tx_sign_input(tx, multisig, 0, &key, 1, SIGHASH_ALL, NULL, der, &der_len), BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+    u_assert_int_eq(btc_tx_sighash(tx, multisig, 1, SIGHASH_ALL, 0, SIGVERSION_BASE, sighash), true);
+    u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, sighash, der, der_len - 1), true);
+    cstr_free(multisig, true);
+
+    /* no script sig and no witness yet: also fine */
+    btc_tx_in* in = vector_idx(tx->vin, 0);
+    cstr_free(in->script_sig, true);
+    in->script_sig = NULL;
+    for (int i = 0; i < 3; i++) {
+        u_assert_int_eq(btc_tx_sign_input(tx, scripts[i], 1000, &key, 0, SIGHASH_ALL, NULL, NULL, NULL), BTC_SIGN_OK);
+        cstr_free(scripts[i], true);
+    }
+    btc_tx_free(tx);
+}
+
 void test_sec_tx(void)
 {
     static const char* invalid[] = {

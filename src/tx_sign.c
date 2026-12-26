@@ -62,184 +62,131 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result)
     return "UNKNOWN";
 }
 
-/* maximal size of a DER encoded signature (without hashtype) */
-#define BTC_TX_MAX_DER_SIG_SIZE 72
+/* the largest ECDSA signature: DER with a low R and a low S, and the hash type */
+#define MAX_ECDSA_SIG_SIZE 71
 
-/* any_script: also sign if the key doesn't match or if the type of the script is unknown, see btc_tx_sign_input
-   cache may be NULL */
-static enum btc_tx_sign_result sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, bool any_script, const btc_tx_sighash_cache* cache, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len_out)
+/* adds a copy of the data to a witness */
+static bool witness_add(vector* witness, const void* data, size_t len)
 {
-    if (!tx_in_out || !tx_in_out->vin || !script) {
+    cstring* item = cstr_new_buf(data, len);
+    if (item && vector_add(witness, item))
+        return true;
+    cstr_free(item, true);
+    return false;
+}
+
+/* The hash in the script of a P2PKH, P2SH or P2WPKH output, NULL for all other scripts */
+static const uint8_t* hash160_in_script(const cstring* script, enum btc_tx_out_type type)
+{
+    const uint8_t* data = (const uint8_t*)script->str;
+    if (type == BTC_TX_PUBKEYHASH && script->len == 25)
+        return data + 3; /* OP_DUP OP_HASH160 <20 bytes> OP_EQUALVERIFY OP_CHECKSIG */
+    if (type == BTC_TX_SCRIPTHASH && script->len == 23)
+        return data + 2; /* OP_HASH160 <20 bytes> OP_EQUAL */
+    if (type == BTC_TX_WITNESS_V0_PUBKEYHASH && script->len == 22)
+        return data + 2; /* OP_0 <20 bytes> */
+    return NULL;
+}
+
+/* sign_unknown: also create a signature if the type of the script is unknown, see btc_tx_sign_input
+   The last four parameters may be NULL. sigder_out needs MAX_ECDSA_SIG_SIZE bytes */
+static enum btc_tx_sign_result sign_input(btc_tx* tx, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, bool sign_unknown, const btc_tx_sighash_cache* cache, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len_out)
+{
+    /* after an error, there is no signature */
+    if (sigcompact_out)
+        memset(sigcompact_out, 0, 64);
+    if (sigder_out)
+        memset(sigder_out, 0, MAX_ECDSA_SIG_SIZE);
+    if (sigder_len_out)
+        *sigder_len_out = 0;
+
+    if (!tx || !tx->vin || !script)
         return BTC_SIGN_INVALID_TX_OR_SCRIPT;
-    }
-    // the signature only has room for one byte, and undefined types are not relayed by the network
+    /* the signature only has room for one byte, and undefined types are not relayed by the network */
     const int base_type = sighashtype & ~SIGHASH_ANYONECANPAY;
-    if (base_type != SIGHASH_ALL && base_type != SIGHASH_NONE && base_type != SIGHASH_SINGLE) {
+    if (base_type != SIGHASH_ALL && base_type != SIGHASH_NONE && base_type != SIGHASH_SINGLE)
         return BTC_SIGN_SIGHASH_FAILED;
-    }
-    if (inputindex < 0 || (size_t)inputindex >= tx_in_out->vin->len) {
+    if (inputindex < 0 || (size_t)inputindex >= tx->vin->len)
         return BTC_SIGN_INPUTINDEX_OUT_OF_RANGE;
-    }
-    if (!btc_privkey_is_valid(privkey)) {
-        return BTC_SIGN_INVALID_KEY;
-    }
-    // calculate pubkey
     btc_pubkey pubkey;
-    btc_pubkey_init(&pubkey);
-    if (!btc_pubkey_from_key(privkey, &pubkey) || !btc_pubkey_is_valid(&pubkey)) {
+    if (!btc_privkey_is_valid(privkey) || !btc_pubkey_from_key(privkey, &pubkey))
         return BTC_SIGN_INVALID_KEY;
-    }
-    enum btc_tx_sign_result res = BTC_SIGN_OK;
 
-    cstring* script_sign = cstr_new_cstr(script); // copy the script because we may modify it
-    btc_tx_in* tx_in = vector_idx(tx_in_out->vin, inputindex);
-    vector* script_pushes = vector_new(1, btc_free);
-
-    cstring* witness_set_scriptsig = NULL; // required in order to set the P2SH-P2WPKH scriptSig
-    enum btc_tx_out_type type = btc_script_classify(script, script_pushes);
-    enum btc_sig_version sig_version = SIGVERSION_BASE;
-    if (type == BTC_TX_WITNESS_V1_TAPROOT) {
-        // needs a Schnorr signature of a different hash, an ECDSA signature is never valid
-        vector_free(script_pushes, true);
-        cstr_free(script_sign, true);
+    const enum btc_tx_out_type type = btc_script_classify(script, NULL);
+    const uint8_t* expected_hash = hash160_in_script(script, type);
+    /* Taproot needs a Schnorr signature of a different hash, an ECDSA signature is never valid */
+    if (!expected_hash && (!sign_unknown || type == BTC_TX_WITNESS_V1_TAPROOT))
         return BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
-    }
-    if (type == BTC_TX_SCRIPTHASH) {
-        // p2sh script, need the redeem script
-        // the only one we can create on our own is the p2sh-p2wpkh of the given key
-        cstring* redeem_script = cstr_new_sz(22);
-        uint160 keyhash, redeem_script_hash;
-        btc_pubkey_get_hash160(&pubkey, keyhash);
-        btc_script_build_p2wpkh(redeem_script, keyhash);
-        btc_script_get_scripthash(redeem_script, redeem_script_hash);
-        cstr_free(redeem_script, true);
-        if (script_pushes->len != 1 || memcmp(vector_idx(script_pushes, 0), redeem_script_hash, sizeof(uint160)) != 0) {
-            res = BTC_SIGN_NO_KEY_MATCH; // sign anyways
-        }
 
-        vector_free(script_pushes, true);
-        script_pushes = vector_new(1, btc_free);
-        type = BTC_TX_WITNESS_V0_PUBKEYHASH;
-        uint8_t* hash160 = btc_calloc(1, 20);
-        btc_pubkey_get_hash160(&pubkey, hash160);
-        vector_add(script_pushes, hash160);
+    /* The scripts that belong to the key. P2WPKH signs the script of P2PKH (BIP143). For P2SH, the only
+       redeem script that can be created from the key is the one of P2SH-P2WPKH */
+    uint160 hash;
+    uint8_t p2pkh[25] = {OP_DUP, OP_HASH160, sizeof(hash)};
+    uint8_t p2wpkh[22] = {OP_0, sizeof(hash)};
+    btc_pubkey_get_hash160(&pubkey, hash);
+    memcpy(p2pkh + 3, hash, sizeof(hash));
+    p2pkh[23] = OP_EQUALVERIFY;
+    p2pkh[24] = OP_CHECKSIG;
+    memcpy(p2wpkh + 2, hash, sizeof(hash));
+    const cstring script_code = {(char*)p2pkh, sizeof(p2pkh), sizeof(p2pkh)};
+    const cstring redeem_script = {(char*)p2wpkh, sizeof(p2wpkh), sizeof(p2wpkh)};
+    if (type == BTC_TX_SCRIPTHASH)
+        btc_script_get_scripthash(&redeem_script, hash);
 
-        // set the script sig
-        witness_set_scriptsig = cstr_new_sz(22);
-        uint8_t version = 0;
-        ser_varlen(witness_set_scriptsig, 22);
-        ser_bytes(witness_set_scriptsig, &version, 1);
-        ser_varlen(witness_set_scriptsig, 20);
-        ser_bytes(witness_set_scriptsig, hash160, 20);
-    }
-    if (type == BTC_TX_PUBKEYHASH && script_pushes->len == 1) {
-        // check if given private key matches the script
-        uint160 hash160;
-        btc_pubkey_get_hash160(&pubkey, hash160);
-        uint160* hash160_in_script = vector_idx(script_pushes, 0);
-        if (memcmp(hash160_in_script, hash160, sizeof(hash160)) != 0) {
-            res = BTC_SIGN_NO_KEY_MATCH; // sign anyways
-        }
-    } else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH && script_pushes->len == 1) {
-        uint160* hash160_in_script = vector_idx(script_pushes, 0);
-        sig_version = SIGVERSION_WITNESS_V0;
+    /* a signature of the wrong key is never valid */
+    if (expected_hash && memcmp(expected_hash, hash, sizeof(hash)) != 0)
+        return BTC_SIGN_NO_KEY_MATCH;
 
-        // check if given private key matches the script
-        uint160 hash160;
-        btc_pubkey_get_hash160(&pubkey, hash160);
-        if (memcmp(hash160_in_script, hash160, sizeof(hash160)) != 0) {
-            res = BTC_SIGN_NO_KEY_MATCH; // sign anyways
-        }
-
-        cstr_resize(script_sign, 0);
-        btc_script_build_p2pkh(script_sign, *hash160_in_script);
-    } else {
-        // unknown script, however, still try to create a signature (don't apply though)
-        res = BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
-    }
-    vector_free(script_pushes, true);
-    if (res != BTC_SIGN_OK && !any_script) {
-        cstr_free(witness_set_scriptsig, true);
-        cstr_free(script_sign, true);
-        return res;
-    }
-
-    uint256 hash;
-    memset(hash, 0, sizeof(hash));
-    if (!btc_tx_sighash_internal(tx_in_out, script_sign, inputindex, sighashtype, amount, sig_version, cache, hash)) {
-        cstr_free(witness_set_scriptsig, true);
-        cstr_free(script_sign, true);
+    uint256 sighash;
+    const bool is_segwit = expected_hash && type != BTC_TX_PUBKEYHASH;
+    if (!btc_tx_sighash_internal(tx, is_segwit ? &script_code : script, inputindex, sighashtype, amount,
+                                 is_segwit ? SIGVERSION_WITNESS_V0 : SIGVERSION_BASE, cache, sighash))
         return BTC_SIGN_SIGHASH_FAILED;
-    }
-    cstr_free(script_sign, true);
-    // sign compact
-    uint8_t sig[64];
-    size_t siglen = 0;
-    // form normalized DER signature & hashtype
-    // the length of a DER signature varies (r and s have no leading zeros)
-    unsigned char sigder_plus_hashtype[BTC_TX_MAX_DER_SIG_SIZE + 1];
-    size_t sigderlen = BTC_TX_MAX_DER_SIG_SIZE;
-    if (!btc_key_sign_hash_compact(privkey, hash, sig, &siglen) || siglen != sizeof(sig) ||
-        !btc_ecc_compact_to_der_normalized(sig, sigder_plus_hashtype, &sigderlen)) {
-        cstr_free(witness_set_scriptsig, true);
+
+    uint8_t compact[64], der[MAX_ECDSA_SIG_SIZE];
+    size_t compact_len = 0, der_len = sizeof(der) - 1;
+    if (!btc_key_sign_hash_compact(privkey, sighash, compact, &compact_len) || compact_len != sizeof(compact) ||
+        !btc_ecc_compact_to_der_normalized(compact, der, &der_len))
         return BTC_SIGN_FAILED;
-    }
-    sigder_plus_hashtype[sigderlen] = sighashtype;
-    sigderlen += 1; //+hashtype
-    if (sigcompact_out) {
-        memcpy(sigcompact_out, sig, siglen);
-    }
-    if (sigder_out) {
-        memcpy(sigder_out, sigder_plus_hashtype, sigderlen);
-    }
-    if (sigder_len_out) {
-        *sigder_len_out = sigderlen;
-    }
+    der[der_len++] = (uint8_t)sighashtype;
 
-    // replace an existing signature instead of appending a second one
-    // (inputs created with btc_tx_in_new have no script_sig)
-    if (type == BTC_TX_PUBKEYHASH || type == BTC_TX_WITNESS_V0_PUBKEYHASH) {
-        if (tx_in->script_sig) {
-            cstr_resize(tx_in->script_sig, 0);
-        } else {
-            tx_in->script_sig = cstr_new_sz(128);
+    if (expected_hash) {
+        cstring* script_sig = cstr_new_sz(is_segwit ? 1 + sizeof(p2wpkh) : 2 + sizeof(der) + sizeof(pubkey.pubkey));
+        vector* witness = vector_new(2, btc_tx_in_witness_stack_free_cb);
+        bool ok = script_sig && witness;
+        if (ok && type == BTC_TX_PUBKEYHASH) {
+            ok = cstr_append_c(script_sig, (char)der_len) && cstr_append_buf(script_sig, der, der_len) &&
+                 cstr_append_c(script_sig, BTC_ECKEY_COMPRESSED_LENGTH) &&
+                 cstr_append_buf(script_sig, pubkey.pubkey, BTC_ECKEY_COMPRESSED_LENGTH);
+        } else if (ok) {
+            /* the script sig stays empty for P2WPKH */
+            if (type == BTC_TX_SCRIPTHASH)
+                ok = cstr_append_c(script_sig, sizeof(p2wpkh)) && cstr_append_cstr(script_sig, &redeem_script);
+            ok = ok && witness_add(witness, der, der_len) && witness_add(witness, pubkey.pubkey, BTC_ECKEY_COMPRESSED_LENGTH);
         }
-        if (tx_in->witness_stack) {
-            vector_resize(tx_in->witness_stack, 0);
-        } else {
-            tx_in->witness_stack = vector_new(2, btc_tx_in_witness_stack_free_cb);
-        }
-    }
-
-    // apply signature depending on script type
-    if (type == BTC_TX_PUBKEYHASH) {
-        // apply DER sig
-        ser_varlen(tx_in->script_sig, sigderlen);
-        ser_bytes(tx_in->script_sig, sigder_plus_hashtype, sigderlen);
-
-        // apply pubkey
-        ser_varlen(tx_in->script_sig, pubkey.compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
-        ser_bytes(tx_in->script_sig, pubkey.pubkey, pubkey.compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
-    } else if (type == BTC_TX_WITNESS_V0_PUBKEYHASH) {
-        // the script sig stays empty for native witness programs
-        if (witness_set_scriptsig) {
-            // apend the script sig in case of P2SH-P2WPKH
-            cstr_append_cstr(tx_in->script_sig, witness_set_scriptsig);
-            cstr_free(witness_set_scriptsig, true);
+        if (!ok) {
+            cstr_free(script_sig, true);
+            if (witness)
+                vector_free(witness, true);
+            return BTC_SIGN_FAILED;
         }
 
-        // fill witness stack (DER sig, pubkey)
-        cstring* witness_item = cstr_new_buf(sigder_plus_hashtype, sigderlen);
-        vector_add(tx_in->witness_stack, witness_item);
-
-        witness_item = cstr_new_buf(pubkey.pubkey, pubkey.compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH);
-        vector_add(tx_in->witness_stack, witness_item);
-    } else {
-        // append nothing
-        res = BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
+        /* replace the old ones, an input can already have a signature */
+        btc_tx_in* tx_in = vector_idx(tx->vin, inputindex);
+        cstr_free(tx_in->script_sig, true);
+        if (tx_in->witness_stack)
+            vector_free(tx_in->witness_stack, true);
+        tx_in->script_sig = script_sig;
+        tx_in->witness_stack = witness;
     }
 
-    return res;
+    if (sigcompact_out)
+        memcpy(sigcompact_out, compact, sizeof(compact));
+    if (sigder_out)
+        memcpy(sigder_out, der, der_len);
+    if (sigder_len_out)
+        *sigder_len_out = (int)der_len;
+    return expected_hash ? BTC_SIGN_OK : BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
 }
 
 enum btc_tx_sign_result btc_tx_sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len_out)
