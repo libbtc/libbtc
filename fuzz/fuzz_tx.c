@@ -134,6 +134,12 @@ static void check_sighash(const btc_tx* tx, cstring* script, unsigned int index)
 
     for (size_t i = 0; i < sizeof(hashtypes) / sizeof(hashtypes[0]); i++) {
         uint256 hash = {0}, expected = {0};
+        if (hashtypes[i] == SIGHASH_DEFAULT) {
+            /* only for Taproot */
+            FUZZ_CHECK(!btc_tx_sighash(tx, script, index, SIGHASH_DEFAULT, amount, SIGVERSION_WITNESS_V0, hash));
+            FUZZ_CHECK(!btc_tx_sighash(tx, script, index, SIGHASH_DEFAULT, amount, SIGVERSION_BASE, hash));
+            continue;
+        }
         FUZZ_CHECK(btc_tx_sighash(tx, script, index, hashtypes[i], amount, SIGVERSION_WITNESS_V0, hash));
         reference_sighash_witness(tx, script, index, hashtypes[i], amount, expected);
         FUZZ_CHECK(memcmp(hash, expected, sizeof(hash)) == 0);

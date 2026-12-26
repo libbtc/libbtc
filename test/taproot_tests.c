@@ -2216,6 +2216,31 @@ void test_sign_input_prevouts(void)
         u_assert_int_eq(same, 1);
     }
 
+    /* Only the other types replace SIGHASH_DEFAULT, and nothing is replaced for Taproot. SIGHASH_ALL covers the same,
+       but it is another hash, and the signature contains the type */
+    for (j = 0; j < COUNT(hashtypes); j++) {
+        const int hashtype = hashtypes[j];
+        uint8_t output_key[32];
+        uint256 hash_ok, hash_other;
+        for (i = 0; i < 4; i++) {
+            u_assert_int_eq(btc_tx_sign_input_prevouts(tx, spent, NULL, i, &key, hashtype), BTC_SIGN_OK);
+            const btc_tx_in* in = vector_idx(tx->vin, i);
+            const cstring* sig = i ? vector_idx(in->witness_stack, 0) : in->script_sig;
+            const size_t len = i ? sig->len : (size_t)(uint8_t)sig->str[0] + 1;
+            if (i < 3) {
+                u_assert_int_eq((uint8_t)sig->str[len - 1], hashtype == SIGHASH_DEFAULT ? SIGHASH_ALL : hashtype);
+                continue;
+            }
+            u_assert_int_eq(len, hashtype == SIGHASH_DEFAULT ? 64 : 65);
+            u_assert_int_eq(hashtype == SIGHASH_DEFAULT || (uint8_t)sig->str[64] == hashtype, 1);
+            memcpy(output_key, ((const btc_tx_out*)vector_idx(spent, 3))->script_pubkey->str + 2, 32);
+            u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, NULL, 3, hashtype, hash_ok), true);
+            u_assert_int_eq(btc_tx_sighash_taproot(tx, spent, NULL, 3, hashtype == SIGHASH_DEFAULT ? SIGHASH_ALL : SIGHASH_DEFAULT, hash_other), true);
+            u_assert_int_eq(btc_ecc_schnorr_verify(output_key, hash_ok, (const uint8_t*)sig->str), true);
+            u_assert_int_eq(btc_ecc_schnorr_verify(output_key, hash_other, (const uint8_t*)sig->str), false);
+        }
+    }
+
     /* with an outdated cache, the SegWit signatures are those of the old transaction. P2PKH doesn't use it */
     ((btc_tx_in*)vector_idx(tx->vin, 4))->sequence--;
     for (i = 0; i < 3; i++) {

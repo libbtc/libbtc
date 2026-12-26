@@ -188,10 +188,12 @@ LIBBTC_API btc_error btc_txid_from_hex(const char* hex, uint256 txid_out);
 //! @param fromPubKey the script that is executed: the scriptPubKey of the spent output, the redeem script for P2SH, or the
 //!   witness script for P2WSH. For P2WPKH, it is the P2PKH script of the same key hash
 //! @param in_num the index of the input
-//! @param hashtype SIGHASH_ALL, SIGHASH_NONE or SIGHASH_SINGLE, alone or together with SIGHASH_ANYONECANPAY
+//! @param hashtype SIGHASH_ALL, SIGHASH_NONE or SIGHASH_SINGLE, alone or together with SIGHASH_ANYONECANPAY. Other values
+//!   work too, because old blocks contain them, but nodes don't relay such signatures any more
 //! @param amount the value of the spent output. Not used by SIGVERSION_BASE, whose signatures don't commit to it
-//! @return false if there is no such input. For SIGVERSION_BASE also if the script is malformed, or for SIGHASH_SINGLE
-//!   without an output at the same index. The hash isn't changed then
+//! @param hash zeroed if it fails
+//! @return false if there is no such input, or for SIGHASH_DEFAULT, which only exists for Taproot. For SIGVERSION_BASE
+//!   also if the script is malformed, or for SIGHASH_SINGLE without an output at the same index
 LIBBTC_API bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint256 hash);
 
 //! The part of the signature hashes that is the same for all inputs, for Taproot (BIP341) and SegWit version 0 (BIP143).
@@ -328,7 +330,8 @@ LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input(btc_tx* tx_in_out, const cs
 //! @param key the private key of the internal key, it gets tweaked here
 //! @param merkle_root 32 bytes, or `NULL` if the output has no scripts (BIP86). The scripts can't be found out from the
 //!   output
-//! @param sighashtype SIGHASH_DEFAULT for all inputs and outputs (64 bytes), or another type (65 bytes)
+//! @param sighashtype SIGHASH_DEFAULT for all inputs and outputs (64 bytes), or another type (65 bytes). SIGHASH_ALL
+//!   means the same as SIGHASH_DEFAULT, but it is another hash, and the signature has 65 bytes. It is never replaced
 //! @return everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. BTC_SIGN_NO_KEY_MATCH
 //!   means that the key and the merkle_root together don't belong to the output
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_taproot_key(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, const uint8_t* merkle_root, int sighashtype);
@@ -365,7 +368,8 @@ LIBBTC_API bool btc_tx_set_tapscript_witness(btc_tx* tx, const vector* spent_out
 //!
 //! @param spent_outputs the script and the amount come from here, see btc_tx_sighash_cache_init()
 //! @param cache may be `NULL`, see btc_tx_sighash_cache_init(). It isn't used for P2PKH
-//! @param sighashtype SIGHASH_DEFAULT for all inputs and outputs, it becomes SIGHASH_ALL if the output isn't P2TR
+//! @param sighashtype SIGHASH_DEFAULT for all inputs and outputs. The other output types don't have it, so only for them it
+//!   becomes SIGHASH_ALL. Every other type is used as it is, also SIGHASH_ALL for P2TR
 //! @return everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. So it's
 //!   possible to try several keys: a wrong one results in BTC_SIGN_NO_KEY_MATCH
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input_prevouts(btc_tx* tx, const vector* spent_outputs, const btc_tx_sighash_cache* cache, size_t index, const btc_key* key, int sighashtype);

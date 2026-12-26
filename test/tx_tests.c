@@ -1615,7 +1615,7 @@ void test_tx_sighash_legacy(void)
         SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE,
         SIGHASH_ALL | SIGHASH_ANYONECANPAY, SIGHASH_NONE | SIGHASH_ANYONECANPAY, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY,
         /* undefined types, old blocks have them: only the lowest five bits and 0x80 have a meaning */
-        0, 4, 0x1f, 0x22, 0x43, 0x80, 0x12345681, -1, INT32_MIN + 2, INT32_MIN + 0x83};
+        4, 0x1f, 0x22, 0x43, 0x80, 0x12345681, -1, INT32_MIN + 2, INT32_MIN + 0x83};
     static const struct {
         size_t inputs, outputs;
     } sizes[] = {{1, 0}, {1, 1}, {2, 1}, {1, 3}, {4, 4}, {5, 2}, {252, 2}, {253, 254}};
@@ -1654,14 +1654,14 @@ void test_tx_sighash_legacy(void)
                 for (size_t k = 0; k < sizeof(hashtypes) / sizeof(hashtypes[0]); k++) {
                     uint256 hash, expected;
                     memset(hash, 0xee, sizeof(hash));
-                    memset(expected, 0xee, sizeof(expected));
+                    memset(expected, 0, sizeof(expected));
                     const bool expected_ok = indexes[j] < sizes[t].inputs &&
                                              reference_sighash_legacy(tx, scripts[i], indexes[j], hashtypes[k], expected);
                     alloc_count_start();
                     const bool ok = btc_tx_sighash(tx, scripts[i], (unsigned int)indexes[j], hashtypes[k], 0, SIGVERSION_BASE, hash);
                     alloc_count_stop();
                     u_assert_int_eq(ok, expected_ok);
-                    /* after an error, the hash is unchanged */
+                    /* after an error, the hash is zeroed */
                     u_assert_mem_eq(hash, expected, sizeof(hash));
                     /* only a string (two blocks) for the script without OP_CODESEPARATOR */
                     u_assert_int_eq(alloc_count_requests() <= 2, true);
@@ -1680,10 +1680,23 @@ void test_tx_sighash_legacy(void)
     for (size_t i = 0; i < count; i++)
         cstr_free(scripts[i], true);
 
-    /* without inputs or outputs */
+    /* SIGHASH_DEFAULT is only for Taproot. An undefined type with the same lowest byte is something else */
     uint256 hash;
+    static const uint256 zero = {0};
     cstring* script = make_test_script(1, 0);
     btc_tx* tx = make_test_tx(1, 1);
+    for (int version = SIGVERSION_BASE; version <= SIGVERSION_WITNESS_V0; version++) {
+        memset(hash, 0xee, sizeof(hash));
+        u_assert_int_eq(btc_tx_sighash(tx, script, 0, SIGHASH_DEFAULT, 0, version, hash), false);
+        u_assert_mem_eq(hash, zero, sizeof(hash));
+        memset(hash, 0xee, sizeof(hash));
+        u_assert_int_eq(btc_tx_sighash(tx, script, 1, SIGHASH_ALL, 0, version, hash), false);
+        u_assert_mem_eq(hash, zero, sizeof(hash));
+        u_assert_int_eq(btc_tx_sighash(tx, script, 0, 0x100, 0, version, hash), true);
+        u_assert_int_eq(btc_tx_sighash(tx, script, 0, SIGHASH_ALL, 0, version, hash), true);
+    }
+
+    /* without inputs or outputs */
     vector_free(tx->vout, true);
     tx->vout = NULL;
     u_assert_int_eq(btc_tx_sighash(tx, script, 0, SIGHASH_ALL, 0, SIGVERSION_BASE, hash), false);

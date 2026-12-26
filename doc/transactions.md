@@ -149,7 +149,7 @@ static bool add_input(btc_tx* tx, vector* spent_outputs, const uint256 txid, uin
 }
 ```
 
-* `SIGHASH_DEFAULT` only exists for Taproot. The other types get `SIGHASH_ALL`, which means the same.
+* `SIGHASH_DEFAULT` signs all inputs and outputs, and only exists for Taproot. For P2PKH, P2WPKH and P2SH-P2WPKH, `btc_tx_sign_input_prevouts` uses `SIGHASH_ALL` instead, which means the same. This is the only replacement: if you ask for `SIGHASH_ALL`, a Taproot input gets exactly that, with a signature of 65 bytes instead of 64. The functions for single steps don't replace anything, `btc_tx_sign_input` and `btc_tx_sighash` refuse `SIGHASH_DEFAULT`.
 * If a Taproot output has scripts, use `btc_tx_sign_taproot_key` with their Merkle root. The application has to know it, because the output doesn't show it.
 * The cache is used for Taproot and for SegWit version 0. It can be `NULL` too. Then each signature calculates the shared hashes again, which is slow for a transaction with many inputs. After a change of the transaction or of the spent outputs, the cache has to be initialized again. Signatures don't count as a change.
 * If the key doesn't belong to the output, all functions return `BTC_SIGN_NO_KEY_MATCH`. After any error, the transaction is the same as before, so it's possible to try several keys.

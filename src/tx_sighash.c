@@ -186,7 +186,10 @@ static bool sighash_legacy(const btc_tx* tx, const cstring* script_code, size_t 
 
 bool btc_tx_sighash_internal(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, const btc_tx_sighash_cache* cache, uint256 hash)
 {
-    if (!tx_to->vin || !tx_to->vout || in_num >= tx_to->vin->len)
+    btc_hash_clear(hash);
+    /* SIGHASH_DEFAULT only exists for Taproot. Here it would be another hash than the one for SIGHASH_ALL,
+       and nodes don't relay such a signature */
+    if (hashtype == SIGHASH_DEFAULT || !tx_to->vin || !tx_to->vout || in_num >= tx_to->vin->len)
         return false;
 
     if (sigversion == SIGVERSION_WITNESS_V0) {
