@@ -603,6 +603,89 @@ void test_txbuilder_dust(void)
     btc_txbuilder_free(builder);
 }
 
+static uint32_t next_random[2];
+
+static bool next_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
+    (void)update_seed;
+    for (uint32_t i = 0; i < len; i++)
+        buf[i] = ((const uint8_t*)next_random)[i % sizeof(next_random)];
+    return true;
+}
+
+static uint32_t locktime_of(const btc_txbuilder* builder)
+{
+    btc_tx* tx;
+    if (btc_txbuilder_create(builder, &tx) != BTC_OK)
+        return 0xffffffff;
+    const uint32_t locktime = tx->locktime;
+    btc_tx_free(tx);
+    return locktime;
+}
+
+void test_txbuilder_fee_sniping(void)
+{
+    static const btc_rnd_mapper next_random_mapper = {fixed_random_init, next_random_bytes};
+    static const btc_rnd_mapper no_random = {fixed_random_init, no_random_bytes};
+    static const struct {
+        uint32_t random[2];
+        uint32_t height, locktime;
+    } tests[] = {
+        {{1, 99}, 900000, 900000},
+        {{9, 99}, 900000, 900000},
+        {{255, 99}, 900000, 900000},
+        {{0, 0}, 900000, 900000},
+        {{0, 1}, 900000, 899999},
+        {{250, 99}, 900000, 899901},
+        {{10, 100}, 900000, 900000},
+        {{10, 255}, 900000, 899945},
+        {{4294967290, 4294967295}, 900000, 899905}, /* all 32 bits count */
+        {{256, 1}, 900000, 900000},
+        {{0, 99}, 100, 1},
+        {{0, 99}, 99, 0},
+        {{0, 99}, 98, 0}, /* no overflow below 0 */
+        {{0, 99}, 0, 0},
+        {{1, 0}, 0, 0},
+        {{1, 0}, 499999999, 499999999}};
+    btc_tx* tx;
+    btc_rnd_set_mapper(next_random_mapper);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        btc_txbuilder* builder = simple_builder(60000, 50000);
+        memcpy(next_random, tests[i].random, sizeof(next_random));
+        const btc_error error = btc_txbuilder_prevent_fee_sniping(builder, tests[i].height);
+        u_assert_int_eq(error, BTC_OK);
+        u_assert_uint32_eq(locktime_of(builder), tests[i].locktime);
+        btc_txbuilder_free(builder);
+    }
+    btc_rnd_set_mapper_default();
+
+    /* the lock time is only active with this sequence, and the signed transaction has the same */
+    btc_txbuilder* builder = simple_builder(60000, 50000);
+    u_assert_int_eq(btc_txbuilder_prevent_fee_sniping(builder, 900000), BTC_OK);
+    const uint32_t locktime = locktime_of(builder);
+    u_assert_int_eq(locktime <= 900000 && locktime > 900000 - 100, true);
+    u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
+    u_assert_uint32_eq(tx->locktime, locktime);
+    u_assert_int_eq(((const btc_tx_in*)vector_idx(tx->vin, 0))->sequence != 0xffffffff, true);
+    btc_tx_free(tx);
+    /* the last call counts */
+    btc_txbuilder_set_locktime(builder, 5);
+    u_assert_uint32_eq(locktime_of(builder), 5);
+    btc_txbuilder_free(builder);
+
+    /* from here on, it would be a time */
+    CHECK_CALL(btc_txbuilder_prevent_fee_sniping(b, 500000000), BTC_ERR_INVALID_ARGUMENT);
+    CHECK_CALL(btc_txbuilder_prevent_fee_sniping(b, 0xffffffff), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_txbuilder_prevent_fee_sniping(NULL, 1), BTC_ERR_INVALID_ARGUMENT);
+    builder = simple_builder(60000, 50000);
+    btc_rnd_set_mapper(no_random);
+    const btc_error error = btc_txbuilder_prevent_fee_sniping(builder, 1);
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(error, BTC_ERR_RANDOM);
+    u_assert_int_eq(fails_with(builder, BTC_ERR_RANDOM), 1);
+    btc_txbuilder_free(builder);
+}
+
 /* what is only noticed when the transaction is created or signed */
 void test_txbuilder_refused(void)
 {

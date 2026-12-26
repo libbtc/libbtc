@@ -20,6 +20,9 @@
 /* A fee rate can't be larger. It is multiplied with the size, and this is far below an overflow */
 #define MAX_RATE (BTC_MAX_MONEY / 1000)
 
+/* a lock time is a height below this number, and a time from there on */
+#define LOCKTIME_THRESHOLD 500000000
+
 #define KEY_SCRIPTS (BTC_ADDRESS_P2TR + 1)
 
 /* a private key and the outputs that belong to it */
@@ -262,6 +265,22 @@ btc_error btc_txbuilder_set_locktime(btc_txbuilder* builder, uint32_t locktime)
         return BTC_ERR_INVALID_ARGUMENT;
     builder->tx->locktime = locktime;
     return BTC_OK;
+}
+
+btc_error btc_txbuilder_prevent_fee_sniping(btc_txbuilder* builder, uint32_t height)
+{
+    uint32_t random[2];
+    if (!builder || height >= LOCKTIME_THRESHOLD)
+        return result(builder, BTC_ERR_INVALID_ARGUMENT);
+    if (!btc_random_bytes((uint8_t*)random, sizeof(random), 0))
+        return result(builder, BTC_ERR_RANDOM);
+    /* The rule of DiscourageFeeSniping in Bitcoin Core. With 32 bits, nobody can measure that the
+       numbers aren't exactly uniform */
+    if (random[0] % 10 == 0) {
+        const uint32_t earlier = random[1] % 100;
+        height = height > earlier ? height - earlier : 0;
+    }
+    return btc_txbuilder_set_locktime(builder, height);
 }
 
 btc_error btc_txbuilder_add_key(btc_txbuilder* builder, const btc_key* key)

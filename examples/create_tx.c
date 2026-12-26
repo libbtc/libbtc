@@ -21,6 +21,8 @@
 static const char* EXAMPLE_KEY = "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn";
 static const char* MY_ADDRESS = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 static const char* MY_CHANGE_ADDRESS = "bc1pmfr3p9j00pfxjh0zmgp99y8zftmd3s5pmedqhyptwy6lm87hf5sspknck9";
+/* an application gets the height of the last block from its node or server */
+#define BLOCK_HEIGHT 900000
 
 /* [pay] */
 /* Spend an output of 100000 satoshis that belongs to the key. hex_out has to be freed with btc_free */
@@ -34,6 +36,7 @@ static btc_error pay(const btc_key* key, const uint256 txid, const char* recipie
     btc_txbuilder_add_input(builder, txid, 0, 100000, MY_ADDRESS); /* what the output is worth, and its address */
     btc_txbuilder_add_output(builder, recipient, amount);
     btc_txbuilder_set_change(builder, MY_CHANGE_ADDRESS, 5000); /* 5000 satoshis per 1000 virtual bytes */
+    btc_txbuilder_prevent_fee_sniping(builder, BLOCK_HEIGHT); /* only if the height is up to date */
     btc_txbuilder_add_key(builder, key);
 
     /* the builder remembers the first error, so the functions above need no check */
@@ -65,8 +68,8 @@ int main(void)
     if (!error)
         error = pay(&key, txid, recipient, 60000, &hex);
     if (!error) {
-        /* A node takes this text with sendrawtransaction. It isn't printed here, because the change
-           has a random position, so the transaction isn't always the same */
+        /* A node takes this text with sendrawtransaction. It isn't printed here, because the
+           position of the change and the lock time are random */
         btc_tx* tx;
         error = btc_tx_from_hex(hex, &tx);
         if (!error)

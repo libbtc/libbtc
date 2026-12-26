@@ -145,6 +145,20 @@ LIBBTC_API btc_error btc_txbuilder_set_sequence(btc_txbuilder* builder, uint32_t
 //!   since 1970
 LIBBTC_API btc_error btc_txbuilder_set_locktime(btc_txbuilder* builder, uint32_t locktime);
 
+//! Set the lock time so that only the next block and the ones after it can contain the transaction.
+//!
+//! Otherwise, a miner could replace the last block to get the fees of new transactions too (*fee sniping*). Bitcoin
+//! Core does this for all its transactions, so it also makes them look alike. Like there, one of ten transactions gets
+//! a lock time that is up to 99 blocks lower, which helps those that are sent late for another reason.
+//!
+//! Needs random numbers. It has no effect if the sequence is 0xffffffff, see btc_txbuilder_set_sequence().
+//!
+//! @param height the height of the last block of the best chain. **If it is too high, nodes refuse the transaction
+//!   until then.** Don't call this function if the height isn't up to date, because an old one stands out.
+//!   Bitcoin Core uses a lock time of 0 if the last block is older than 8 hours
+//! @return BTC_ERR_INVALID_ARGUMENT if this can't be a height (500000000 or more), or BTC_ERR_RANDOM
+LIBBTC_API btc_error btc_txbuilder_prevent_fee_sniping(btc_txbuilder* builder, uint32_t height);
+
 //! Add a private key. The builder finds out which inputs it belongs to.
 //!
 //! Needs btc_ecc_start().

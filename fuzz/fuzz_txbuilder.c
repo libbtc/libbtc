@@ -144,6 +144,11 @@ static void call(struct state* s, uint8_t function, struct const_buffer* buf)
         FUZZ_CHECK(!error);
         s->has_position = true;
         s->position = byte;
+    } else if (function < 254) {
+        uint32_t height = 0;
+        deser_u32(&height, buf);
+        error = btc_txbuilder_prevent_fee_sniping(s->builder, height);
+        FUZZ_CHECK((error == BTC_OK) == (height < 500000000));
     } else {
         cstring* script = cstr_new_sz(0);
         deser_bytes(&byte, buf, 1);

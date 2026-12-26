@@ -133,7 +133,7 @@ The core got new functions after the review: a transaction builder (`txbuilder.h
 * **It can't check the amounts of the inputs.** They have to come from a trusted source. Only P2TR signatures commit to all of them, see [Signing](doc/transactions.md#signing).
 * Every buffer comes with its size, and none of the functions uses the static buffers of `utils.c`.
 
-Bitcoin Core accepted 83 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.
+Bitcoin Core accepted 84 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.
 
 ### 0.10 The wallet
 
@@ -162,6 +162,7 @@ In December 2026, another language model reviewed the library with its documenta
 | ISS-08 | `BTC_SIGN_OK` was 1 and the errors were negative, so `if (result)` was always true. `btc_error` uses 0 for success | ✅ Fixed. `BTC_SIGN_OK` is 0. All error codes use 0 for success now, and a `bool` is `true` for success. [Getting started](doc/getting-started.md#errors) has a table |
 | ISS-11 (dust) | The transaction builder accepted outputs below the dust limit. Nodes don't relay such a transaction | ✅ Fixed. It refuses them with `BTC_ERR_DUST`, unless `btc_txbuilder_allow_dust` was called |
 | ISS-11 (order) | The change was always the last output, so everybody could recognize it | ✅ Fixed. It gets a random position, like in Bitcoin Core. `btc_txbuilder_set_change_position` sets a fixed one |
+| ISS-11 (lock time) | The lock time of a new transaction is 0, so miners could use its fee to replace the last block (fee sniping), and it looks different from those of Bitcoin Core | ✅ Added: `btc_txbuilder_prevent_fee_sniping`, with the rule of Bitcoin Core. The application has to call it, because only the application knows the height of the last block |
 | ISS-13 | `btc_tx_sign_input_prevouts` replaces `SIGHASH_DEFAULT` with `SIGHASH_ALL` if the output isn't P2TR. That could hide a mistake, and must never happen the other way round | ✅ Fixed. It didn't happen the other way round, now a test proves it and the documentation says it. The replacement itself is useful for transactions with inputs of several types, so it stays. `btc_tx_sighash` calculated a hash for the type 0, now it refuses it |
 | ISS-14 | ECDSA signatures had 71 or 72 bytes with the hash type, depending on R. That wastes half a byte on average, and shows which software has created a transaction | ✅ Fixed. libbtc signs again until R is low, exactly like Bitcoin Core. Both create the same signatures now, which the test vectors of Bitcoin Core and of a separate implementation in Python confirm |
 

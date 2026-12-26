@@ -99,6 +99,7 @@ extern void test_txbuilder_change_position(void);
 extern void test_txbuilder_fee_limit(void);
 extern void test_txbuilder_errors(void);
 extern void test_txbuilder_dust(void);
+extern void test_txbuilder_fee_sniping(void);
 extern void test_txbuilder_refused(void);
 extern void test_txbuilder_large(void);
 extern void test_script_classify(void);
@@ -230,6 +231,7 @@ int main(void)
     u_run_test(test_txbuilder_fee_limit);
     u_run_test(test_txbuilder_errors);
     u_run_test(test_txbuilder_dust);
+    u_run_test(test_txbuilder_fee_sniping);
     u_run_test(test_txbuilder_refused);
     u_run_test(test_txbuilder_large);
     u_run_test(test_script_classify);

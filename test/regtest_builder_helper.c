@@ -12,8 +12,10 @@
        output <address> <amount>
        data <hex>
        change <address> <fee rate>
+       dust                                      allows outputs below the dust limit
        sequence <number>
        locktime <number>
+       height <number>                           of the last block, for the lock time against fee sniping
        key <private key>
      The output is the fee, the change, the largest virtual size and the transaction, or
      "error: " and the reason */
@@ -87,6 +89,8 @@ static void call(btc_txbuilder* builder, const char* line)
         btc_txbuilder_set_sequence(builder, number);
     } else if (sscanf(line, "locktime %u", &number) == 1) {
         btc_txbuilder_set_locktime(builder, number);
+    } else if (sscanf(line, "height %u", &number) == 1) {
+        btc_txbuilder_prevent_fee_sniping(builder, number);
     } else if (sscanf(line, "key %64s", text) == 1) {
         const btc_key key = parse_key(text);
         btc_txbuilder_add_key(builder, &key);

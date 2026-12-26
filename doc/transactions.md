@@ -17,6 +17,7 @@ static btc_error pay(const btc_key* key, const uint256 txid, const char* recipie
     btc_txbuilder_add_input(builder, txid, 0, 100000, MY_ADDRESS); /* what the output is worth, and its address */
     btc_txbuilder_add_output(builder, recipient, amount);
     btc_txbuilder_set_change(builder, MY_CHANGE_ADDRESS, 5000); /* 5000 satoshis per 1000 virtual bytes */
+    btc_txbuilder_prevent_fee_sniping(builder, BLOCK_HEIGHT); /* only if the height is up to date */
     btc_txbuilder_add_key(builder, key);
 
     /* the builder remembers the first error, so the functions above need no check */
@@ -51,6 +52,7 @@ signed, with 1 input and 2 outputs
 * Nodes don't relay a transaction with an output that is so small that spending it isn't worth it (*dust*). `btc_script_get_dust_limit` returns the limit, which depends on the type of the output: 294 satoshis for P2WPKH, 330 for P2TR, 546 for P2PKH. If the change is below it, the builder adds it to the fee. An output of your own below it is refused with `BTC_ERR_DUST`, so check the amount when the user enters it. `btc_txbuilder_allow_dust` turns that off. This is for a transaction that goes directly to a miner, or for *ephemeral dust*: Bitcoin Core 31 and later relay a transaction with a single output below the limit if it pays no fee, and is sent in a package with the transaction that spends this output.
 * The change goes to a random position between the other outputs, which keep their order. So nobody can recognize it by its place. `btc_txbuilder_get_change_position` returns the position. If a protocol needs a certain order, call `btc_txbuilder_set_change_position`.
 * **Use a new address for each change.** With the address that the inputs come from, the position doesn't hide anything. An address of the same type as the one of the recipient is better than another one, for the same reason.
+* `btc_txbuilder_prevent_fee_sniping` sets the lock time to the height of the last block, like Bitcoin Core does. Then a miner gains nothing if they try to replace this block to get the fees of newer transactions. **Only call it if the application knows the current height**: with a height that is too high, nodes refuse the transaction, and one that is too low stands out. If the last block is older than 8 hours, Bitcoin Core uses 0, which is the default of the builder. `btc_txbuilder_set_locktime` sets any other lock time.
 * The inputs signal that a transaction with a higher fee can replace this one (BIP125). `btc_txbuilder_set_sequence` changes that.
 * The amounts have to come from a source that you trust, see [Signing](#signing). As a protection against mistakes, the builder refuses a fee of more than 0.1 BTC, or of more than 0.1 BTC per 1,000 virtual bytes, like Bitcoin Core. `btc_txbuilder_set_fee_limit` changes that.
 * It signs inputs with a single key: P2PKH, P2SH-P2WPKH, P2WPKH, and P2TR without scripts. For everything else, `btc_txbuilder_create` returns the transaction without signatures, or use the functions of `tx.h`.

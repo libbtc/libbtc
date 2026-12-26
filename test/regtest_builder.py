@@ -155,6 +155,7 @@ class Tests:
         height = self.node.rpc("getblockcount")
         output = "output %s 90000" % target["P2WPKH"]
         self.accept("lock time of the next block", self.take("P2TR"), [output, "locktime %d" % height])
+        self.accept("against fee sniping", self.take("P2TR"), [output, "height %d" % height])
         self.refuse("lock time one block later", "non-final", self.take("P2TR"), [output, "locktime %d" % (height + 1)])
         self.accept("lock time that is not active", self.take("P2TR"), [output, "locktime %d" % (height + 1), "sequence 4294967295"])
         self.mine()
