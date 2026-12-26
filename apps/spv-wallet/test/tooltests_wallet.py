@@ -2,7 +2,9 @@
 # Copyright (c) 2026 libbtc developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Tests bitcoin-wallet, in the current directory. It doesn't need the internet, the node is written in Python"""
+"""Tests bitcoin-wallet, in the current directory. It doesn't need the internet, the node is written in Python
+
+Without arguments, it tests all formats of the wallet. With logdb or sqlite, only this one"""
 
 import os, random, re, select, shutil, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
 from subprocess import PIPE, Popen, run
@@ -646,7 +648,7 @@ def test_kill(directory):
 
 def main():
     global FORMAT
-    for FORMAT in ["logdb"] + (["sqlite"] if has_sqlite() else []):
+    for FORMAT in sys.argv[1:] or ["logdb"] + (["sqlite"] if has_sqlite() else []):
         print("Format of the wallet: " + FORMAT)
         # the others have nothing to do with the file
         extra = [test_arguments, test_terminal, test_formats] if FORMAT == "logdb" else []
