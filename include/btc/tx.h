@@ -286,9 +286,10 @@ LIBBTC_API bool btc_tx_is_coinbase(const btc_tx* tx);
 //! Does at least one input have a witness?
 LIBBTC_API bool btc_tx_has_witness(const btc_tx* tx);
 
-//! The result of the functions that sign. **Compare it with BTC_SIGN_OK**, because the errors aren't 0 either.
+//! The result of the functions that sign. BTC_SIGN_OK is 0, like BTC_OK of btc_error, so `if (result)` is true for an
+//! error.
 enum btc_tx_sign_result {
-    BTC_SIGN_UNKNOWN = 0,                  //!< not used
+    BTC_SIGN_OK = 0,                       //!< the only success
     BTC_SIGN_INVALID_KEY = -2,             //!< the private key is invalid. Except for P2TR, also without btc_ecc_start()
     BTC_SIGN_NO_KEY_MATCH = -3,            //!< the key doesn't belong to the script
     BTC_SIGN_SIGHASH_FAILED = -4,          //!< the hash type is undefined, or impossible for this input
@@ -296,7 +297,6 @@ enum btc_tx_sign_result {
     BTC_SIGN_INVALID_TX_OR_SCRIPT = -6,    //!< something is missing, or the number of spent outputs is wrong
     BTC_SIGN_INPUTINDEX_OUT_OF_RANGE = -7, //!< there is no such input
     BTC_SIGN_FAILED = -8,                  //!< for example without random numbers. For P2TR, also without btc_ecc_start()
-    BTC_SIGN_OK = 1,                       //!< the only success
 };
 //! Get the name of a result, for a log. Never `NULL`.
 LIBBTC_API const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result);

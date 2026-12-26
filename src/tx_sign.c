@@ -59,7 +59,7 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result)
     } else if (result == BTC_SIGN_FAILED) {
         return "SIGN_FAILED";
     }
-    return "UNKNOWN";
+    return "UNKNOWN"; /* not a value of the enum */
 }
 
 /* the largest ECDSA signature: DER with a low R and a low S, and the hash type */

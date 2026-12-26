@@ -1189,6 +1189,30 @@ void test_invalid_tx_deser(void)
     btc_tx_free(tx_o);
 }
 
+/* 0 is the only success, like for btc_error, so that if (result) means an error for both */
+void test_tx_sign_results(void)
+{
+    static const struct {
+        enum btc_tx_sign_result result;
+        const char* name;
+    } errors[] = {
+        {BTC_SIGN_INVALID_KEY, "INVALID_KEY"},
+        {BTC_SIGN_NO_KEY_MATCH, "NO_KEY_MATCH"},
+        {BTC_SIGN_SIGHASH_FAILED, "SIGHASH_FAILED"},
+        {BTC_SIGN_UNKNOWN_SCRIPT_TYPE, "SIGN_UNKNOWN_SCRIPT_TYPE"},
+        {BTC_SIGN_INVALID_TX_OR_SCRIPT, "INVALID_TX_OR_SCRIPT"},
+        {BTC_SIGN_INPUTINDEX_OUT_OF_RANGE, "INPUTINDEX_OUT_OF_RANGE"},
+        {BTC_SIGN_FAILED, "SIGN_FAILED"}};
+    u_assert_int_eq(BTC_SIGN_OK, 0);
+    u_assert_int_eq(BTC_SIGN_OK, BTC_OK);
+    u_assert_str_eq(btc_tx_sign_result_to_str(BTC_SIGN_OK), "OK");
+    for (size_t i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
+        u_assert_int_eq(errors[i].result != 0, true);
+        u_assert_str_eq(btc_tx_sign_result_to_str(errors[i].result), errors[i].name);
+    }
+    u_assert_str_eq(btc_tx_sign_result_to_str((enum btc_tx_sign_result)1), "UNKNOWN");
+}
+
 void test_tx_sign_p2sh_p2wpkh(void)
 {
     const char* tx_hex = "0200000001bb3ee7f13f00b58a65f3789ff9917ae2eb2f360957ca86d4ec8068deae16f94c0000000000ffffffff01c0878b3b0000000017a914b1c1b08a898e07095e72a50cdf889bcdb1530a358700000000";

@@ -2086,7 +2086,10 @@ void test_taproot_sign_bip341(void)
     u_assert_int_eq(same, 1);
 }
 
-/* the result of an error, or 0 if the transaction has changed */
+/* not a btc_tx_sign_result, something is different after an error that has to stay the same */
+#define CHANGED 1
+
+/* the result of an error, or CHANGED if the transaction has changed */
 static int sign_error(btc_tx* tx, const vector* spent, size_t index, const btc_key* key, const uint8_t* root, int hashtype)
 {
     cstring* before = serialize_tx(tx);
@@ -2095,7 +2098,7 @@ static int sign_error(btc_tx* tx, const vector* spent, size_t index, const btc_k
     const int same = cstr_equal(before, after);
     cstr_free(before, true);
     cstr_free(after, true);
-    return same ? res : 0;
+    return same ? res : CHANGED;
 }
 
 void test_taproot_sign_errors(void)
@@ -2204,7 +2207,7 @@ void test_taproot_sign_bip86(void)
     btc_tx_free(funding);
 }
 
-/* the result of an error, or 0 if the transaction has changed */
+/* the result of an error, or CHANGED if the transaction has changed */
 static int prevouts_error(btc_tx* tx, const vector* spent, size_t index, const btc_key* key, int hashtype)
 {
     cstring* before = serialize_tx(tx);
@@ -2213,7 +2216,7 @@ static int prevouts_error(btc_tx* tx, const vector* spent, size_t index, const b
     const int same = cstr_equal(before, after);
     cstr_free(before, true);
     cstr_free(after, true);
-    return same ? res : 0;
+    return same ? res : CHANGED;
 }
 
 /* a transaction with one input of each type, the last one is a type that libbtc can't sign */
@@ -2547,14 +2550,14 @@ void test_taproot_sign_script(void)
     btc_tx_free(tx);
 }
 
-/* the result of an error, or 0 if there is still a signature */
+/* the result of an error, or CHANGED if there is still a signature */
 static int tapscript_error(const btc_tx* tx, const vector* spent, size_t index, const btc_key* key, const uint8_t* leaf_hash, int hashtype)
 {
     cstring* sig = cstr_new("old signature");
     const int res = btc_tx_sign_tapscript(tx, spent, NULL, index, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR, hashtype, sig);
     const int empty = sig->len == 0;
     cstr_free(sig, true);
-    return empty ? res : 0;
+    return empty ? res : CHANGED;
 }
 
 void test_taproot_sign_script_errors(void)

@@ -88,9 +88,14 @@ Call `btc_ecc_start` once at the beginning, and **check the result**. It is fals
 
 ### Errors
 
-* Functions for complete tasks return a `btc_error`. `BTC_OK` is 0, so `if (error)` is true for an error. `btc_error_to_str` returns a text for it.
-* Most other functions return a `bool`, which is true if it worked.
-* The functions of `tx.h` that sign return a `btc_tx_sign_result`. **Compare it with `BTC_SIGN_OK`**: the errors aren't 0 either, so `if (result)` is always true.
+There are two kinds of results. The type of the function tells which one it is:
+
+| Result | Success | Used by |
+|---|---|---|
+| An error code: `btc_error`, `btc_tx_sign_result` | **0** (`BTC_OK`, `BTC_SIGN_OK`), so `if (error)` is true for an error | Functions that can fail for several reasons: all functions for complete tasks, and those of `tx.h` that sign. `btc_error_to_str` and `btc_tx_sign_result_to_str` return a text |
+| `bool` | **`true`**, so `if (!ok)` is true for an error | The other functions. Some return an `int` instead: 1 or 0, or a length. Their description says which |
+
+If a function fails, its outputs have a safe value, for example zeros, `NULL` or an empty text, unless its description says something else.
 
 ### Memory
 

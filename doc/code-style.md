@@ -118,7 +118,7 @@ Put an empty line between these blocks. If the order inside a block matters, add
 ### Functions
 
 * Functions that aren't in a header are `static`. Functions of the library in a public header have `LIBBTC_API`.
-* A function that can fail returns `bool`: `true` for success. Use `true` and `false`, not `1` and `0`. If the caller has to know the reason, return a `btc_error` ([error.h](../include/btc/error.h)). There, 0 means success, so don't mix the two up: `if (f())` is true for an error.
+* A function that can fail returns `bool`: `true` for success. Use `true` and `false`, not `1` and `0`. If the caller has to know the reason, return a `btc_error` ([error.h](../include/btc/error.h)). There, 0 means success, so don't mix the two up: `if (f())` is true for an error. Every other enum with results needs 0 for success too, like `btc_tx_sign_result`.
 * If a function fails, its outputs have a safe value, for example zeros.
 * Parameters that are only read through a pointer are `const`.
 * Lengths and indexes are `size_t`, amounts are `int64_t`.

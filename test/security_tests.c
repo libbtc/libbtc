@@ -458,7 +458,7 @@ void test_sec_serialize(void)
     u_assert_str_eq(odd, "abc");
 }
 
-/* The result of btc_tx_sign_input, or 0 if the transaction or anything outside of the signature has changed,
+/* The result of btc_tx_sign_input, or 1 if the transaction or anything outside of the signature has changed,
    or if a signature is left in the buffers after an error */
 static int sign_result(btc_tx* tx, const cstring* script, const btc_key* key, int index, int hashtype)
 {
@@ -482,7 +482,7 @@ static int sign_result(btc_tx* tx, const cstring* script, const btc_key* key, in
     }
     cstr_free(before, true);
     cstr_free(after, true);
-    return ok ? (int)res : 0;
+    return ok ? (int)res : 1;
 }
 
 /* no error may change the transaction, whether it has a signature already or not */

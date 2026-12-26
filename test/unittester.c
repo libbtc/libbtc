@@ -86,6 +86,7 @@ extern void test_script_parse(void);
 extern void test_script_op_codeseparator(void);
 extern void test_invalid_tx_deser(void);
 extern void test_tx_sign(void);
+extern void test_tx_sign_results(void);
 extern void test_scripts(void);
 extern void test_tx_output_scripts(void);
 extern void test_tx_hex(void);
@@ -210,6 +211,7 @@ int main(void)
     u_run_test(test_tx_serialization);
     u_run_test(test_invalid_tx_deser);
     u_run_test(test_tx_sign);
+    u_run_test(test_tx_sign_results);
     u_run_test(test_tx_sighash);
     u_run_test(test_tx_sighash_ext);
     u_run_test(test_tx_sighash_legacy);
