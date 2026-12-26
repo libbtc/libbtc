@@ -39,7 +39,7 @@ The output of [create_tx.c](../examples/create_tx.c), which calls it twice:
 <!-- snippet: examples/create_tx.txt -->
 ```
 fee: 765 satoshis for 153 virtual bytes, change: 39235
-020000000001011f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201000000000000fdffffff0260ea000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e24399000000000000225120da4710964f7852695de2da025290e24af6d8c281de5a0b902b7135fd9fd74d2102473044022059aea82f5f9bc5953e27535b57267a323478c3ceac423e35d7f280f01e9cd6cd02200a3ceb0c5476e857e4c2f59b8cd52497bfa874a859b040f83bade57be167663b01210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800000000
+signed, with 1 input and 2 outputs
 100000 satoshis: the inputs are not enough for the outputs and the fee
 ```
 
@@ -49,6 +49,8 @@ fee: 765 satoshis for 153 virtual bytes, change: 39235
 * `btc_txid_from_hex` converts a transaction ID. The usual text shows the bytes in reverse order.
 * **Without a change address, everything that the outputs don't use is the fee.**
 * Nodes don't relay a transaction with an output that is so small that spending it isn't worth it (*dust*). `btc_script_get_dust_limit` returns the limit, which depends on the type of the output: 294 satoshis for P2WPKH, 330 for P2TR, 546 for P2PKH. If the change is below it, the builder adds it to the fee. An output of your own below it is refused with `BTC_ERR_DUST`, so check the amount when the user enters it. `btc_txbuilder_allow_dust` turns that off. This is for a transaction that goes directly to a miner, or for *ephemeral dust*: Bitcoin Core 31 and later relay a transaction with a single output below the limit if it pays no fee, and is sent in a package with the transaction that spends this output.
+* The change goes to a random position between the other outputs, which keep their order. So nobody can recognize it by its place. To find it in the transaction, compare the scripts of the outputs with the one of your change address. If a protocol needs a certain order, call `btc_txbuilder_set_change_position`.
+* **Use a new address for each change.** With the address that the inputs come from, the position doesn't hide anything. An address of the same type as the one of the recipient is better than another one, for the same reason.
 * The inputs signal that a transaction with a higher fee can replace this one (BIP125). `btc_txbuilder_set_sequence` changes that.
 * The amounts have to come from a source that you trust, see [Signing](#signing). As a protection against mistakes, the builder refuses a fee of more than 0.1 BTC, or of more than 0.1 BTC per 1,000 virtual bytes, like Bitcoin Core. `btc_txbuilder_set_fee_limit` changes that.
 * It signs inputs with a single key: P2PKH, P2SH-P2WPKH, P2WPKH, and P2TR without scripts. For everything else, `btc_txbuilder_create` returns the transaction without signatures, or use the functions of `tx.h`.

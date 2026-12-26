@@ -67,7 +67,7 @@ LIBBTC_API btc_error btc_txbuilder_add_input(btc_txbuilder* builder, const uint2
 //! @return see btc_txbuilder_add_input()
 LIBBTC_API btc_error btc_txbuilder_add_input_script(btc_txbuilder* builder, const uint256 txid, uint32_t vout, int64_t amount, const cstring* script);
 
-//! Pay to an address. The outputs keep their order.
+//! Pay to an address. The outputs keep their order, and the change goes to a random position between them.
 //!
 //! Nodes don't relay a transaction with an output below the dust limit, see btc_script_get_dust_limit(). So the builder
 //! refuses it, unless btc_txbuilder_allow_dust() was called before.
@@ -98,17 +98,31 @@ LIBBTC_API btc_error btc_txbuilder_allow_dust(btc_txbuilder* builder, bool allow
 //! @param size 1 to 80 bytes, otherwise the result is BTC_ERR_INVALID_ARGUMENT
 LIBBTC_API btc_error btc_txbuilder_add_data(btc_txbuilder* builder, const uint8_t* data, size_t size);
 
-//! Send what remains after the outputs and the fee to this address, with one more output at the end.
+//! Send what remains after the outputs and the fee to this address, with one more output.
+//!
+//! This output has a random position, so that nobody can recognize the change by its place. The position is chosen
+//! once for each builder, so all functions agree on it. See btc_txbuilder_set_change_position().
 //!
 //! The size is known before signing, except for a few bytes. The largest possible size is used, so the real fee rate
 //! is never lower. If the change is less than the dust limit, there is no such output, and it becomes part of the fee.
 //!
 //! **Without a change address, the complete difference between inputs and outputs is the fee.**
 //!
+//! Needs random numbers. Without them, btc_txbuilder_sign() and the functions before it return BTC_ERR_RANDOM.
+//!
 //! @param fee_rate satoshis per 1,000 virtual bytes, so 5000 is 5 sat/vB
 //! @return BTC_ERR_INVALID_ADDRESS, BTC_ERR_WRONG_NETWORK, or BTC_ERR_INVALID_ARGUMENT if the fee rate is negative or
 //!   impossible
 LIBBTC_API btc_error btc_txbuilder_set_change(btc_txbuilder* builder, const char* address, int64_t fee_rate);
+
+//! Put the change at a fixed position instead of a random one.
+//!
+//! This is only for a protocol that needs a certain order, or for a test. **Otherwise, everybody who knows the
+//! application also knows which output is the change.** No random numbers are necessary then.
+//!
+//! @param position 0 for the first output. If there are not enough outputs, the change is the last one, so SIZE_MAX is
+//!   always the last position
+LIBBTC_API btc_error btc_txbuilder_set_change_position(btc_txbuilder* builder, size_t position);
 
 //! Refuse to create a transaction with a higher fee (BTC_ERR_FEE_TOO_HIGH). This finds a forgotten change address.
 //!
@@ -160,7 +174,8 @@ LIBBTC_API btc_error btc_txbuilder_create(const btc_txbuilder* builder, btc_tx**
 
 //! Create the transaction and sign all inputs, with SIGHASH_DEFAULT for P2TR and SIGHASH_ALL for the others.
 //!
-//! Needs btc_ecc_start(), and random numbers for P2TR. The builder doesn't change, so it can be used again.
+//! Needs btc_ecc_start(), and random numbers for P2TR and for the position of the change. The builder doesn't change, so
+//! it can be used again.
 //!
 //! @param tx_out free it with btc_tx_free(), `NULL` after an error
 //! @return
@@ -168,6 +183,7 @@ LIBBTC_API btc_error btc_txbuilder_create(const btc_txbuilder* builder, btc_tx**
 //! - BTC_ERR_INVALID_ARGUMENT: no inputs, or no outputs and no change
 //! - BTC_ERR_INSUFFICIENT_FUNDS, BTC_ERR_FEE_TOO_HIGH, BTC_ERR_TX_TOO_LARGE
 //! - BTC_ERR_NO_KEY: there is an input that none of the keys belongs to
+//! - BTC_ERR_RANDOM: there is no random number for the position of the change
 //! - BTC_ERR_SIGNING_FAILED
 LIBBTC_API btc_error btc_txbuilder_sign(const btc_txbuilder* builder, btc_tx** tx_out);
 

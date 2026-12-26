@@ -89,7 +89,7 @@ Features
 * Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. All types, including P2WSH and future versions of SegWit (Bech32 and Bech32m), from and to an output script
 * Transactions: create, parse, serialize, get the weight and the virtual size, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
-* A transaction builder: from inputs, outputs and a fee rate to the signed transaction, with the change, with limits for the fee, and without dust
+* A transaction builder: from inputs, outputs and a fee rate to the signed transaction, with the change at a random position, with limits for the fee, and without dust
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
 * Encryption with ChaCha20-Poly1305 (RFC 8439), also ported from Bitcoin Core

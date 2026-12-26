@@ -90,7 +90,7 @@ class Tests:
                 ok &= self.check(name, fee == -(-rate * vsize // 1000), "fee %d for %d vB is too high" % (fee, vsize))
         outputs = [round(o["value"] * COIN) for o in self.node.rpc("decoderawtransaction", tx)["vout"]]
         ok &= self.check(name, sum(outputs) + fee == sum(i[2] for i in inputs), "wrong sum")
-        ok &= self.check(name, not change or outputs[-1] == change, "change %d, node: %s" % (change, outputs))
+        ok &= self.check(name, not change or change in outputs, "change %d, node: %s" % (change, outputs))
         if ok:
             txid = self.node.rpc("sendrawtransaction", tx, 0)
             self.accepted += 1

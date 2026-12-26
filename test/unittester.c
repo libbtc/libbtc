@@ -95,6 +95,7 @@ extern void test_script_dust_limit(void);
 extern void test_txbuilder_sign(void);
 extern void test_txbuilder_size(void);
 extern void test_txbuilder_change(void);
+extern void test_txbuilder_change_position(void);
 extern void test_txbuilder_fee_limit(void);
 extern void test_txbuilder_errors(void);
 extern void test_txbuilder_dust(void);
@@ -225,6 +226,7 @@ int main(void)
     u_run_test(test_txbuilder_sign);
     u_run_test(test_txbuilder_size);
     u_run_test(test_txbuilder_change);
+    u_run_test(test_txbuilder_change_position);
     u_run_test(test_txbuilder_fee_limit);
     u_run_test(test_txbuilder_errors);
     u_run_test(test_txbuilder_dust);

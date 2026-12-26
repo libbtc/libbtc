@@ -65,9 +65,16 @@ int main(void)
     if (!error)
         error = pay(&key, txid, recipient, 60000, &hex);
     if (!error) {
-        puts(hex);
+        /* A node takes this text with sendrawtransaction. It isn't printed here, because the change
+           has a random position, so the transaction isn't always the same */
+        btc_tx* tx;
+        error = btc_tx_from_hex(hex, &tx);
+        if (!error)
+            printf("signed, with %u input and %u outputs\n", (unsigned int)tx->vin->len, (unsigned int)tx->vout->len);
+        btc_tx_free(tx);
         btc_free(hex);
-
+    }
+    if (!error) {
         /* nothing is left for the fee */
         const btc_error expected = pay(&key, txid, recipient, 100000, &hex);
         printf("100000 satoshis: %s\n", btc_error_to_str(expected));

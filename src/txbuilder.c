@@ -13,6 +13,7 @@
 
 #include <btc/address.h>
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/script.h>
 #include <btc/vector.h>
 
@@ -35,6 +36,9 @@ struct btc_txbuilder_ {
     vector* keys;
     int64_t total_in, total_out;
     cstring* change_script; /* or NULL */
+    uint64_t change_random; /* for the position of the change */
+    bool has_change_random, has_change_position;
+    size_t change_position;
     int64_t fee_rate;
     int64_t max_fee, max_fee_rate;
     uint32_t sequence;
@@ -217,7 +221,20 @@ btc_error btc_txbuilder_set_change(btc_txbuilder* builder, const char* address, 
     if (!builder->change_script)
         builder->change_script = cstr_new_sz(34);
     builder->fee_rate = fee_rate;
+    /* Now and not later, because all functions have to use the same position. If this fails, it is
+       only an error without a fixed position */
+    if (!builder->has_change_random)
+        builder->has_change_random = btc_random_bytes((uint8_t*)&builder->change_random, sizeof(builder->change_random), 0);
     return result(builder, btc_address_to_script(address, builder->chain, builder->change_script));
+}
+
+btc_error btc_txbuilder_set_change_position(btc_txbuilder* builder, size_t position)
+{
+    if (!builder)
+        return BTC_ERR_INVALID_ARGUMENT;
+    builder->has_change_position = true;
+    builder->change_position = position;
+    return BTC_OK;
 }
 
 btc_error btc_txbuilder_set_fee_limit(btc_txbuilder* builder, int64_t max_fee, int64_t max_fee_rate)
@@ -293,6 +310,20 @@ static int64_t fee_for_size(int64_t fee_rate, int64_t vsize)
     return (fee_rate * vsize + 999) / 1000;
 }
 
+/* The last output is the change, move it to its position. The others keep their order */
+static void move_change(const btc_txbuilder* builder, vector* outputs)
+{
+    const size_t last = outputs->len - 1;
+    size_t position = builder->change_position;
+    if (!builder->has_change_position)
+        position = (size_t)(builder->change_random % outputs->len);
+    void* change = outputs->data[last];
+    for (size_t i = last; i > position; i--) {
+        outputs->data[i] = outputs->data[i - 1];
+        outputs->data[i - 1] = change;
+    }
+}
+
 /* The transaction without signatures. All pointers except for the builder may be NULL */
 static btc_error create_tx(const btc_txbuilder* builder, btc_tx** tx_out, int64_t* fee_out, int64_t* change_out, size_t* vsize_out)
 {
@@ -301,6 +332,8 @@ static btc_error create_tx(const btc_txbuilder* builder, btc_tx** tx_out, int64_
         return builder->error;
     if (builder->tx->vin->len == 0 || (builder->tx->vout->len == 0 && !builder->change_script))
         return BTC_ERR_INVALID_ARGUMENT;
+    if (builder->change_script && !builder->has_change_position && !builder->has_change_random)
+        return BTC_ERR_RANDOM;
     /* before anything is multiplied with the size */
     size_t weight = signed_weight(builder, builder->tx);
     if (weight > BTC_MAX_STANDARD_TX_WEIGHT)
@@ -320,6 +353,7 @@ static btc_error create_tx(const btc_txbuilder* builder, btc_tx** tx_out, int64_
         if (change >= btc_script_get_dust_limit(builder->change_script)) {
             change_output->value = change;
             weight = weight_with_change;
+            move_change(builder, tx->vout);
         } else {
             change = 0;
             vector_remove_idx(tx->vout, tx->vout->len - 1);

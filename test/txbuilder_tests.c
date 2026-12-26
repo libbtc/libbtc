@@ -112,6 +112,7 @@ void test_txbuilder_sign(void)
     u_assert_int_eq(btc_txbuilder_add_key(builder, &keys[1]), BTC_OK);
     u_assert_int_eq(btc_txbuilder_add_output(builder, address_of(1, BTC_ADDRESS_P2TR), 150000), BTC_OK);
     u_assert_int_eq(btc_txbuilder_set_change(builder, address_of(0, BTC_ADDRESS_P2WPKH), FEE_RATE), BTC_OK);
+    u_assert_int_eq(btc_txbuilder_set_change_position(builder, SIZE_MAX), BTC_OK);
     u_assert_int_eq(btc_txbuilder_add_data(builder, data, sizeof(data)), BTC_OK);
     u_assert_int_eq(btc_txbuilder_set_locktime(builder, 100), BTC_OK);
     u_assert_int_eq(btc_txbuilder_add_key(builder, &keys[0]), BTC_OK);
@@ -244,6 +245,7 @@ void test_txbuilder_change(void)
                 btc_txbuilder_add_input(builder, txid_of(1), 0, out + extra, address);
                 btc_txbuilder_add_output(builder, address, out);
                 btc_txbuilder_set_change(builder, change_types[i].address, rates[j]);
+                btc_txbuilder_set_change_position(builder, 1);
                 if (extra < fee_without) {
                     u_assert_int_eq(fails_with(builder, BTC_ERR_INSUFFICIENT_FUNDS), 1);
                 } else {
@@ -293,6 +295,96 @@ void test_txbuilder_change(void)
     builder = simple_builder(60000, 50000);
     u_assert_int_eq(btc_txbuilder_get_fee(builder, &fee, &change, &vsize), BTC_OK);
     u_assert_int_eq(fee == 10000 && change == 0 && vsize == 110, true);
+    btc_txbuilder_free(builder);
+}
+
+/* the position of the change in a transaction, the other outputs have the amounts 1000, 1001, ... */
+static size_t find_change(const btc_tx* tx, int64_t change)
+{
+    size_t position = SIZE_MAX, others = 0;
+    for (size_t i = 0; i < tx->vout->len; i++) {
+        const int64_t value = ((const btc_tx_out*)vector_idx(tx->vout, i))->value;
+        if (value == change)
+            position = i;
+        else if (value == 1000 + (int64_t)others)
+            others++;
+    }
+    /* the others have to keep their order */
+    return others == tx->vout->len - 1 ? position : SIZE_MAX;
+}
+
+static btc_txbuilder* change_builder(int outputs)
+{
+    btc_txbuilder* builder = btc_txbuilder_new(chain);
+    btc_txbuilder_add_input(builder, txid_of(1), 0, 60000, address_of(0, BTC_ADDRESS_P2WPKH));
+    btc_txbuilder_add_key(builder, &keys[0]);
+    for (int i = 0; i < outputs; i++)
+        btc_txbuilder_add_output(builder, address_of(1, BTC_ADDRESS_P2WPKH), 1000 + i);
+    btc_txbuilder_set_change(builder, address_of(0, BTC_ADDRESS_P2WPKH), 1000);
+    return builder;
+}
+
+void test_txbuilder_change_position(void)
+{
+    static const btc_rnd_mapper no_random = {fixed_random_init, no_random_bytes};
+    enum { ROUNDS = 800 };
+    int64_t change;
+    btc_tx *tx, *signed_tx;
+
+    /* a random position, all of them with the same probability */
+    for (int outputs = 0; outputs < 4; outputs++) {
+        int count[4] = {0};
+        for (int i = 0; i < ROUNDS; i++) {
+            btc_txbuilder* builder = change_builder(outputs);
+            btc_error error = btc_txbuilder_get_fee(builder, NULL, &change, NULL);
+            error = error ? error : btc_txbuilder_create(builder, &tx);
+            const size_t position = error ? SIZE_MAX : find_change(tx, change);
+            if (position < 4)
+                count[position]++;
+            if (i < 20) {
+                /* the signed transaction has the same outputs. A new fee rate doesn't move the change */
+                u_assert_int_eq(btc_txbuilder_sign(builder, &signed_tx), BTC_OK);
+                u_assert_int_eq(find_change(signed_tx, change) == position, true);
+                btc_tx_free(signed_tx);
+                u_assert_int_eq(btc_txbuilder_set_change(builder, address_of(0, BTC_ADDRESS_P2TR), 2000), BTC_OK);
+                u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, &change, NULL), BTC_OK);
+                u_assert_int_eq(btc_txbuilder_sign(builder, &signed_tx), BTC_OK);
+                u_assert_int_eq(find_change(signed_tx, change) == position, true);
+                btc_tx_free(signed_tx);
+            }
+            btc_tx_free(tx);
+            btc_txbuilder_free(builder);
+        }
+        /* with four positions, 200 are expected. The standard deviation is 12, so 110 is impossible in practice */
+        int sum = 0;
+        for (int i = 0; i < 4; i++) {
+            u_assert_int_eq(i <= outputs ? count[i] > ROUNDS / (outputs + 1) - 90 : count[i] == 0, true);
+            sum += count[i];
+        }
+        u_assert_int_eq(sum, ROUNDS);
+    }
+
+    /* a fixed one, or the last one if it is too large */
+    static const size_t positions[] = {0, 1, 2, 3, 4, SIZE_MAX};
+    for (size_t i = 0; i < sizeof(positions) / sizeof(positions[0]); i++) {
+        btc_txbuilder* builder = change_builder(3);
+        u_assert_int_eq(btc_txbuilder_set_change_position(builder, positions[i]), BTC_OK);
+        u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, &change, NULL), BTC_OK);
+        u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
+        u_assert_int_eq((int)find_change(tx, change), positions[i] < 3 ? (int)positions[i] : 3);
+        btc_tx_free(tx);
+        btc_txbuilder_free(builder);
+    }
+    u_assert_int_eq(btc_txbuilder_set_change_position(NULL, 0), BTC_ERR_INVALID_ARGUMENT);
+
+    /* without random numbers, there is no guess */
+    btc_rnd_set_mapper(no_random);
+    btc_txbuilder* builder = change_builder(3);
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(fails_with(builder, BTC_ERR_RANDOM), 1);
+    u_assert_int_eq(btc_txbuilder_set_change_position(builder, 0), BTC_OK);
+    u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
+    btc_tx_free(tx);
     btc_txbuilder_free(builder);
 }
 

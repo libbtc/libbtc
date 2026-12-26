@@ -33,6 +33,8 @@ struct state {
     size_t inputs, outputs;
     int64_t in, out;
     bool allow_dust;
+    bool has_position; /* of the change */
+    size_t position;
     bool has_key[2];
     bool needs_key[2], needs_other_key;
 };
@@ -136,6 +138,12 @@ static void call(struct state* s, uint8_t function, struct const_buffer* buf)
         s->allow_dust = function % 2;
         error = btc_txbuilder_allow_dust(s->builder, s->allow_dust);
         FUZZ_CHECK(!error);
+    } else if (function < 253) {
+        deser_bytes(&byte, buf, 1);
+        error = btc_txbuilder_set_change_position(s->builder, byte);
+        FUZZ_CHECK(!error);
+        s->has_position = true;
+        s->position = byte;
     } else {
         cstring* script = cstr_new_sz(0);
         deser_bytes(&byte, buf, 1);
@@ -176,6 +184,10 @@ static void check_result(const struct state* s)
     for (size_t i = 0; i < tx->vout->len; i++)
         out += ((const btc_tx_out*)vector_idx(tx->vout, i))->value;
     FUZZ_CHECK(out == s->out + change);
+    if (change > 0 && s->has_position) {
+        const size_t position = s->position < s->outputs ? s->position : s->outputs;
+        FUZZ_CHECK(((const btc_tx_out*)vector_idx(tx->vout, position))->value == change);
+    }
 
     const btc_error sign_error = btc_txbuilder_sign(s->builder, &signed_tx);
     const bool has_keys = !s->needs_other_key && (s->has_key[0] || !s->needs_key[0]) && (s->has_key[1] || !s->needs_key[1]);
@@ -193,6 +205,9 @@ static void check_result(const struct state* s)
             FUZZ_CHECK(script_sig || in->witness_stack->len > 0);
             has_script_sig = has_script_sig || script_sig;
         }
+        FUZZ_CHECK(signed_tx->vout->len == tx->vout->len);
+        for (size_t i = 0; i < tx->vout->len; i++)
+            FUZZ_CHECK(((const btc_tx_out*)vector_idx(signed_tx->vout, i))->value == ((const btc_tx_out*)vector_idx(tx->vout, i))->value);
         btc_tx_hash(tx, txid);
         btc_tx_hash(signed_tx, signed_txid);
         FUZZ_CHECK((memcmp(txid, signed_txid, sizeof(txid)) == 0) == !has_script_sig);
