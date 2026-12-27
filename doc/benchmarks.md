@@ -289,7 +289,7 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 | `sign_tx_taproot_100in` | 35,760 | 815 | 5,776 | 18,676 | 613 | 5,632 |
 | `sighash_taproot_1000in` | 0 | 0 | 928 | 0 | 0 | 1,000 |
 
-What this doesn't include: the heap header of `malloc` (usually 8 to 16 bytes for each allocation), and 216 bytes for the context of libsecp256k1, which exists once per process and uses `malloc` directly.
+What this doesn't include: the heap header of `malloc` (usually 8 to 16 bytes for each allocation), and 216 bytes for the context of libsecp256k1, which exists once per process.
 
 `txid_2in_2out` was measured before the library passed the transaction directly to SHA256. Now it needs no heap instead of 2,072 bytes.
 

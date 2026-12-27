@@ -1,5 +1,6 @@
 #include "secp256k1/include/secp256k1.h"
 #include "secp256k1/include/secp256k1_extrakeys.h"
+#include "secp256k1/include/secp256k1_preallocated.h"
 #include "secp256k1/include/secp256k1_recovery.h"
 #include "secp256k1/include/secp256k1_schnorrsig.h"
 
@@ -20,6 +21,19 @@ static const secp256k1_context* ctx_or_static(void)
     return secp256k1_ctx ? secp256k1_ctx : secp256k1_context_static;
 }
 
+/* secp256k1_context_create would use malloc, and not the functions of btc_mem_set_mapper */
+static secp256k1_context* new_context(void)
+{
+    void* memory = btc_malloc(secp256k1_context_preallocated_size(SECP256K1_CONTEXT_NONE));
+    return memory ? secp256k1_context_preallocated_create(memory, SECP256K1_CONTEXT_NONE) : NULL;
+}
+
+static void free_context(secp256k1_context* ctx)
+{
+    secp256k1_context_preallocated_destroy(ctx);
+    btc_free(ctx); /* the context is at the beginning of its memory */
+}
+
 bool btc_ecc_start(void)
 {
     if (secp256k1_ctx)
@@ -27,7 +41,7 @@ bool btc_ecc_start(void)
 
     btc_random_init();
 
-    secp256k1_context* ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
+    secp256k1_context* ctx = new_context();
     if (ctx == NULL)
         return false;
 
@@ -35,7 +49,7 @@ bool btc_ecc_start(void)
     bool ret = btc_random_bytes(seed, sizeof(seed), 0) && secp256k1_context_randomize(ctx, seed);
     btc_mem_zero(seed, sizeof(seed));
     if (!ret) {
-        secp256k1_context_destroy(ctx);
+        free_context(ctx);
         return false;
     }
 
@@ -48,9 +62,8 @@ void btc_ecc_stop(void)
     secp256k1_context* ctx = secp256k1_ctx;
     secp256k1_ctx = NULL;
 
-    if (ctx) {
-        secp256k1_context_destroy(ctx);
-    }
+    if (ctx)
+        free_context(ctx);
 }
 
 bool btc_ecc_get_pubkey(const uint8_t* private_key, uint8_t* public_key, size_t* in_outlen, bool compressed)
