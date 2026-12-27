@@ -22,7 +22,7 @@ GROUPS = [
     ("libsecp256k1, tables", r"precomputed_ecmult(_gen)?"),
     ("libsecp256k1, code", r"secp256k1"),
     ("hashes, encryption", r"sha256.*|sha512|ripemd160|hmac|pbkdf2|scrypt|chacha20poly1305"),
-    ("keys and addresses", r"ecc_.*|bip32|address|base58|segwit_addr|chainparams"),
+    ("keys and addresses", r"ecc_.*|bip32|address|base58|segwit_addr|chainparams|message"),
     ("Taproot", r"taproot"),
     ("transactions, scripts, blocks", r"tx.*|script|serialize|block"),
     ("containers, memory, random, utils", r"cstr|vector|buffer|memory|random|utils|error|version"),

@@ -6,7 +6,7 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.41 MB** of code and constants, or **160 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
+* The core library has **1.41 MB** of code and constants, or **161 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
 * 75% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
 * The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 44% and signing 55% longer.
 * On Ryzen, an ECDSA signature takes 62 µs, and verifying one 24 µs. Calculating the signature is only [a part of it](#what-we-learned): libbtc tries again until R is low, and verifies the result.
@@ -87,14 +87,14 @@ Bytes of the static library, Linux x86_64, GCC 12:
 |---|---|---|
 | libsecp256k1, tables | 1,136,640 | 2,560 |
 | libsecp256k1, code | 149,584 | 55,307 |
-| Hashes and encryption (SHA256, SHA512, RIPEMD160, HMAC, ChaCha20-Poly1305, scrypt, PBKDF2) | 50,412 | 44,432 |
-| Keys and addresses | 26,397 | 23,068 |
-| Transactions, scripts, blocks | 31,904 | 25,923 |
+| Hashes and encryption (SHA256, SHA512, RIPEMD160, HMAC, ChaCha20-Poly1305, scrypt, PBKDF2) | 50,391 | 44,449 |
+| Keys, addresses and signed messages | 28,038 | 24,540 |
+| Transactions, scripts, blocks | 32,015 | 25,923 |
 | Containers, memory, random numbers, utilities | 7,288 | 6,035 |
 | Taproot | 2,820 | 2,601 |
-| **`libbtc.a`, constant** | **1,405,045** | **159,926** |
+| **`libbtc.a`, constant** | **1,406,776** | **161,415** |
 | `libbtc.a`, static RAM | 336 | 368 |
-| **Program that signs, constant** | **1,333,388** | **105,794** |
+| **Program that signs, constant** | **1,333,500** | **105,794** |
 | Program that signs, static RAM | 1,072 | 1,104 |
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
@@ -107,18 +107,18 @@ A linker takes whole object files from a static library. One used function in `u
 
 | `bitcointool`, Linux | without | with |
 |---|---|---|
-| `fast` | 1,419,954 | 1,393,130 |
-| `small` | 175,488 | 154,431 |
+| `fast` | 1,424,482 | 1,401,298 |
+| `small` | 179,646 | 161,382 |
 
 ### Other influences
 
 | Variant | `libbtc.a`, constant |
 |---|---|
-| `small` | 159,926 |
-| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 157,482 |
-| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 162,361 |
-| `small` with clang 14 instead of GCC 12 | 263,810 |
-| tables of `small`, but `-O3` (`Release`) | 307,495 |
+| `small` | 161,415 |
+| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 158,971 |
+| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 163,898 |
+| `small` with clang 14 instead of GCC 12 | 265,401 |
+| tables of `small`, but `-O3` (`Release`) | 310,850 |
 
 The compiler matters as much as the options. In particular, `-Os` of clang still inlines a lot of the field arithmetic of libsecp256k1. Try more than one compiler if you need the smallest result.
 
