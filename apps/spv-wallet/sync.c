@@ -83,7 +83,8 @@ static bool sync_headers(const btc_wallet* wallet, const sync_options* options, 
             chain_out->entries = db->get_chain(client->headers_db_ctx, chain_out->start, &chain_out->count);
             ok = chain_out->entries && chain_out->count > 0;
             if (!ok) {
-                fprintf(stderr, "Error: %s: %s\n", options->headers_file, db->last_error(client->headers_db_ctx));
+                /* last_error is only for the function that loads the file */
+                fprintf(stderr, "Error: can't read the headers in %s\n", options->headers_file);
                 btc_free(chain_out->entries);
             }
         }
