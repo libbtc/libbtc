@@ -1,7 +1,7 @@
 /**
  * Copyright (c) 2013-2014 Tomas Dzetkulic
  * Copyright (c) 2013-2014 Pavol Rusnak
- * Copyright (c) 2015 Douglas J. Bakkumk
+ * Copyright (c) 2015 Douglas J. Bakkum
  * Copyright (c) 2015 Jonas Schnelli
  *
  * Permission is hereby granted, free of charge, to any person obtaining
