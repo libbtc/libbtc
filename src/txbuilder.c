@@ -310,13 +310,18 @@ static int64_t fee_for_size(int64_t fee_rate, int64_t vsize)
     return (fee_rate * vsize + 999) / 1000;
 }
 
+/* the index of the change in a transaction with this number of outputs, which includes the change */
+static size_t get_change_position(const btc_txbuilder* builder, size_t outputs)
+{
+    if (!builder->has_change_position)
+        return (size_t)(builder->change_random % outputs);
+    return builder->change_position < outputs ? builder->change_position : outputs - 1;
+}
+
 /* The last output is the change, move it to its position. The others keep their order */
 static void move_change(const btc_txbuilder* builder, vector* outputs)
 {
-    const size_t last = outputs->len - 1;
-    size_t position = builder->change_position;
-    if (!builder->has_change_position)
-        position = (size_t)(builder->change_random % outputs->len);
+    const size_t last = outputs->len - 1, position = get_change_position(builder, outputs->len);
     void* change = outputs->data[last];
     for (size_t i = last; i > position; i--) {
         outputs->data[i] = outputs->data[i - 1];
@@ -394,6 +399,23 @@ btc_error btc_txbuilder_get_fee(const btc_txbuilder* builder, int64_t* fee_out, 
     if (vsize_out)
         *vsize_out = 0;
     return builder ? create_tx(builder, NULL, fee_out, change_out, vsize_out) : BTC_ERR_INVALID_ARGUMENT;
+}
+
+btc_error btc_txbuilder_get_change_position(const btc_txbuilder* builder, size_t* position_out)
+{
+    int64_t change = 0;
+    if (position_out)
+        *position_out = SIZE_MAX;
+    if (!builder || !position_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    const btc_error error = create_tx(builder, NULL, NULL, &change, NULL);
+    if (error)
+        return error;
+    /* the change is never an output without an amount */
+    if (change == 0)
+        return BTC_ERR_NOT_FOUND;
+    *position_out = get_change_position(builder, builder->tx->vout->len + 1);
+    return BTC_OK;
 }
 
 btc_error btc_txbuilder_create(const btc_txbuilder* builder, btc_tx** tx_out)

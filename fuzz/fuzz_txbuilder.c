@@ -165,14 +165,17 @@ static void call(struct state* s, uint8_t function, struct const_buffer* buf)
 static void check_result(const struct state* s)
 {
     int64_t fee = -1, change = -1, out = 0;
-    size_t vsize = 0;
+    size_t vsize = 0, change_position = 0;
     btc_tx *tx = NULL, *signed_tx = NULL;
     uint256 txid, signed_txid;
 
     const btc_error error = btc_txbuilder_get_fee(s->builder, &fee, &change, &vsize);
     FUZZ_CHECK(btc_txbuilder_create(s->builder, &tx) == error && (tx == NULL) == (error != BTC_OK));
     FUZZ_CHECK(!s->error || error == s->error);
+    const btc_error position_error = btc_txbuilder_get_change_position(s->builder, &change_position);
+    FUZZ_CHECK((position_error == BTC_OK) == (change_position != SIZE_MAX));
     if (error) {
+        FUZZ_CHECK(position_error == error);
         FUZZ_CHECK(fee == 0 && change == 0 && vsize == 0);
         FUZZ_CHECK(btc_txbuilder_sign(s->builder, &signed_tx) == error && !signed_tx);
         return;
@@ -184,9 +187,11 @@ static void check_result(const struct state* s)
     for (size_t i = 0; i < tx->vout->len; i++)
         out += ((const btc_tx_out*)vector_idx(tx->vout, i))->value;
     FUZZ_CHECK(out == s->out + change);
-    if (change > 0 && s->has_position) {
-        const size_t position = s->position < s->outputs ? s->position : s->outputs;
-        FUZZ_CHECK(((const btc_tx_out*)vector_idx(tx->vout, position))->value == change);
+    FUZZ_CHECK(position_error == (change > 0 ? BTC_OK : BTC_ERR_NOT_FOUND));
+    if (change > 0) {
+        FUZZ_CHECK(change_position < tx->vout->len);
+        FUZZ_CHECK(((const btc_tx_out*)vector_idx(tx->vout, change_position))->value == change);
+        FUZZ_CHECK(!s->has_position || change_position == (s->position < s->outputs ? s->position : s->outputs));
     }
 
     const btc_error sign_error = btc_txbuilder_sign(s->builder, &signed_tx);

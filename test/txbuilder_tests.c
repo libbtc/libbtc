@@ -313,6 +313,20 @@ static size_t find_change(const btc_tx* tx, int64_t change)
     return others == tx->vout->len - 1 ? position : SIZE_MAX;
 }
 
+/* does btc_txbuilder_get_change_position return this position? */
+static int has_change_position(const btc_txbuilder* builder, size_t position)
+{
+    size_t found = SIZE_MAX - 1;
+    return btc_txbuilder_get_change_position(builder, &found) == BTC_OK && found == position;
+}
+
+/* does it return this error, and no position? */
+static int has_no_change_position(const btc_txbuilder* builder, btc_error error)
+{
+    size_t found = 0;
+    return btc_txbuilder_get_change_position(builder, &found) == error && found == SIZE_MAX;
+}
+
 static btc_txbuilder* change_builder(int outputs)
 {
     btc_txbuilder* builder = btc_txbuilder_new(chain);
@@ -341,6 +355,7 @@ void test_txbuilder_change_position(void)
             const size_t position = error ? SIZE_MAX : find_change(tx, change);
             if (position < 4)
                 count[position]++;
+            u_assert_int_eq(has_change_position(builder, position), 1);
             if (i < 20) {
                 /* the signed transaction has the same outputs. A new fee rate doesn't move the change */
                 u_assert_int_eq(btc_txbuilder_sign(builder, &signed_tx), BTC_OK);
@@ -372,16 +387,39 @@ void test_txbuilder_change_position(void)
         u_assert_int_eq(btc_txbuilder_get_fee(builder, NULL, &change, NULL), BTC_OK);
         u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
         u_assert_int_eq((int)find_change(tx, change), positions[i] < 3 ? (int)positions[i] : 3);
+        u_assert_int_eq(has_change_position(builder, find_change(tx, change)), 1);
         btc_tx_free(tx);
         btc_txbuilder_free(builder);
     }
     u_assert_int_eq(btc_txbuilder_set_change_position(NULL, 0), BTC_ERR_INVALID_ARGUMENT);
 
+    /* there is no change: without an address for it, and if it would be dust */
+    const char* address = address_of(0, BTC_ADDRESS_P2WPKH);
+    btc_txbuilder* builder = simple_builder(60000, 50000);
+    u_assert_int_eq(btc_txbuilder_set_change_position(builder, 0), BTC_OK);
+    u_assert_int_eq(has_no_change_position(builder, BTC_ERR_NOT_FOUND), 1);
+    btc_txbuilder_free(builder);
+    for (int64_t amount = 293; amount <= 294; amount++) {
+        builder = simple_builder(50000 + 110 + 31 + amount, 50000);
+        btc_txbuilder_set_change(builder, address, 1000);
+        btc_txbuilder_set_change_position(builder, 0);
+        u_assert_int_eq(amount < 294 ? has_no_change_position(builder, BTC_ERR_NOT_FOUND) : has_change_position(builder, 0), 1);
+        btc_txbuilder_free(builder);
+    }
+
+    /* errors */
+    builder = simple_builder(1000, 2000);
+    u_assert_int_eq(has_no_change_position(builder, BTC_ERR_INSUFFICIENT_FUNDS), 1);
+    u_assert_int_eq(btc_txbuilder_get_change_position(builder, NULL), BTC_ERR_INVALID_ARGUMENT);
+    btc_txbuilder_free(builder);
+    u_assert_int_eq(has_no_change_position(NULL, BTC_ERR_INVALID_ARGUMENT), 1);
+
     /* without random numbers, there is no guess */
     btc_rnd_set_mapper(no_random);
-    btc_txbuilder* builder = change_builder(3);
+    builder = change_builder(3);
     btc_rnd_set_mapper_default();
     u_assert_int_eq(fails_with(builder, BTC_ERR_RANDOM), 1);
+    u_assert_int_eq(has_no_change_position(builder, BTC_ERR_RANDOM), 1);
     u_assert_int_eq(btc_txbuilder_set_change_position(builder, 0), BTC_OK);
     u_assert_int_eq(btc_txbuilder_sign(builder, &tx), BTC_OK);
     btc_tx_free(tx);

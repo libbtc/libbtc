@@ -101,7 +101,8 @@ LIBBTC_API btc_error btc_txbuilder_add_data(btc_txbuilder* builder, const uint8_
 //! Send what remains after the outputs and the fee to this address, with one more output.
 //!
 //! This output has a random position, so that nobody can recognize the change by its place. The position is chosen
-//! once for each builder, so all functions agree on it. See btc_txbuilder_set_change_position().
+//! once for each builder, so all functions agree on it. See btc_txbuilder_get_change_position() and
+//! btc_txbuilder_set_change_position().
 //!
 //! The size is known before signing, except for a few bytes. The largest possible size is used, so the real fee rate
 //! is never lower. If the change is less than the dust limit, there is no such output, and it becomes part of the fee.
@@ -161,6 +162,16 @@ LIBBTC_API btc_error btc_txbuilder_add_key(btc_txbuilder* builder, const btc_key
 //! @param vsize_out the largest possible size with signatures, in virtual bytes
 //! @return the same errors as btc_txbuilder_sign(), apart from those of the keys
 LIBBTC_API btc_error btc_txbuilder_get_fee(const btc_txbuilder* builder, int64_t* fee_out, int64_t* change_out, size_t* vsize_out);
+
+//! Find out which output of the transaction is the change, for example to remember it in a wallet.
+//!
+//! Call it when all outputs were added, because each of them can move the change.
+//!
+//! @param position_out the index in the outputs of the transaction, SIZE_MAX after an error
+//! @return
+//! - BTC_ERR_NOT_FOUND: there is no change, because there is no address for it, or because it would be dust
+//! - the same errors as btc_txbuilder_get_fee()
+LIBBTC_API btc_error btc_txbuilder_get_change_position(const btc_txbuilder* builder, size_t* position_out);
 
 //! Create the transaction without signatures, for example to sign it with the functions of tx.h.
 //!

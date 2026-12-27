@@ -387,6 +387,7 @@ builder_calls = {
     "duplicate": add_input(1, 0, 0, 1000) + add_input(1, 0, 0, 1000) + add_output(1, 100) + KEY_0,
     "fee-too-high": add_input(1, 0, 3, 50000) + add_output(0, 1000) + b"\xe6" + amount(1000) + amount(10000) + KEY_0,
     "data-and-locktime": add_input(1, 0, 3, 50000) + b"\xdc\x50" + b"\xf0" + struct.pack("<I", 800000) + b"\xf1" + struct.pack("<I", 1) + KEY_0,
+    "change-position": add_input(1, 0, 3, 50000) + add_output(0, 1000) + add_output(1, 2000) + set_change(2, 1000) + b"\xfc\1" + KEY_0,
     "other-script": add_input(1, 0, 3, 50000) + b"\xff\x04" + h("51024e73") + amount(240) + set_change(0, 1) + KEY_0,
     "wrong-network": add_input(1, 0, 3, 50000) + add_output(8, 1000) + KEY_0,
     "unsupported-input": add_input(1, 0, 9, 50000) + add_output(0, 1000) + KEY_0,
