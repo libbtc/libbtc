@@ -107,6 +107,13 @@ extern void test_txbuilder_large(void);
 extern void test_script_classify(void);
 extern void test_eckey(void);
 extern void test_eckey_verify_pubkey(void);
+extern void test_message_core_vectors(void);
+extern void test_message_hash(void);
+extern void test_message_header(void);
+extern void test_message_malformed(void);
+extern void test_message_invalid_values(void);
+extern void test_message_random(void);
+extern void test_message_arguments(void);
 extern void test_error(void);
 extern void test_sec_bip143(void);
 extern void test_sec_addresses(void);
@@ -245,6 +252,13 @@ int main(void)
 
     u_run_test(test_eckey);
     u_run_test(test_eckey_verify_pubkey);
+    u_run_test(test_message_core_vectors);
+    u_run_test(test_message_hash);
+    u_run_test(test_message_header);
+    u_run_test(test_message_malformed);
+    u_run_test(test_message_invalid_values);
+    u_run_test(test_message_random);
+    u_run_test(test_message_arguments);
     u_run_test(test_error);
 
     u_run_test(test_sec_bip143);
