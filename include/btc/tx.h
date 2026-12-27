@@ -300,14 +300,16 @@ LIBBTC_API const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result r
 
 //! Sign an input with ECDSA and apply the signature. btc_tx_sign_input_prevouts() is easier to use and safer.
 //!
-//! An existing signature is replaced. Needs btc_ecc_start().
+//! An existing signature is replaced. Needs btc_ecc_start(). The script sig and the witness are new objects then, so
+//! don't use old pointers to them any more.
 //!
 //! It can also create a signature for another legacy script, for example multisig. The transaction doesn't change then,
 //! the result is BTC_SIGN_UNKNOWN_SCRIPT_TYPE, and the signature is in the buffers. The application has to check that the
 //! key belongs to the script, and to assemble the input.
 //!
-//! @param script the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH. Or another legacy script, for P2SH
-//!   the redeem script
+//! @param script the scriptPubKey of the spent output: P2PKH, P2WPKH or P2SH-P2WPKH. Or another legacy script, for example
+//!   the redeem script of P2SH multisig. **Never pass the redeem script of P2SH-P2WPKH**: the result is BTC_SIGN_OK, as
+//!   for P2WPKH, but the script sig is missing, so the input is invalid
 //! @param amount the value of the spent output. A wrong one makes a SegWit signature invalid
 //! @param sighashtype not SIGHASH_DEFAULT, which only exists for Taproot
 //! @param sigcompact_out 64 bytes for the signature without the hash type. May be `NULL`
