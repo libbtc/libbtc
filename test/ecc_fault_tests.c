@@ -226,6 +226,16 @@ void test_ecc_sign_errors(void)
     u_assert_int_eq(len, 0);
     u_assert_mem_eq(sig, zero, sizeof(sig));
 
+    /* never more than the 72 bytes that a signature can have, also if the size is larger */
+    uint8_t large[80];
+    len = sizeof(large);
+    memset(large, 0xaa, sizeof(large));
+    u_assert_int_eq(btc_key_sign_hash(&key, hash, large, &len), false);
+    u_assert_int_eq(len, 0);
+    u_assert_mem_eq(large, zero, 72);
+    for (size_t i = 72; i < sizeof(large); i++)
+        u_assert_int_eq(large[i], 0xaa);
+
     len = 64;
     memset(sig, 0xaa, sizeof(sig));
     u_assert_int_eq(btc_key_sign_hash_compact(&key, hash, sig, &len), false);
