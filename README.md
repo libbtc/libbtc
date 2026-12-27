@@ -3,6 +3,8 @@
 libbtc – a fast, clean and small Bitcoin C library
 ==================================================
 
+**[Documentation](https://libbtc.github.io/libbtc/)** · [Getting started](doc/getting-started.md) · [Examples](examples)
+
 What is libbtc?
 ---------------
 
