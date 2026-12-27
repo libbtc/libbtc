@@ -122,7 +122,10 @@ class Tests:
                            ["output %s %d" % (a, VALUE) for a in outputs] + ["change %s 2000" % address], 2000)
         if not txid:
             sys.exit("ERROR: no coins")
-        for vout, a in enumerate(outputs):
+        # the change is at a random position, all others are in the same order
+        paid = [(o["n"], o["scriptPubKey"]["address"]) for o in self.node.rpc("getrawtransaction", txid, True)["vout"] if round(o["value"] * COIN) == VALUE]
+        self.check("order of the outputs", [a for _, a in paid] == outputs, "different")
+        for vout, a in paid:
             self.coins[self.type_of[a]].append((txid, vout, VALUE, a))
         self.mine()
 
