@@ -537,6 +537,22 @@ void test_sec_sign_errors(void)
     u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, sighash, der, der_len - 1), true);
     cstr_free(multisig, true);
 
+    /* other SegWit outputs: no signature at all, one of the original algorithm would be useless */
+    static const struct {
+        int version, len;
+    } programs[] = {{0, 32}, {1, 32}, {1, 2}, {2, 32}, {16, 40}};
+    for (size_t i = 0; i < sizeof(programs) / sizeof(programs[0]); i++) {
+        uint8_t program[40];
+        memset(program, 0x11, sizeof(program));
+        cstring* script = cstr_new_sz(42);
+        u_assert_int_eq(btc_script_build_witnessprogram(script, programs[i].version, program, programs[i].len), true);
+        u_assert_int_eq(sign_result(tx, script, &key, 1, SIGHASH_ALL), BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+        der_len = 1234;
+        u_assert_int_eq(btc_tx_sign_input(tx, script, 0, &key, 1, SIGHASH_ALL, NULL, der, &der_len), BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
+        u_assert_int_eq(der_len, 0);
+        cstr_free(script, true);
+    }
+
     /* no script sig and no witness yet: also fine */
     btc_tx_in* in = vector_idx(tx->vin, 0);
     cstr_free(in->script_sig, true);

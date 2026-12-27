@@ -88,7 +88,14 @@ static const uint8_t* hash160_in_script(const cstring* script, enum btc_tx_out_t
     return NULL;
 }
 
-/* sign_unknown: also create a signature if the type of the script is unknown, see btc_tx_sign_input
+static bool is_witness_program(const cstring* script)
+{
+    uint8_t version, program[40];
+    int len;
+    return btc_script_is_witnessprogram(script, &version, program, &len);
+}
+
+/* sign_unknown: also create a signature if the type of a legacy script is unknown, see btc_tx_sign_input
    The last four parameters may be NULL. sigder_out needs MAX_ECDSA_SIG_SIZE bytes */
 static enum btc_tx_sign_result sign_input(btc_tx* tx, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, bool sign_unknown, const btc_tx_sighash_cache* cache, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len_out)
 {
@@ -114,8 +121,8 @@ static enum btc_tx_sign_result sign_input(btc_tx* tx, const cstring* script, uin
 
     const enum btc_tx_out_type type = btc_script_classify(script, NULL);
     const uint8_t* expected_hash = hash160_in_script(script, type);
-    /* Taproot needs a Schnorr signature of a different hash, an ECDSA signature is never valid */
-    if (!expected_hash && (!sign_unknown || type == BTC_TX_WITNESS_V1_TAPROOT))
+    /* All SegWit outputs need a signature of a different hash, so one of the original algorithm is never valid */
+    if (!expected_hash && (!sign_unknown || is_witness_program(script)))
         return BTC_SIGN_UNKNOWN_SCRIPT_TYPE;
 
     /* The scripts that belong to the key. P2WPKH signs the script of P2PKH (BIP143). For P2SH, the only

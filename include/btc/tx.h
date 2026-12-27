@@ -314,7 +314,7 @@ LIBBTC_API const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result r
 //! @param sigder_out the DER signature with the hash type, needs 71 bytes. May be `NULL`
 //! @param sigder_len gets the length of sigder_out, 0 if there is no signature. May be `NULL`
 //! @return everything other than BTC_SIGN_OK is an error, and the transaction stays unchanged. The buffers are zeroed then,
-//!   except for BTC_SIGN_UNKNOWN_SCRIPT_TYPE. This result has no signature either if the output is P2TR
+//!   except for BTC_SIGN_UNKNOWN_SCRIPT_TYPE. This result has no signature either for P2WSH, P2TR and future SegWit outputs
 LIBBTC_API enum btc_tx_sign_result btc_tx_sign_input(btc_tx* tx_in_out, const cstring* script, uint64_t amount, const btc_key* privkey, int inputindex, int sighashtype, uint8_t* sigcompact_out, uint8_t* sigder_out, int* sigder_len);
 
 //! Sign an input that spends a Taproot output with its key (BIP341), and set the witness.

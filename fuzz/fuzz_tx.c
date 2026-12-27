@@ -326,9 +326,9 @@ static void check_sign(btc_tx* tx, const cstring* script, unsigned int index)
 
     const bool known = type == BTC_TX_PUBKEYHASH || type == BTC_TX_WITNESS_V0_PUBKEYHASH || type == BTC_TX_SCRIPTHASH;
     if (!known) {
-        /* only a signature in the buffers, and not even that for Taproot */
+        /* only a signature in the buffers, and not even that for SegWit */
         FUZZ_CHECK(res == BTC_SIGN_UNKNOWN_SCRIPT_TYPE);
-        FUZZ_CHECK((derlen == 0) == (type == BTC_TX_WITNESS_V1_TAPROOT));
+        FUZZ_CHECK((derlen == 0) == (type == BTC_TX_WITNESS_V1_TAPROOT || type == BTC_TX_WITNESS_V0_SCRIPTHASH));
         if (derlen == 0)
             return;
         FUZZ_CHECK(btc_tx_sighash(tx, script, index, SIGHASH_ALL, 1000, SIGVERSION_BASE, hash));

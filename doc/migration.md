@@ -17,7 +17,7 @@ These changes break the API or the build of an application. They are collected f
 | `btc_tx_new()` and other functions without parameters accepted any arguments | The compiler reports an error |
 | `<btc/portable_endian.h>` (`htole32`, `be64toh`, ...), which `serialize.h` included | Removed. On Windows, `serialize.h` doesn't include `winsock2.h` any more either. Use the functions of your system, or shifts like in [crypto_common.h](../src/crypto_common.h) |
 | `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
-| `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
+| `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot or P2WSH output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
 | `btc_tx_sign_input` returned `BTC_SIGN_NO_KEY_MATCH` if the key didn't belong to the output, but signed anyway | It returns the same result, and doesn't sign. The transaction stays unchanged, and the buffers for the signature are zeroed. For another legacy script, there is still a signature in the buffers |
 | `btc_script_copy_without_op_codeseperator` | `btc_script_copy_without_op_codeseparator` |
 | `BTC_MIN`, `BTC_MAX`, `VARINT_LEN`, `MAX_SCRIPT_SIZE`, `OP_SMALLINTEGER`, `OP_PUBKEYS`, `OP_PUBKEYHASH`, `OP_PUBKEY` | Removed, nothing used them |
