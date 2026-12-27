@@ -19,13 +19,12 @@ The core library, the network client and the wallet are fixed. Sections 1 to 6 a
 | Critical | 2 | 2 | 0 | 0 | 0 |
 | High | 12 | 12 | 0 | 0 | 0 |
 | Medium | 22 | 20 | 2 | 0 | 0 |
-| Low / Info | 25 | 21 | 4 | 0 | 0 |
+| Low / Info | 25 | 21 | 3 | 0 | 1 |
 
 While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. See [section 7](#7-additional-findings).
 
 ### 0.1 Still open in the core
 
-* The library exits the process when it runs out of memory, and the `ser_*` functions cannot report a failed append (this matters only with a custom allocator that returns NULL).
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
 
 ### 0.2 API and behaviour changes
@@ -610,7 +609,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-5 | ✅ Fixed | uses the system RNG |
 | L-6 | ✅ Fixed |  |
 | L-7 | ✅ Fixed | `vector_resize` still only reserves memory when growing, now documented (an existing test expects it) |
-| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core and in the network code; the library still exits when out of memory |
+| L-8 | ⚪ Accepted | zero-size and allocator mix-ups fixed in the core and in the network code. The library still exits when out of memory, which is a decision, see [architecture.md](doc/architecture.md#what-the-core-uses-from-the-system) |
 | L-9 | ✅ Fixed |  |
 | L-10 | ✅ Fixed |  |
 | L-11 | ✅ Fixed |  |

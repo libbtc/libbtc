@@ -91,7 +91,13 @@ nm build/libbtc.a | awk '/ [TDRBVW] /{print $3}' | sort -u > defined
 comm -23 undefined defined
 ```
 
-**Known gap: the core ends the process when it runs out of memory.** The default allocator in [memory.c](../src/memory.c) prints a message and calls `exit`. This is safe (a failed allocation is never used), but a library shouldn't make that decision. A custom allocator can handle the situation in its own way, for example with `longjmp` or a reset of the device. It must not return `NULL`, because many functions can't report that. Changing this means that every function that allocates needs a way to report an error. It is tracked as L-8 in the security review.
+**libbtc ends the process when it runs out of memory.** The default allocator in [memory.c](../src/memory.c) prints a message and calls `exit`. This is a decision, for these reasons:
+
+* A failed allocation can never lead to a wrong result, for example a script or a transaction without one of its parts.
+* Otherwise, almost every function could fail, also one that only appends a byte to a script. Each caller would have to check that, and a forgotten check is more dangerous than the end of the program.
+* It almost never happens on a desktop or a server, because libbtc mostly needs small blocks. Bitcoin Core also ends when it runs out of memory.
+
+An application that wants to react sets [its own allocator](getting-started.md#memory-and-random-numbers-of-your-own) with `btc_mem_set_mapper`. It can erase its keys and save its data there, and then end the program or restart the device. It must not return `NULL`, because libbtc doesn't check for that everywhere.
 
 ## Platforms
 
