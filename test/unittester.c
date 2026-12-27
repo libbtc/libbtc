@@ -99,6 +99,7 @@ extern void test_txbuilder_refused(void);
 extern void test_txbuilder_large(void);
 extern void test_script_classify(void);
 extern void test_eckey(void);
+extern void test_eckey_verify_pubkey(void);
 extern void test_error(void);
 extern void test_sec_bip143(void);
 extern void test_sec_addresses(void);
@@ -227,6 +228,7 @@ int main(void)
     u_run_test(test_script_op_codeseparator);
 
     u_run_test(test_eckey);
+    u_run_test(test_eckey_verify_pubkey);
     u_run_test(test_error);
 
     u_run_test(test_sec_bip143);

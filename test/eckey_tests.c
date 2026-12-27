@@ -29,10 +29,57 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <btc/ecc.h>
 #include <btc/ecc_key.h>
 
 #include <btc/utils.h>
 #include "utest.h"
+
+/* all formats of a public key, and keys that don't belong together */
+void test_eckey_verify_pubkey(void)
+{
+    btc_key key, other;
+    btc_pubkey pubkey;
+    bool odd_seen[2] = {false, false};
+    btc_privkey_init(&other);
+    other.privkey[0] = 1;
+    for (uint8_t i = 1; i <= 10; i++) {
+        btc_privkey_init(&key);
+        key.privkey[31] = i;
+
+        u_assert_int_eq(btc_pubkey_from_key(&key, &pubkey), true);
+        u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), true);
+        u_assert_int_eq(btc_privkey_verify_pubkey(&other, &pubkey), false);
+        pubkey.pubkey[0] ^= 1; /* the other Y */
+        u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), false);
+
+        size_t len = sizeof(pubkey.pubkey);
+        pubkey.compressed = false;
+        u_assert_int_eq(btc_ecc_get_pubkey(key.privkey, pubkey.pubkey, &len, false), true);
+        u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), true);
+        u_assert_int_eq(btc_privkey_verify_pubkey(&other, &pubkey), false);
+
+        /* hybrid, with the right and the wrong first byte */
+        const uint8_t odd = pubkey.pubkey[64] & 1;
+        odd_seen[odd] = true;
+        pubkey.pubkey[0] = 0x06 | odd;
+        u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), true);
+        u_assert_int_eq(btc_privkey_verify_pubkey(&other, &pubkey), false);
+        pubkey.pubkey[0] ^= 1;
+        u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), false);
+
+        pubkey.pubkey[0] = 0x04;
+        pubkey.pubkey[64] ^= 1;
+        u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), false);
+    }
+    u_assert_int_eq(odd_seen[0] && odd_seen[1], true);
+
+    /* invalid keys, both are zero */
+    btc_privkey_init(&key);
+    btc_pubkey_init(&pubkey);
+    u_assert_int_eq(btc_privkey_verify_pubkey(&key, &pubkey), false);
+    u_assert_int_eq(btc_privkey_verify_pubkey(&other, &pubkey), false);
+}
 
 void test_eckey(void)
 {

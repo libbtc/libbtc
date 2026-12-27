@@ -63,9 +63,9 @@ LIBBTC_API void btc_privkey_cleanse(btc_key* privkey);
 //!
 //! @return false (and a zeroed key) if the system has no random numbers. Always check it
 LIBBTC_API bool btc_privkey_gen(btc_key* privkey);
-//! Does the public key belong to the private key? It signs a random hash and verifies the signature.
+//! Does the public key belong to the private key? It calculates the public key again and compares it.
 //!
-//! @return also false without btc_ecc_start() or without random numbers
+//! @return also false if one of the keys is invalid, or without btc_ecc_start()
 LIBBTC_API bool btc_privkey_verify_pubkey(const btc_key* privkey, const btc_pubkey* pubkey);
 
 //! Get the usual text of a private key (WIF), for a compressed public key.

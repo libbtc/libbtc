@@ -77,19 +77,15 @@ bool btc_privkey_gen(btc_key* privkey)
 
 bool btc_privkey_verify_pubkey(const btc_key* privkey, const btc_pubkey* pubkey)
 {
-    uint256 rnddata, hash;
-    const bool res = btc_random_bytes(rnddata, BTC_HASH_LENGTH, 0);
-    if (!res)
-        return false;
-    btc_hash(rnddata, BTC_HASH_LENGTH, hash);
-
-    unsigned char sig[74];
-    size_t siglen = 74;
-
-    if (!btc_key_sign_hash(privkey, hash, sig, &siglen))
+    uint8_t expected[BTC_ECKEY_UNCOMPRESSED_LENGTH];
+    size_t len = pubkey->compressed ? BTC_ECKEY_COMPRESSED_LENGTH : BTC_ECKEY_UNCOMPRESSED_LENGTH;
+    if (!btc_ecc_get_pubkey(privkey->privkey, expected, &len, pubkey->compressed))
         return false;
 
-    return btc_pubkey_verify_sig(pubkey, hash, sig, siglen);
+    /* the hybrid format is an uncompressed key, but its first byte also tells if Y is odd */
+    if (!pubkey->compressed && pubkey->pubkey[0] == (0x06 | (expected[len - 1] & 1)))
+        expected[0] = pubkey->pubkey[0];
+    return memcmp(expected, pubkey->pubkey, len) == 0;
 }
 
 bool btc_privkey_encode_wif(const btc_key* privkey, const btc_chainparams* chain, char* privkey_wif, size_t* strsize_inout)
