@@ -1,5 +1,9 @@
 # Network (experimental)
 
+`libbtc_net` is experimental, and its API is going to change. It checks the headers and the transactions of each block, but it is not a full node: it can't tell if a transaction is valid, only that miners have put work into its block. So a payment needs confirmations.
+
+By default, all peers come from DNS seeds. Whoever controls them can hide new blocks. If you have a node of your own, pass its address instead of `NULL` in the examples below, then no DNS seed is asked. The [security review](../SECURITY_REVIEW.md#08-the-network-client) describes the checks, and what is missing.
+
 ## Downloading a single block
 
 `netblock.h` of `btc_net` gets one block, without a scan and independent of the SPV client:
