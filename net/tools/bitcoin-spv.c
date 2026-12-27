@@ -515,7 +515,10 @@ int main(int argc, char* argv[])
         return EXIT_FAILURE;
     }
 
-    btc_ecc_start();
+    if (!btc_ecc_start()) {
+        printf("Error: no random numbers\n");
+        return EXIT_FAILURE;
+    }
     const bool ok = is_scan ? scan(chain, ips, dbfile, maxnodes, debug) :
                               getblock(chain, ips, dbfile, maxnodes, debug, argv[optind + 1], args == 3 ? argv[optind + 2] : NULL);
     btc_ecc_stop();
