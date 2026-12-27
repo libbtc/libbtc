@@ -172,6 +172,54 @@ The result says what is wrong with an address:
 
 `btc_address_from_script` is the other direction. Some scripts have no address, for example `OP_RETURN` with data.
 
+## Sign a message
+
+With a signed message, you can prove that you have the private key of an address, without a transaction. `message.h` has the format of `signmessage` and `verifymessage` in Bitcoin Core, which many wallets also know:
+
+<!-- snippet: examples/sign_message.c sign -->
+```c
+/* The owner of the key signs. The signature belongs to the P2PKH address of the key */
+static btc_error sign(const char* wif, const char* message, char* address, size_t address_size, char* signature, size_t signature_size)
+{
+    btc_key key;
+    btc_pubkey pubkey;
+    btc_error error = BTC_ERR_INVALID_KEY;
+    if (btc_privkey_decode_wif(wif, &btc_chainparams_main, &key) && btc_pubkey_from_key(&key, &pubkey))
+        error = btc_message_sign(&key, message, strlen(message), signature, signature_size);
+    btc_privkey_cleanse(&key);
+    if (!error)
+        error = btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2PKH, &btc_chainparams_main, address, address_size);
+    return error;
+}
+```
+
+The other side only needs the address, the message and the signature:
+
+<!-- snippet: examples/sign_message.c verify -->
+```c
+/* Somebody else verifies it, and only needs the address. The result is a bool, true is a valid signature */
+static bool verify(const char* address, const char* signature, const char* message)
+{
+    return btc_message_verify(address, &btc_chainparams_main, signature, message, strlen(message));
+}
+```
+
+<!-- snippet: examples/sign_message.txt -->
+```
+address: 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH
+message: Login to example.com, number 7f3a91c04be2
+signature: H9UZAlB+dA3Jb3sTgIX9VnahAlHeHv9F/HrcrP17w2SxUMMqLLXAKqTtIczU84ntPVka72ZLn07xU5TnNb1YUPA=
+this message: valid
+another message: not valid
+```
+
+* **Only P2PKH addresses (`1...`) work**, the same as in Bitcoin Core. Every key has one, but it isn't the address where a SegWit wallet has its coins. Some wallets use the same format for SegWit addresses too, in their own way (BIP137). BIP322 is the standard for all types of addresses, but libbtc doesn't support it.
+* **A signature only proves that somebody with the key has signed this text at some time.** It doesn't say who they are, or that they still have the coins. Everybody who has seen it can show it again, so the message needs a purpose, and a random number or a date from the one who verifies it.
+* **Never sign a text that you don't understand**, or that somebody else has chosen without a reason. The format makes sure that it can't be a transaction, but it can be a promise.
+* The network isn't a part of the signature. The same one is valid for the address of the key on the main network and on testnet.
+* Only the bytes of the message count. An additional space, another line break or another encoding is another message.
+* Signatures of uncompressed public keys can be verified, but not created.
+
 ## Networks
 
 Many functions need the network, because addresses and keys look different in each of them: `btc_chainparams_main`, `btc_chainparams_test` (testnet3), or `btc_chainparams_regtest`, a private network on your own computer. testnet3 and regtest only differ in their SegWit addresses. Signet and testnet4 have no parameters of their own yet.

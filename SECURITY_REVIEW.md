@@ -131,8 +131,9 @@ The core got new functions after the review: a transaction builder (`txbuilder.h
 * The builder refuses invalid keys, addresses of another network, the same input twice, amounts above 21 million bitcoins (also in total), and a fee above 0.1 BTC or 0.1 BTC per 1,000 virtual bytes. It also refuses outputs below the dust limit, see 0.11. It remembers the first error, so a missing output can't become a fee by accident.
 * **It can't check the amounts of the inputs.** They have to come from a trusted source. Only P2TR signatures commit to all of them, see [Signing](doc/transactions.md#signing).
 * Every buffer comes with its size, and none of the functions uses the static buffers of `utils.c`.
+* `message.h` signs messages, and was added on 27 December 2026. It uses the existing functions for recoverable signatures, which verify each new one. `btc_message_verify` returns a `bool` and not a `btc_error`, because a wrong signature would look like a valid one in `if (btc_message_verify(...))` otherwise. It accepts exactly what Bitcoin Core accepts, including a high S and unusual values of the first byte. So there is more than one valid signature for a message, and **an application must not use the signature as a unique ID**.
 
-Bitcoin Core accepted 84 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.
+Bitcoin Core accepted 84 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). It also creates the same signed messages, and gives the same answer for about 1,800 valid and damaged ones (`test/regtest_message.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.
 
 ### 0.10 The wallet
 

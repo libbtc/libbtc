@@ -92,6 +92,7 @@ Features
 * Transactions: create, parse, serialize, get the weight and the virtual size, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
 * A transaction builder: from inputs, outputs and a fee rate to the signed transaction, with the change at a random position, with limits for the fee, without dust, and with a lock time against fee sniping
+* Signed messages: the format of `signmessage` and `verifymessage` in Bitcoin Core, for P2PKH addresses
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
 * Encryption with ChaCha20-Poly1305 (RFC 8439), also ported from Bitcoin Core
@@ -110,7 +111,7 @@ A complete library for the same purpose would also have these parts. The list co
 | Descriptors | Output descriptors (BIP380 to BIP387), Miniscript (BIP379) |
 | Multiple signers | MuSig2 (BIP327) |
 | Keys and backups | Seed words (BIP39), derived entropy (BIP85), encrypted keys (BIP38), private keys with uncompressed public keys (refused on purpose) |
-| Signed messages | "Bitcoin Signed Message" |
+| Signed messages | BIP322, which addresses other than P2PKH need |
 | Addresses and scripts | A function that builds the script of a P2WSH output, recognizing P2A outputs |
 | Transactions | A cache for `btc_tx_sighash` when the application signs SegWit scripts of many inputs (`btc_tx_sign_input_prevouts` has one) |
 | Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
@@ -130,7 +131,7 @@ Facts
 | Size | 1.41 MB of code and tables, or 160 KB with the `small` profile. A program that derives a key and signs a transaction needs 106 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 6.3 KB of stack and 0.9 KB of heap for SegWit, and 5.8 KB of stack and 0.7 KB of heap for Taproot | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 62 µs to sign, including the verification of the new signature, and 24 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
-| Tests | The unit tests execute 95% of the lines and 89% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST, RFC 4231, RFC 7914 and RFC 8439, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](doc/testing.md#test-vectors-for-taproot) | [test/](test/) |
+| Tests | The unit tests execute 95% of the lines and 89% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST, RFC 4231, RFC 7914 and RFC 8439, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys, signed messages and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](doc/testing.md#test-vectors-for-taproot) | [test/](test/) |
 | Fuzzing | Nine targets for everything that reads foreign data in the core and from the P2P network, for the transaction builder, and for the file of the wallet | [doc/fuzzing.md](doc/fuzzing.md) |
 | Portability | C99 without compiler extensions. Linux, macOS, Windows (MinGW), the BSDs and WebAssembly, 32 and 64 bit, little and big endian | [doc/architecture.md](doc/architecture.md#platforms) |
 | CI | Linux (x86-64, arm64, 32 bit and big endian), Windows, FreeBSD and WebAssembly on every push, macOS once a day. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml), [macos.yml](.github/workflows/macos.yml) |

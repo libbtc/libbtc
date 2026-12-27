@@ -210,6 +210,7 @@ All of them are complete programs. `cmake -S . -B build -DWITH_EXAMPLES=ON` buil
 | [decode_tx.c](../examples/decode_tx.c) | Read a transaction |
 | [sign_inputs.c](../examples/sign_inputs.c) | Sign inputs of several types without the builder |
 | [taproot_scripts.c](../examples/taproot_scripts.c) | A Taproot output with two scripts, and how to spend it |
+| [sign_message.c](../examples/sign_message.c) | Prove that you have the key of an address, with a signed message |
 | [sign_verify.c](../examples/sign_verify.c) | ECDSA and Schnorr signatures for a hash |
 | [encrypt.c](../examples/encrypt.c) | Encrypt data with a password |
 | [custom_system.c](../examples/custom_system.c) | Memory and random numbers of your own |

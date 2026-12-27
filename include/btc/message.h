@@ -52,6 +52,9 @@ LIBBTC_API btc_error btc_message_sign(const btc_key* key, const char* message, s
 //! This function returns a `bool`, like all others that verify a signature, and not a #btc_error, where 0 is success. To
 //! find out if the address is the problem, use btc_address_to_script().
 //!
+//! Anybody can change a valid signature into another one that is also valid for the same message, so don't use it as a
+//! unique ID.
+//!
 //! @param address a P2PKH address, also one of an uncompressed public key
 //! @param signature the text from btc_message_sign() or from another wallet, without spaces or line breaks
 //! @return true if the signature is valid. False also for all other types of addresses, for an address of another

@@ -4,7 +4,8 @@
 /** @defgroup tasks Complete tasks
 
 Start here. These functions do everything that is necessary for a task, such as creating an address or a signed
-transaction. They return a btc_error, print nothing and erase private keys, also after an error. */
+transaction. They return a btc_error, print nothing and erase private keys, also after an error. Only
+btc_message_verify() returns a `bool`, like all functions that verify a signature. */
 
 /** @defgroup blocks Building blocks
 
@@ -34,6 +35,7 @@ The P2P and SPV client, `libbtc_net`. It is only built with `WITH_NET`, and its 
 /** @example decode_tx.c */
 /** @example sign_inputs.c */
 /** @example taproot_scripts.c */
+/** @example sign_message.c */
 /** @example sign_verify.c */
 /** @example encrypt.c */
 /** @example custom_system.c */

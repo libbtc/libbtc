@@ -162,12 +162,12 @@ The core has functions for simple and for unusual tasks. Start with the first on
 
 | Level | Headers | For |
 |---|---|---|
-| Complete tasks | `txbuilder.h`, `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive` in `bip32.h`, `btc_tx_from_hex`, `btc_tx_to_hex`, `btc_txid_from_hex` and `btc_txid_to_hex` in `tx.h` | Applications that create keys and addresses, and pay |
+| Complete tasks | `txbuilder.h`, `address.h`, `message.h`, `btc_hdnode_generate` and `btc_hdnode_derive` in `bip32.h`, `btc_tx_from_hex`, `btc_tx_to_hex`, `btc_txid_from_hex` and `btc_txid_to_hex` in `tx.h` | Applications that create keys and addresses, pay, and sign messages |
 | Building blocks | `tx.h`, `script.h`, `taproot.h`, `ecc_key.h`, `bip32.h`, `base58.h`, `segwit_addr.h` | Own scripts, other hash types, everything with more than one signer |
 | Primitives | `ecc.h`, `hash.h`, `chacha20poly1305.h`, `scrypt.h`, `pbkdf2.h`, `serialize.h`, `cstr.h`, `vector.h` | Protocols that libbtc doesn't know |
 
 The functions for complete tasks only use public functions of the levels below, so an application can always replace one of them by its own code. They have a few rules in common:
 
-* The result is a `btc_error` (`error.h`), and `BTC_OK` is 0. `btc_error_to_str` returns a text for it.
+* The result is a `btc_error` (`error.h`), and `BTC_OK` is 0. `btc_error_to_str` returns a text for it. The only exception is `btc_message_verify`, which returns `true` for a valid signature. With a `btc_error`, a wrong signature would look like a valid one in a simple `if`.
 * Outputs come last, and a buffer has its size next to it. After an error, outputs are empty or `NULL`.
 * Nothing is printed, and nothing is stored between two calls, except in the builder. Private keys are erased, also after an error.

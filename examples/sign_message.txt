@@ -1,0 +1,5 @@
+address: 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH
+message: Login to example.com, number 7f3a91c04be2
+signature: H9UZAlB+dA3Jb3sTgIX9VnahAlHeHv9F/HrcrP17w2SxUMMqLLXAKqTtIczU84ntPVka72ZLn07xU5TnNb1YUPA=
+this message: valid
+another message: not valid
