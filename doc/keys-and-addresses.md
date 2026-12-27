@@ -50,7 +50,7 @@ static bool print_addresses(const char* wif)
 | `BTC_ADDRESS_P2SH_P2WPKH` | `3` | For senders that don't know SegWit |
 | `BTC_ADDRESS_P2PKH` | `1` | Only for existing keys, because it is the most expensive one to spend |
 
-* WIFs of uncompressed keys are refused. They are mostly from the first years of Bitcoin and have other addresses.
+* Private keys always belong to a compressed public key. WIFs of uncompressed keys are refused, and libbtc doesn't sign inputs that spend their P2PKH outputs. Such keys are mostly from the first years of Bitcoin and have other addresses. To move the coins, import the key into Bitcoin Core. Uncompressed public keys still work for verifying signatures and for P2PKH addresses.
 * The address doesn't show which key it belongs to. A wallet has to remember the type and the path of each key.
 
 ## HD wallets

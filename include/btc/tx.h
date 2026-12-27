@@ -291,7 +291,7 @@ LIBBTC_API bool btc_tx_has_witness(const btc_tx* tx);
 enum btc_tx_sign_result {
     BTC_SIGN_OK = 0,                       //!< the only success
     BTC_SIGN_INVALID_KEY = -2,             //!< the private key is invalid. Except for P2TR, also without btc_ecc_start()
-    BTC_SIGN_NO_KEY_MATCH = -3,            //!< the key doesn't belong to the script
+    BTC_SIGN_NO_KEY_MATCH = -3,            //!< the key doesn't belong to the script, or only as an uncompressed key
     BTC_SIGN_SIGHASH_FAILED = -4,          //!< the hash type is undefined, or impossible for this input
     BTC_SIGN_UNKNOWN_SCRIPT_TYPE = -5,     //!< the function can't sign for this type of script
     BTC_SIGN_INVALID_TX_OR_SCRIPT = -6,    //!< something is missing, or the number of spent outputs is wrong
