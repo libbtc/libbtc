@@ -1,0 +1,83 @@
+libbtc contains code of other authors. This file has all their copyright
+notices in one place, for programs that are distributed with libbtc in them.
+The license of libbtc itself is in COPYING.
+
+All code in the library is under the MIT license. Its text is at the end.
+
+
+In the core library
+-------------------
+
+BIP32 and Base58 (bip32.c, bip32.h, base58.h)
+  Copyright (c) 2013-2014 Tomas Dzetkulic
+  Copyright (c) 2013-2014 Pavol Rusnak
+  Copyright (c) 2015 Douglas J. Bakkum
+
+Random numbers and utilities (random.c, random.h, utils.c, utils.h)
+  Copyright (c) 2015 Douglas J. Bakkum
+
+Buffers, serialization and scripts (buffer.c, buffer.h, serialize.c,
+serialize.h, script.c)
+  Copyright (c) 2012 exMULTI, Inc.
+
+Strings (cstr.c, cstr.h)
+  Copyright (c) 2015 BitPay, Inc.
+
+Blocks (block.c, block.h)
+  Copyright (c) 2016 Thomas Kerin
+
+SegWit addresses (segwit_addr.c, segwit_addr.h)
+  Copyright (c) 2017 Pieter Wuille
+
+Hashes and encryption (sha256.c, sha256_arm_shani.c, sha256_x86_shani.c,
+sha512.c, ripemd160.c, hmac.c, chacha20poly1305.c)
+  Copyright (c) 2014-present The Bitcoin Core developers
+  These files also contain code that its authors placed in the public domain:
+  Jeffrey Walton (SHA256 with CPU instructions), D. J. Bernstein (ChaCha20)
+  and Andrew Moon (Poly1305).
+
+libsecp256k1 (src/secp256k1)
+  Copyright (c) 2013 Pieter Wuille
+  Its files also name Andrew Poelstra, Cory Fields, Gregory Maxwell,
+  Jonas Nick, josibake, Peter Dettman, Russell O'Connor, Thomas Daede and
+  Wladimir J. van der Laan.
+
+
+Only in the source code
+-----------------------
+
+These parts aren't in the library.
+
+Tests (utest.h, base58check_tests.c)
+  Copyright (c) 2015 Douglas J. Bakkum
+
+Tests (cstr_tests.c)
+  Copyright (c) 2015 BitPay, Inc.
+
+Tests (crypto_tests.c, chacha20poly1305_tests.c)
+  Copyright (c) 2014-present The Bitcoin Core developers
+
+The theme of the documentation (doc/theme) and the test vectors of
+libsecp256k1 (src/secp256k1/src/wycheproof) have their own license files.
+
+
+The MIT License (MIT)
+---------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

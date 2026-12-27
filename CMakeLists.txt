@@ -197,6 +197,7 @@ IF(USE_TESTS)
 ENDIF()
 
 INCLUDE(GNUInstallDirs)
+INSTALL(FILES COPYING THIRD_PARTY_NOTICES DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 # Defines one of the libraries: btc (core), btc_net and btc_wallet. The last two
 # build on the core, never the other way round, and don't know each other.

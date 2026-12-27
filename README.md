@@ -172,4 +172,4 @@ This project uses [Claude](https://claude.com) Opus 5.6 or newer, to write and r
 License
 -------
 
-libbtc is released under the terms of the MIT license, see [COPYING](COPYING). Some files come from other projects and name their authors at the top.
+libbtc is released under the terms of the MIT license, see [COPYING](COPYING). Some files contain code of other authors, also under the MIT license. [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) has their copyright notices. If you distribute a program that contains libbtc, include both files.
