@@ -143,3 +143,17 @@ cmake --build build-libevent/build -j --target install
 ```
 
 Then add `-DWITH_NET=ON -DCMAKE_PREFIX_PATH="$PWD/build-libevent/arm64"` to the first command. For Windows, use `-DCMAKE_SYSTEM_NAME=Windows` and `x86_64-w64-mingw32-gcc`, but without `WITH_NET`: networking [isn't supported there](architecture.md#platforms).
+
+For iOS, use a Mac with Xcode. The command line tools can't be built for it, so turn them off:
+
+```
+cmake -S . -B build-ios \
+    -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+    -DWITH_TOOLS=OFF \
+    -DBUILD_TESTING=OFF
+cmake --build build-ios -j
+```
+
+Add `build-ios/libbtc.a` to your Xcode project, and the directory `include` to its header search paths. The simulator needs a library of its own: use another build directory, and add `-DCMAKE_OSX_SYSROOT=iphonesimulator`. CI doesn't test iOS.
