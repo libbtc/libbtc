@@ -74,23 +74,17 @@ void utils_bin_to_hex(const unsigned char* bin_in, size_t inlen, char* hex_out)
 
 void utils_reverse_hex(char* h, int len)
 {
-    char* copy;
-    int i;
-
     /* hex strings consist of digit pairs */
     if (!h || len <= 0 || len % 2 != 0)
         return;
 
-    copy = btc_malloc(len);
-    if (!copy)
-        return;
-    memcpy(copy, h, len);
-    for (i = 0; i < len; i += 2) {
-        h[i] = copy[len - i - 2];
-        h[i + 1] = copy[len - i - 1];
+    for (int i = 0, j = len - 2; i < j; i += 2, j -= 2) {
+        for (int k = 0; k < 2; k++) {
+            const char digit = h[i + k];
+            h[i + k] = h[j + k];
+            h[j + k] = digit;
+        }
     }
-    btc_mem_zero(copy, len);
-    btc_free(copy);
 }
 
 static const signed char p_util_hexdigit[256] =

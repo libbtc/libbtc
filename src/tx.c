@@ -37,6 +37,7 @@
 #include <btc/sha2.h>
 #include <btc/utils.h>
 
+#include "crypto_common.h"
 #include "tx_internal.h"
 
 void btc_tx_in_free(btc_tx_in* tx_in)
@@ -284,20 +285,6 @@ int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inlen, btc_tx*
     return true;
 }
 
-static void btc_tx_in_serialize(cstring* s, const btc_tx_in* tx_in)
-{
-    ser_u256(s, tx_in->prevout.hash);
-    ser_u32(s, tx_in->prevout.n);
-    ser_varstr(s, tx_in->script_sig);
-    ser_u32(s, tx_in->sequence);
-}
-
-static void btc_tx_out_serialize(cstring* s, const btc_tx_out* tx_out)
-{
-    ser_s64(s, tx_out->value);
-    ser_varstr(s, tx_out->script_pubkey);
-}
-
 bool btc_tx_has_witness(const btc_tx* tx)
 {
     if (!tx->vin)
@@ -312,65 +299,85 @@ bool btc_tx_has_witness(const btc_tx* tx)
     return false;
 }
 
+/* Where a transaction is written to: into a string, or directly into a hash, which needs no memory.
+   So the format is only described once. The other pointer is NULL */
+typedef struct {
+    cstring* string;
+    btc_sha256_ctx* sha256;
+} tx_writer;
+
+static void write_bytes(const tx_writer* writer, const void* data, size_t len)
+{
+    if (writer->sha256)
+        btc_sha256_update(writer->sha256, data, len);
+    else
+        cstr_append_buf(writer->string, data, len);
+}
+
+/* the lowest len bytes of a number in little endian */
+static void write_number(const tx_writer* writer, uint64_t value, size_t len)
+{
+    uint8_t bytes[sizeof(value)];
+    write_le64(bytes, value);
+    write_bytes(writer, bytes, len);
+}
+
+/* a CompactSize. No count or length in a transaction needs more than 32 bits */
+static void write_varlen(const tx_writer* writer, size_t len)
+{
+    if (len >= 253)
+        write_number(writer, len < 0x10000 ? 253 : 254, 1);
+    write_number(writer, len, len < 253 ? 1 : (len < 0x10000 ? 2 : 4));
+}
+
+/* a string with its length, NULL is an empty one */
+static void write_varstr(const tx_writer* writer, const cstring* s)
+{
+    const size_t len = s ? s->len : 0;
+    write_varlen(writer, len);
+    if (len)
+        write_bytes(writer, s->str, len);
+}
+
+static void write_tx(const tx_writer* writer, const btc_tx* tx, bool allow_witness)
+{
+    const size_t inputs = tx->vin ? tx->vin->len : 0, outputs = tx->vout ? tx->vout->len : 0;
+    const bool has_witness = allow_witness && btc_tx_has_witness(tx);
+
+    write_number(writer, (uint32_t)tx->version, 4);
+    if (has_witness) {
+        write_number(writer, 0, 1); /* marker: a transaction can't have 0 inputs */
+        write_number(writer, 1, 1); /* flag */
+    }
+    write_varlen(writer, inputs);
+    for (size_t i = 0; i < inputs; i++) {
+        const btc_tx_in* tx_in = vector_idx(tx->vin, i);
+        write_bytes(writer, tx_in->prevout.hash, sizeof(tx_in->prevout.hash));
+        write_number(writer, tx_in->prevout.n, 4);
+        write_varstr(writer, tx_in->script_sig);
+        write_number(writer, tx_in->sequence, 4);
+    }
+    write_varlen(writer, outputs);
+    for (size_t i = 0; i < outputs; i++) {
+        const btc_tx_out* tx_out = vector_idx(tx->vout, i);
+        write_number(writer, (uint64_t)tx_out->value, 8);
+        write_varstr(writer, tx_out->script_pubkey);
+    }
+    for (size_t i = 0; has_witness && i < inputs; i++) {
+        /* every input needs the number of its items, also if there is no stack */
+        const vector* stack = ((const btc_tx_in*)vector_idx(tx->vin, i))->witness_stack;
+        const size_t items = stack ? stack->len : 0;
+        write_varlen(writer, items);
+        for (size_t j = 0; j < items; j++)
+            write_varstr(writer, vector_idx(stack, j));
+    }
+    write_number(writer, tx->locktime, 4);
+}
+
 void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness)
 {
-    ser_s32(s, tx->version);
-    uint8_t flags = 0;
-    // Consistency check
-    if (allow_witness) {
-        /* Check whether witnesses need to be serialized. */
-        if (btc_tx_has_witness(tx)) {
-            flags |= 1;
-        }
-    }
-    if (flags) {
-        /* Use extended format in case witnesses are to be serialized. */
-        uint8_t dummy = 0;
-        ser_bytes(s, &dummy, 1);
-        ser_bytes(s, &flags, 1);
-    }
-
-    ser_varlen(s, tx->vin ? tx->vin->len : 0);
-
-    unsigned int i;
-    if (tx->vin) {
-        for (i = 0; i < tx->vin->len; i++) {
-            btc_tx_in* tx_in;
-
-            tx_in = vector_idx(tx->vin, i);
-            btc_tx_in_serialize(s, tx_in);
-        }
-    }
-
-    ser_varlen(s, tx->vout ? tx->vout->len : 0);
-
-    if (tx->vout) {
-        for (i = 0; i < tx->vout->len; i++) {
-            btc_tx_out* tx_out;
-
-            tx_out = vector_idx(tx->vout, i);
-            btc_tx_out_serialize(s, tx_out);
-        }
-    }
-
-    if (flags & 1) {
-        // serialize the witness stack
-        if (tx->vin) {
-            for (i = 0; i < tx->vin->len; i++) {
-                btc_tx_in* tx_in;
-                tx_in = vector_idx(tx->vin, i);
-                /* every input needs a witness stack size, also if there is no stack */
-                size_t stack_len = tx_in->witness_stack ? tx_in->witness_stack->len : 0;
-                ser_varlen(s, stack_len);
-                for (size_t j = 0; j < stack_len; j++) {
-                    cstring* item = vector_idx(tx_in->witness_stack, j);
-                    ser_varstr(s, item);
-                }
-            }
-        }
-    }
-
-    ser_u32(s, tx->locktime);
+    const tx_writer writer = {s, NULL};
+    write_tx(&writer, tx, allow_witness);
 }
 
 /* the size of a CompactSize, see ser_varlen */
@@ -427,9 +434,12 @@ static cstring* serialize_new(const btc_tx* tx, bool allow_witness)
 
 static void hash_tx(const btc_tx* tx, bool allow_witness, uint256 hash_out)
 {
-    cstring* txser = serialize_new(tx, allow_witness);
-    btc_hash((const uint8_t*)txser->str, txser->len, hash_out);
-    cstr_free(txser, true);
+    btc_sha256_ctx ctx;
+    const tx_writer writer = {NULL, &ctx};
+    btc_sha256_init(&ctx);
+    write_tx(&writer, tx, allow_witness);
+    btc_sha256_final(&ctx, hash_out);
+    btc_sha256_raw(hash_out, sizeof(uint256), hash_out);
 }
 
 void btc_tx_hash(const btc_tx* tx, uint256 hashout)

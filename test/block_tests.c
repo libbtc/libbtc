@@ -15,6 +15,7 @@
 #include <btc/ecc_key.h>
 #include <btc/utils.h>
 
+#include "alloc_count.h"
 #include "utest.h"
 
 struct blockheadertest {
@@ -57,6 +58,15 @@ void test_block_header(void)
         btc_block_header_serialize(serialized, header);
         utils_bin_to_hex((unsigned char*)serialized->str, serialized->len, hexbuf);
         assert(memcmp(hexbuf, test->hexheader, 160) == 0);
+
+        // The hash needs no memory
+        uint256 header_hash, expected_hash;
+        alloc_count_start();
+        u_assert_int_eq(btc_block_header_hash(header, header_hash), true);
+        alloc_count_stop();
+        u_assert_int_eq(alloc_count_requests(), 0);
+        btc_hash(header_data, sizeof(header_data), expected_hash);
+        u_assert_mem_eq(header_hash, expected_hash, sizeof(header_hash));
 
         // Check the block hash
         uint256 blockhash;

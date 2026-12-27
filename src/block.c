@@ -35,6 +35,8 @@
 #include <btc/serialize.h>
 #include <btc/utils.h>
 
+#include "crypto_common.h"
+
 btc_block_header* btc_block_header_new(void)
 {
     btc_block_header* header;
@@ -75,14 +77,23 @@ int btc_block_header_deserialize(btc_block_header* header, struct const_buffer* 
     return true;
 }
 
+#define HEADER_SIZE 80
+
+static void write_header(const btc_block_header* header, uint8_t* out)
+{
+    write_le32(out, (uint32_t)header->version);
+    memcpy(out + 4, header->prev_block, BTC_HASH_LENGTH);
+    memcpy(out + 36, header->merkle_root, BTC_HASH_LENGTH);
+    write_le32(out + 68, header->timestamp);
+    write_le32(out + 72, header->bits);
+    write_le32(out + 76, header->nonce);
+}
+
 void btc_block_header_serialize(cstring* s, const btc_block_header* header)
 {
-    ser_s32(s, header->version);
-    ser_u256(s, header->prev_block);
-    ser_u256(s, header->merkle_root);
-    ser_u32(s, header->timestamp);
-    ser_u32(s, header->bits);
-    ser_u32(s, header->nonce);
+    uint8_t data[HEADER_SIZE];
+    write_header(header, data);
+    ser_bytes(s, data, sizeof(data));
 }
 
 void btc_block_header_copy(btc_block_header* dest, const btc_block_header* src)
@@ -97,12 +108,8 @@ void btc_block_header_copy(btc_block_header* dest, const btc_block_header* src)
 
 bool btc_block_header_hash(const btc_block_header* header, uint256 hash)
 {
-    cstring* s = cstr_new_sz(80);
-    btc_block_header_serialize(s, header);
-
-    btc_hash((const uint8_t*)s->str, s->len, hash);
-    cstr_free(s, true);
-
-    bool ret = true;
-    return ret;
+    uint8_t data[HEADER_SIZE];
+    write_header(header, data);
+    btc_hash(data, sizeof(data), hash);
+    return true;
 }

@@ -1970,16 +1970,26 @@ void test_tx_weight(void)
             u_assert_int_eq(btc_tx_get_weight(tx) == 3 * without->len + with->len, true);
             u_assert_int_eq(btc_tx_get_vsize(tx) == (3 * without->len + with->len + 3) / 4, true);
 
+            /* both hashes are calculated without the serialized data, and need no memory */
+            uint256 witness_hash, expected;
+            alloc_count_start();
+            btc_tx_hash(tx, hash);
+            btc_tx_witness_hash(tx, witness_hash);
+            alloc_count_stop();
+            u_assert_int_eq(alloc_count_requests(), 0);
+            btc_hash((const uint8_t*)without->str, without->len, expected);
+            u_assert_mem_eq(hash, expected, sizeof(hash));
+            btc_hash((const uint8_t*)with->str, with->len, expected);
+            u_assert_mem_eq(witness_hash, expected, sizeof(hash));
+
             /* the size is known before the transaction is serialized, so the buffer never has to grow */
             char* tx_hex;
             alloc_count_start();
-            btc_tx_hash(tx, hash);
-            btc_tx_witness_hash(tx, hash);
             u_assert_int_eq(btc_tx_to_hex(tx, &tx_hex), BTC_OK);
             btc_free(tx_hex);
             alloc_count_stop();
             u_assert_int_eq(alloc_count_in_use(), 0);
-            u_assert_int_eq(alloc_count_requests(), 3 * 2 + 1);
+            u_assert_int_eq(alloc_count_requests(), 2 + 1);
             btc_tx_free(tx);
         }
     }

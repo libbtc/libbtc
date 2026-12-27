@@ -456,6 +456,16 @@ void test_sec_serialize(void)
     char odd[] = "abc";
     utils_reverse_hex(odd, 3);
     u_assert_str_eq(odd, "abc");
+    char even[] = "12345678", uneven[] = "123456", one[] = "12";
+    utils_reverse_hex(even, 8);
+    u_assert_str_eq(even, "78563412");
+    utils_reverse_hex(uneven, 6);
+    u_assert_str_eq(uneven, "563412");
+    utils_reverse_hex(one, 2);
+    u_assert_str_eq(one, "12");
+    utils_reverse_hex(one, 0);
+    utils_reverse_hex(NULL, 2);
+    u_assert_str_eq(one, "12");
 }
 
 /* The result of btc_tx_sign_input, or 1 if the transaction or anything outside of the signature has changed,

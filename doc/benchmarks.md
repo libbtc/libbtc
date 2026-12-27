@@ -291,7 +291,7 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 
 What this doesn't include: the heap header of `malloc` (usually 8 to 16 bytes for each allocation), and 216 bytes for the context of libsecp256k1, which exists once per process and uses `malloc` directly.
 
-`txid_2in_2out` was measured before the library calculated the size of a transaction in advance. Now it needs 280 bytes of heap instead of 2,072.
+`txid_2in_2out` was measured before the library passed the transaction directly to SHA256. Now it needs no heap instead of 2,072 bytes.
 
 The `small` profile needs the same heap. Its stack is almost the same too, except for verifying (4,712 instead of 5,200 bytes) and signing Taproot inputs (5,304 instead of 5,776 bytes).
 
