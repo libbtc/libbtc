@@ -44,15 +44,23 @@
 
 LIBBTC_BEGIN_DECL
 
-//! Prepare the library for calculations with private keys. Call it once at the start of the program.
+//! Prepare the library for calculations with private keys.
 //!
-//! It uses random numbers to protect private keys against side-channel attacks. More calls do nothing and return true,
-//! they aren't counted. It is not thread-safe. After it, several threads can use the library, each with its own objects.
+//! Call it once at the start of the program, from the main thread and before other threads use libbtc. More calls do
+//! nothing and return true, they aren't counted. After it, several threads can use the library, each with its own
+//! objects.
+//!
+//! It concerns all users of libbtc in the process. So only the application should call it, and never another library.
+//!
+//! It uses random numbers to protect private keys against side-channel attacks.
 //!
 //! @return false if there are no random numbers or not enough memory
 LIBBTC_API bool btc_ecc_start(void);
 
-//! Free what btc_ecc_start() has allocated. A single call is enough. It is not thread-safe.
+//! Free what btc_ecc_start() has allocated. A single call is enough.
+//!
+//! Call it from the main thread, when no other thread uses libbtc any more. Like btc_ecc_start(), it is only for the
+//! application.
 LIBBTC_API void btc_ecc_stop(void);
 
 //! Get the public key of a private key. Needs btc_ecc_start().

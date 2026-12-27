@@ -45,6 +45,8 @@ typedef struct btc_rnd_mapper_ {
 //! Use other functions for random numbers.
 //!
 //! It is not thread-safe. Call it before anything else.
+//!
+//! It concerns all users of libbtc in the process. So only the application should call it, and never another library.
 LIBBTC_API void btc_rnd_set_mapper(const btc_rnd_mapper mapper);
 //! Use the operating system again.
 LIBBTC_API void btc_rnd_set_mapper_default(void);

@@ -115,7 +115,9 @@ The memory of private keys has to be erased after use, because it can end up in 
 
 ### Threads
 
-Call `btc_ecc_start` before you start other threads, and `btc_ecc_stop` after all of them have ended. In between, several threads can use the library, as long as each one has its own objects.
+Call `btc_ecc_start` in the main thread before you start other threads, and `btc_ecc_stop` after all of them have ended. In between, several threads can use the library, as long as each one has its own objects.
+
+`btc_ecc_start`, `btc_ecc_stop`, `btc_mem_set_mapper` and `btc_rnd_set_mapper` concern the whole process. **Only the application calls them.** A library that uses libbtc leaves that to the application, and says so in its documentation.
 
 ## Memory and random numbers of your own
 

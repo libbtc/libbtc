@@ -52,6 +52,8 @@ typedef struct btc_mem_mapper_ {
 //! Use other functions for memory.
 //!
 //! It is not thread-safe. Call it before anything else, because memory has to be freed by the mapper that allocated it.
+//!
+//! It concerns all users of libbtc in the process. So only the application should call it, and never another library.
 LIBBTC_API void btc_mem_set_mapper(const btc_mem_mapper mapper);
 //! Use the functions of the system again.
 LIBBTC_API void btc_mem_set_mapper_default(void);
