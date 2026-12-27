@@ -55,24 +55,23 @@ static bool print_addresses(const char* wif)
 
 ## HD wallets
 
-A wallet needs a new address for each payment. With BIP32, all keys come from a single master key, so one backup is enough. `btc_hdnode_generate` creates a new master key. `btc_hdnode_from_seed` calculates it from a seed, for example from the words of a backup:
+A wallet needs a new address for each payment. With BIP32, all keys come from a single master key, so one backup is enough. `btc_hdnode_generate` creates a new master key, and `btc_hdnode_serialize_private` returns it as a text (xprv) for the backup:
 
-<!-- snippet: examples/hd_wallet.c seed -->
+<!-- snippet: examples/hd_wallet.c master -->
 ```c
-/* The master key of BIP39 words. libbtc has no list of words: it can't create them, and it can't check them. A wallet that
-   doesn't need words can use btc_hdnode_generate */
-static bool master_from_words(const char* words, btc_hdnode* master)
+/* A new master key, as a text (xprv). It is the backup of the whole wallet: whoever knows it can spend everything */
+static btc_error new_master(char* xprv, int xprv_size)
 {
-    static const char* salt = "mnemonic"; /* a passphrase would follow here */
-    uint8_t seed[64];
-    bool ok = btc_pbkdf2_hmac_sha512((const uint8_t*)words, strlen(words), (const uint8_t*)salt, strlen(salt), 2048, seed, sizeof(seed)) &&
-              btc_hdnode_from_seed(seed, sizeof(seed), master);
-    btc_mem_zero(seed, sizeof(seed));
-    return ok;
+    btc_hdnode master;
+    btc_error error = btc_hdnode_generate(&master);
+    if (!error && !btc_hdnode_serialize_private(&master, &btc_chainparams_main, xprv, xprv_size))
+        error = BTC_ERR_BUFFER_TOO_SMALL;
+    btc_mem_zero(&master, sizeof(master));
+    return error;
 }
 ```
 
-**This function doesn't notice a typing error in the words.** It just returns another key. An application has to check the words with the list of BIP39, which libbtc doesn't have.
+`btc_hdnode_deserialize` reads the text again. It has a checksum, which finds typing errors.
 
 A path leads from the master key to an address: `m/84h/0h/0h/0/5`. Wallets agree on its meaning, so that they find the same addresses:
 

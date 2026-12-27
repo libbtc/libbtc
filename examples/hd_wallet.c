@@ -4,7 +4,7 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-/* An HD wallet: one seed for all keys (BIP32), and addresses from the public key of an account */
+/* An HD wallet: one master key for all keys (BIP32), and addresses from the public key of an account */
 
 #include <btc/address.h>
 #include <btc/bip32.h>
@@ -12,27 +12,25 @@
 #include <btc/ecc.h>
 #include <btc/error.h>
 #include <btc/memory.h>
-#include <btc/pbkdf2.h>
 
 #include <stdio.h>
 #include <string.h>
 
-/* the words of the examples in BIP84 and BIP86. Never use them for real bitcoins */
-static const char* EXAMPLE_WORDS = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+/* the master key of the examples in BIP84 and BIP86. Never use it for real bitcoins */
+static const char* EXAMPLE_XPRV = "xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu";
 
-/* [seed] */
-/* The master key of BIP39 words. libbtc has no list of words: it can't create them, and it can't check them. A wallet that
-   doesn't need words can use btc_hdnode_generate */
-static bool master_from_words(const char* words, btc_hdnode* master)
+/* [master] */
+/* A new master key, as a text (xprv). It is the backup of the whole wallet: whoever knows it can spend everything */
+static btc_error new_master(char* xprv, int xprv_size)
 {
-    static const char* salt = "mnemonic"; /* a passphrase would follow here */
-    uint8_t seed[64];
-    bool ok = btc_pbkdf2_hmac_sha512((const uint8_t*)words, strlen(words), (const uint8_t*)salt, strlen(salt), 2048, seed, sizeof(seed)) &&
-              btc_hdnode_from_seed(seed, sizeof(seed), master);
-    btc_mem_zero(seed, sizeof(seed));
-    return ok;
+    btc_hdnode master;
+    btc_error error = btc_hdnode_generate(&master);
+    if (!error && !btc_hdnode_serialize_private(&master, &btc_chainparams_main, xprv, xprv_size))
+        error = BTC_ERR_BUFFER_TOO_SMALL;
+    btc_mem_zero(&master, sizeof(master));
+    return error;
 }
-/* [seed] */
+/* [master] */
 
 /* [account] */
 /* The public key of an account. The path has hardened keys (h), so this needs the private master key */
@@ -83,9 +81,14 @@ static btc_error print_account(const btc_hdnode* master, const char* path, btc_a
 
 int main(void)
 {
+    char xprv[112];
     btc_hdnode master;
-    btc_error error = BTC_ERR_INVALID_KEY;
-    if (btc_ecc_start() && master_from_words(EXAMPLE_WORDS, &master)) {
+    btc_error error = btc_ecc_start() ? new_master(xprv, sizeof(xprv)) : BTC_ERR_INVALID_KEY;
+    btc_mem_zero(xprv, sizeof(xprv));
+
+    if (!error && !btc_hdnode_deserialize(EXAMPLE_XPRV, &btc_chainparams_main, &master))
+        error = BTC_ERR_INVALID_DATA;
+    if (!error) {
         error = print_account(&master, "m/84h/0h/0h", BTC_ADDRESS_P2WPKH);
         if (!error)
             error = print_account(&master, "m/86h/0h/0h", BTC_ADDRESS_P2TR);
