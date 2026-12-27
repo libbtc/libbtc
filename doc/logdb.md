@@ -4,6 +4,8 @@ logdb is the default file format of [the wallet](wallet.md): a file that only gr
 
 This document is complete enough to write another program that reads the files. There is one already, [contrib/logdb.py](../contrib/logdb.py): it prints the content of a file. The code of libbtc is in [logdb.c](../wallet/src/logdb.c), and its interface in [logdb.h](../wallet/src/logdb.h). It isn't a part of the public interface.
 
+**The format can change without notice until the first release of libbtc, and later between releases.** Then this document changes too, but maybe not the version number in the file. See [Changes of the format](wallet.md#changes-of-the-format).
+
 * [The idea](#the-idea)
 * [The format](#the-format), with an [example](#example)
 * [The records of the wallet](#the-records-of-the-wallet)
@@ -64,6 +66,8 @@ A file has at most 1 GB (2^30 bytes).
 The checksums only find accidents. Somebody who can change the file can also calculate new checksums.
 
 ### Versions
+
+These rules apply from one release to the next, see [Changes of the format](wallet.md#changes-of-the-format).
 
 The version only changes if older programs can't read the commits any more. The header of the file stays the same in all versions, so a program can always tell a newer file (`BTC_ERR_NEWER_VERSION`) from a damaged one (`BTC_ERR_INVALID_DATA`). A new type of record doesn't need a new version. The application decides what it does with a type that it doesn't know.
 

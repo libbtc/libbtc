@@ -2,6 +2,8 @@
 
 `libbtc_wallet` receives bitcoins and stores them in a file. **It is experimental, so don't use it for real funds. It can't spend anything yet.**
 
+**The format of the wallet file can change at any time, without notice.** This applies to both formats, logdb and SQLite. libbtc has no release yet, so expect that a newer commit can't open your `wallet.db` any more, and use it at your own risk. See [Changes of the format](#changes-of-the-format).
+
 It has one master key and only one type of address, P2WPKH (`bc1q...`). An application gives it complete blocks, and the wallet keeps the transactions that belong to its keys. It has no networking of its own. [wallet.h](../wallet/include/btc/wallet.h) describes every function.
 
 `bitcoin-wallet` is the program that connects it with the network client of `libbtc_net`. Most people only need this program.
@@ -147,6 +149,17 @@ Only the master key is irreplaceable. The rest can be found again in the blocks.
 * **When it is opened,** the whole file is checked for damage. A file of another network, or of a newer version of the format, is refused and stays as it is.
 * **After an error of the disk,** the wallet goes back to what is in the file, and can still be used. If waiting for the disk has failed, it has to be opened again before it can write.
 * **Backup:** close the wallet, then copy the file. Nobody can spend with an encrypted copy without the password, but everybody can see its addresses and payments. A `wallet.db-journal` next to a SQLite file belongs to a crash. Don't delete it, SQLite needs it to repair the file.
+
+### Changes of the format
+
+Only releases of libbtc give guarantees about the format of the file, for logdb and for SQLite. **There is no release yet, so there are no guarantees at all.**
+
+* **Between releases,** which includes every commit until the first one, both formats can break without notice. There may be no new version number, no error that explains it, and no way to convert the file.
+* **From one release to the next,** a change of a format gets a new version number and a way to upgrade. This starts with the first release. Files from commits between releases aren't covered.
+
+It has already happened: a SQLite file from before the encryption of the master key is refused, see [migration.md](migration.md).
+
+So before you update libbtc, make a backup of the file and write down the commit that you have used. Only this commit is sure to open it. An application can also get the master key with `btc_wallet_get_master_key`, and create a new wallet from it with `btc_wallet_create_from_key`. `bitcoin-wallet` has no command for that yet.
 
 ### Look into the file
 
