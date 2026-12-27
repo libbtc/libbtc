@@ -24,7 +24,7 @@ static void* check(void* ptr)
 {
     if (!ptr) {
         fprintf(stderr, "out of memory\n");
-        abort();
+        exit(EXIT_FAILURE); /* abort could write a core dump that contains private keys */
     }
     return ptr;
 }
