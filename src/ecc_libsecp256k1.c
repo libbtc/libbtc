@@ -157,7 +157,7 @@ bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char*
         return true;
 
     /* no signature is longer, so don't rely on a size that is larger than the buffer */
-    memset(sigder, 0, size < 72 ? size : 72);
+    memset(sigder, 0, size < 70 ? size : 70);
     *outlen = 0;
     return false;
 }

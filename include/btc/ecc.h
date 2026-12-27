@@ -91,7 +91,7 @@ LIBBTC_API bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed
 //! All functions that sign verify the new signature before they return it. One with a calculation error, for example
 //! because of a hardware fault, could reveal the private key.
 //!
-//! @param sigder 70 bytes are always enough, and usually needed. Its first 72 bytes are zeroed if it fails
+//! @param sigder 70 bytes are always enough, and usually needed. They are zeroed if it fails
 //! @param outlen the size of the buffer, it becomes the length of the signature. 0 if it fails
 //! @return false if the private key is invalid, the buffer is too small, or the new signature is wrong
 LIBBTC_API bool btc_ecc_sign(const uint8_t* private_key, const uint256 hash, unsigned char* sigder, size_t* outlen);

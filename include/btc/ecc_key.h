@@ -118,7 +118,7 @@ LIBBTC_API bool btc_pubkey_get_hex(const btc_pubkey* pubkey, char* str, size_t* 
 //! This function and the next two verify the new signature before they return it. One with a calculation error, for
 //! example because of a hardware fault, could reveal the private key.
 //!
-//! @param sigout needs 70 bytes. Its first 72 bytes are zeroed if it fails
+//! @param sigout needs 70 bytes, they are zeroed if it fails
 //! @param outlen the size of sigout. It becomes the length of the signature, or 0 if it fails
 //! @return false if the private key is invalid, the buffer is too small, or the new signature is wrong
 LIBBTC_API bool btc_key_sign_hash(const btc_key* privkey, const uint256 hash, unsigned char* sigout, size_t* outlen);

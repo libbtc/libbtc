@@ -152,8 +152,8 @@ static void check_all(const uint8_t* key, const uint256 hash, bool ecdsa, bool r
     btc_key good_key;
     memcpy(good_key.privkey, key, sizeof(good_key.privkey));
     u_assert_int_eq(btc_key_sign_hash(&good_key, hash, expected, &expected_len), true);
-    len = 72;
-    CHECK_SIGNED(faulty_sign(key, hash, sig, &len), ecdsa, ecdsa ? expected_len : 72, expected);
+    len = 70;
+    CHECK_SIGNED(faulty_sign(key, hash, sig, &len), ecdsa, ecdsa ? expected_len : 70, expected);
     u_assert_int_eq(len, ecdsa ? expected_len : 0);
 
     u_assert_int_eq(btc_key_sign_hash_compact(&good_key, hash, expected, &expected_len), true);
@@ -183,8 +183,8 @@ void test_ecc_faults(void)
 {
     uint8_t key[32];
     uint256 hash;
-    size_t len = 72;
-    uint8_t sig[72];
+    size_t len = 70;
+    uint8_t sig[70];
 
     /* no signature without a context */
     memset(key, 0x11, sizeof(key));
@@ -192,7 +192,7 @@ void test_ecc_faults(void)
     memset(sig, 0xaa, sizeof(sig));
     u_assert_int_eq(faulty_sign(key, hash, sig, &len), false);
     u_assert_int_eq(len, 0);
-    u_assert_int_eq(sig[0] | sig[71], 0);
+    u_assert_int_eq(sig[0] | sig[69], 0);
 
     u_assert_int_eq(faulty_start(), true);
     for (int i = 0; i < 20; i++) {
@@ -221,10 +221,10 @@ void test_ecc_faults(void)
 /* what the functions return if they fail for other reasons */
 void test_ecc_sign_errors(void)
 {
-    static const uint8_t zero[72] = {0};
+    static const uint8_t zero[70] = {0};
     static const uint8_t invalid_key[32] = {0};
     const uint256 hash = {1, 2, 3};
-    uint8_t sig[72];
+    uint8_t sig[70];
     size_t len = sizeof(sig);
     int recid = 1;
     btc_key key;
@@ -235,14 +235,14 @@ void test_ecc_sign_errors(void)
     u_assert_int_eq(len, 0);
     u_assert_mem_eq(sig, zero, sizeof(sig));
 
-    /* never more than the 72 bytes that a signature can have, also if the size is larger */
+    /* never more than the 70 bytes that a signature can have, also if the size is larger */
     uint8_t large[80];
     len = sizeof(large);
     memset(large, 0xaa, sizeof(large));
     u_assert_int_eq(btc_key_sign_hash(&key, hash, large, &len), false);
     u_assert_int_eq(len, 0);
-    u_assert_mem_eq(large, zero, 72);
-    for (size_t i = 72; i < sizeof(large); i++)
+    u_assert_mem_eq(large, zero, 70);
+    for (size_t i = 70; i < sizeof(large); i++)
         u_assert_int_eq(large[i], 0xaa);
 
     len = 64;
