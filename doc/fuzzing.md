@@ -21,7 +21,7 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_tx` | A serialized transaction | |
 | `fuzz_script` | A script | |
 | `fuzz_address` | An address as text, and binary data that gets encoded | |
-| `fuzz_key` | Extended keys, WIF, derivation paths, public keys, ECDSA and Schnorr signatures, key tweaking for Taproot. The first byte selects the test | |
+| `fuzz_key` | Extended keys, WIF, derivation paths, public keys, ECDSA and Schnorr signatures, signed messages, key tweaking for Taproot. The first byte selects the test | |
 | `fuzz_taproot` | A Taproot script tree, as a list of scripts with their depths. The same bytes are also used as a control block | |
 | `fuzz_txbuilder` | A list of calls of the transaction builder: inputs, outputs, change, keys and limits | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
@@ -78,11 +78,11 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 549 files with 117 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 554 files with 117 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 549 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 554 unusual inputs.
 
 Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 

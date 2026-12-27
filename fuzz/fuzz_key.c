@@ -12,6 +12,9 @@
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
+#include <btc/hash.h>
+#include <btc/message.h>
+#include <btc/serialize.h>
 #include <btc/taproot.h>
 
 #include <string.h>
@@ -290,6 +293,90 @@ static void check_recover(const uint8_t* data, size_t size)
     FUZZ_CHECK(btc_pubkey_verify_sig(&pubkey, hash, der, (int)derlen));
 }
 
+/* the signature as text. The library has the same for this length only */
+static void to_base64(const uint8_t* data65, char* text89)
+{
+    static const char chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint8_t data[66] = {0};
+    memcpy(data, data65, 65);
+    for (size_t i = 0; i < 22; i++) {
+        const uint8_t* in = data + 3 * i;
+        text89[4 * i] = chars[in[0] >> 2];
+        text89[4 * i + 1] = chars[(in[0] & 3) << 4 | in[1] >> 4];
+        text89[4 * i + 2] = chars[(in[1] & 15) << 2 | in[2] >> 6];
+        text89[4 * i + 3] = chars[in[2] & 63];
+    }
+    text89[87] = '=';
+    text89[88] = 0;
+}
+
+/* private key and message: sign, verify, and verify something else */
+static void check_message(const uint8_t* data, size_t size)
+{
+    btc_key key;
+    btc_pubkey pubkey;
+    char address[BTC_ADDRESS_MAX_SIZE], signature[BTC_MESSAGE_SIGNATURE_SIZE], message[512];
+    if (size < 33)
+        return;
+    memcpy(key.privkey, data, 32);
+    const size_t len = size - 32;
+    memcpy(message, data + 32, len);
+
+    const bool valid = btc_privkey_is_valid(&key);
+    FUZZ_CHECK(btc_message_sign(&key, message, len, signature, sizeof(signature)) == (valid ? BTC_OK : BTC_ERR_INVALID_KEY));
+    FUZZ_CHECK(strlen(signature) == (valid ? 88 : 0));
+    if (!valid)
+        return;
+    FUZZ_CHECK(btc_pubkey_from_key(&key, &pubkey) && btc_pubkey_getaddr_p2pkh(&pubkey, chains[0], address));
+    FUZZ_CHECK(btc_message_verify(address, chains[0], signature, message, len));
+    FUZZ_CHECK(!btc_message_verify(address, chains[0], signature, message, len - 1));
+    message[data[0] % len] ^= 1;
+    FUZZ_CHECK(!btc_message_verify(address, chains[0], signature, message, len));
+}
+
+/* a signature with its header, and a message: if a key can be recovered, the signature belongs to its address */
+static void check_message_signature(const uint8_t* data, size_t size)
+{
+    btc_pubkey pubkey;
+    uint256 hash;
+    char address[BTC_ADDRESS_MAX_SIZE], signature[BTC_MESSAGE_SIGNATURE_SIZE];
+    if (size < 65)
+        return;
+    const char* message = (const char*)data + 65;
+    const size_t len = size - 65;
+
+    /* the hash again, with other functions */
+    cstring* s = cstr_new_sz(0);
+    ser_str(s, "Bitcoin Signed Message:\n", 100);
+    ser_varlen(s, len);
+    ser_bytes(s, message, len);
+    btc_hash((const uint8_t*)s->str, s->len, hash);
+    cstr_free(s, true);
+
+    to_base64(data, signature);
+    const int header = (data[0] + 256 - 27) % 8;
+    const bool recovered = btc_key_sign_recover_pubkey(data + 1, hash, header % 4, &pubkey);
+    if (!recovered) {
+        FUZZ_CHECK(!btc_message_verify("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", chains[0], signature, message, len));
+        return;
+    }
+    char other_address[BTC_ADDRESS_MAX_SIZE];
+    FUZZ_CHECK(btc_pubkey_getaddr_p2pkh(&pubkey, chains[0], address));
+    FUZZ_CHECK(btc_ecc_pubkey_decompress(pubkey.pubkey, pubkey.pubkey));
+    pubkey.compressed = false;
+    FUZZ_CHECK(btc_pubkey_is_valid(&pubkey) && btc_pubkey_getaddr_p2pkh(&pubkey, chains[0], other_address));
+    FUZZ_CHECK(btc_message_verify(address, chains[0], signature, message, len) == (header >= 4));
+    FUZZ_CHECK(btc_message_verify(other_address, chains[0], signature, message, len) == (header < 4));
+
+    /* there is only one text for each signature */
+    const char* valid_address = header >= 4 ? address : other_address;
+    signature[86]++;
+    FUZZ_CHECK(!btc_message_verify(valid_address, chains[0], signature, message, len));
+    signature[86]--;
+    signature[87] = 'A';
+    FUZZ_CHECK(!btc_message_verify(valid_address, chains[0], signature, message, len));
+}
+
 int LLVMFuzzerInitialize(int* argc, char*** argv)
 {
     (void)argc;
@@ -318,6 +405,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     case 6: check_der(data, size); break;
     case 7: check_recover(data, size); break;
     case 8: check_taproot(data, size); break;
+    case 9: check_message(data, size); break;
+    case 10: check_message_signature(data, size); break;
     }
     return 0;
 }

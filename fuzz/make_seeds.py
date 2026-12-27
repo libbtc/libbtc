@@ -156,6 +156,9 @@ XPUB = h("0488b21e") + b"\1" + h("01020304") + h("80000001") + CHAINCODE + h(G)
 XPRV = h("0488ade4") + b"\0" * 9 + CHAINCODE + b"\0" + ONE
 MESSAGE = hashlib.sha256(b"message").digest()
 ORDER = h("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+# "I agree", signed with the private key 1: header, R, S and the message
+SIGNED_MESSAGE = h("1f3b6a7895e53e24076d42a1d52849bb3127337c2d422d9594426ceaf420bfb182"
+                   "38d417f218e9fa1d1fc7f1e098aedda8f200908d9734e6ca14806fd9dd447ecc") + b"I agree"
 keys = {
     "xpub": b"\x00" + base58check(XPUB),
     "xprv": b"\x00" + base58check(XPRV),
@@ -186,6 +189,11 @@ keys = {
     "taproot-invalid-key": b"\x08" + ORDER + MESSAGE + CHAINCODE,
     "taproot-invalid-tweak": b"\x08" + ONE + MESSAGE + ORDER,
     "taproot-result-zero": b"\x08" + ONE + MESSAGE + ORDER[:-1] + b"\x40",
+    "message": b"\x09" + ONE + b"I agree",
+    "message-invalid-key": b"\x09" + ORDER + b"I agree",
+    "message-signature": b"\x0a" + SIGNED_MESSAGE,
+    "message-signature-uncompressed": b"\x0a" + bytes([SIGNED_MESSAGE[0] - 4]) + SIGNED_MESSAGE[1:],
+    "message-signature-no-key": b"\x0a" + bytes([31]) + b"\xff" * 64 + b"I agree",
 }
 
 # ---- script trees ----
