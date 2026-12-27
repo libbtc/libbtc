@@ -50,9 +50,13 @@ def run_commands(tool, commands):
             print("ERROR during %s %s: exit code %d, expected %d" % (tool, args, retcode, expected))
             sys.exit(1)
 
+# arguments with spaces have to be a list
+def split_args(args):
+    return args.split() if isinstance(args, str) else args
+
 # checks single lines of the output
 def check_output(tool, args, lines):
-    result = run(tool_command(tool) + args.split(), stdout=PIPE, universal_newlines=True)
+    result = run(tool_command(tool) + split_args(args), stdout=PIPE, universal_newlines=True)
     missing = [line for line in lines if line not in result.stdout.splitlines()]
     if result.returncode != 0 or missing:
         print("ERROR during %s %s: exit code %d, missing in the output: %s" % (tool, args, result.returncode, missing))
@@ -60,7 +64,7 @@ def check_output(tool, args, lines):
 
 # exit code 1, with this error message
 def check_error(tool, args, message):
-    result = run(tool_command(tool) + args.split(), stdout=PIPE, universal_newlines=True)
+    result = run(tool_command(tool) + split_args(args), stdout=PIPE, universal_newlines=True)
     if result.returncode != 1 or "Error: " + message not in result.stdout:
         print("ERROR during %s %s: exit code %d, wrong error message: %s" % (tool, args, result.returncode, result.stdout))
         sys.exit(1)
@@ -106,6 +110,50 @@ def test_sign_segwit():
     check_error("bitcointool", script + "51 -h 4" + key, "No signature created") # undefined hash type
     if sys.platform != "win32": # there, a command line can only have 32,767 characters
         check_error("bitcointool", "-c sign -s 51 -x " + "00" * (50 * 1024 + 1), "tx too large")
+
+# the vectors are from Bitcoin Core: util_tests.cpp and rpc_signmessagewithprivkey.py
+def test_messages():
+    wif = private_key_wif("d97f5108f11cda6eeebaaa420fef0726b1f898060b98489fa3098463c0032866")
+    address, message = "15CRxFdyRpGZLW9w8HnHvVduizdL5jKNbs", "Trust no one"
+    signature = "IPojfrX2dfPnH26UegfbGQQLrdK844DlHq5157/P6h57WyuS/Qsl+h/WSVGDF4MUi4rWSswW38oimDYfNNUBUOk="
+    test_wif, test_address, test_message = "cUeKHd5orzT3mz8P9pxyREHfsWtVfgsfDjiZZBcjUBAaGk1BTj7N", "mpLQjfK79b7CCV4VMJWEWAj5Mpx8Up5zxB", "This is just a test message"
+    test_signature = "INbVnW4e6PeRmsv2Qgu8NuopvrVjkcxob+sX8OcZG0SALhWybUjzMLPdAsXI46YZGb0KQTRii+wWIQzRpG/U+S0="
+
+    def sign(wif, message, *options):
+        return ["-c", "signmessage", "-p", wif, "--message", message] + list(options)
+
+    def verify(address, signature, message, *options):
+        return ["-c", "verifymessage", "--address", address, "--signature", signature, "--message", message] + list(options)
+
+    valid = ["The signature is valid"]
+    check_output("bitcointool", sign(wif, message), ["address: " + address, "signature: " + signature])
+    check_output("bitcointool", verify(address, signature, message), valid)
+    check_output("bitcointool", verify("11canuhp9X2NocwCq7xNrQYTmUgZAnLK3", "IIcaIENoYW5jZWxsb3Igb24gYnJpbmsgb2Ygc2Vjb25kIGJhaWxvdXQgZm9yIGJhbmtzIAaHRtbCeDZINyavx14=", "Trust me"), valid)
+    for network in ("--testnet", "--regtest"):
+        check_output("bitcointool", sign(test_wif, test_message, network), ["address: " + test_address, "signature: " + test_signature])
+        check_output("bitcointool", verify(test_address, test_signature, test_message, network), valid)
+
+    wrong_signature = "The signature is not valid for this address and message"
+    for wrong in ("", message + " ", " " + message, message + "\n", message.lower(), test_message):
+        check_error("bitcointool", verify(address, signature, wrong), wrong_signature)
+    for wrong in ("", "x", signature[:-1], signature + "=", signature + "\n", signature.lower(), test_signature):
+        check_error("bitcointool", verify(address, wrong, message), wrong_signature)
+    check_error("bitcointool", verify("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", signature, message), wrong_signature)
+    for wrong in ("", "x", address[:-1], test_address):
+        check_error("bitcointool", verify(wrong, signature, message), "Invalid address")
+    for wrong in ("3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "bc1pmfr3p9j00pfxjh0zmgp99y8zftmd3s5pmedqhyptwy6lm87hf5sspknck9"):
+        check_error("bitcointool", verify(wrong, signature, message), "Only P2PKH addresses")
+    check_error("bitcointool", sign(test_wif, message), "Invalid wif privkey")
+    check_error("bitcointool", sign("L" * 52, message), "Invalid wif privkey")
+
+    # an empty message is valid, a missing one isn't
+    result = run(tool_command("bitcointool") + sign(wif, ""), stdout=PIPE, universal_newlines=True).stdout
+    check_output("bitcointool", verify(address, re.search("^signature: (.*)$", result, re.M).group(1), ""), valid)
+    check_error("bitcointool", sign(wif, message)[:4], "Missing private key or message")
+    check_error("bitcointool", ["-c", "signmessage", "--message", message], "Missing private key or message")
+    complete = verify(address, signature, message)
+    for i in (2, 4, 6):
+        check_error("bitcointool", complete[:i] + complete[i + 2:], "Missing address, signature or message")
 
 # the transaction of BIP341, with Taproot and other inputs
 def test_sign_taproot():
@@ -316,6 +364,7 @@ def main():
     test_create_and_decode()
     test_sign_segwit()
     test_sign_taproot()
+    test_messages()
 
 if __name__ == "__main__":
     main()

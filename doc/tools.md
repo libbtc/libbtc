@@ -125,6 +125,22 @@ This spends an output of the Taproot address above. It also works for P2PKH, P2W
 * An output with scripts can't be spent this way, because the tool can't know them. Applications can do it, see [taproot.md](taproot.md#scripts).
 * **Other users of the computer may see a private key on the command line**, and the shell stores it in its history. Don't do this with keys that matter.
 
+### Sign a message
+
+    ./bitcointool -command signmessage -message "Trust no one" -privkey KwmAqzEiP7nJbQi6ofQywSEad4j5b9BXDJvyypQDDLSvrV6wACG8
+    > address: 1N5ZkjyabcZLLHMweJrSkn3qedsPGzAx9m
+    > signature: H4Zymw4ac7KqQbI7qbwj5bP91LaOdv02RprTmPVHOD19epMUs5AEvw+NUQpa8nm6iBxMiAREx5O6iFzeTYDlWic=
+
+This is the same signature that `signmessagewithprivkey` of Bitcoin Core creates. It belongs to the P2PKH address of the key (`1...`), because this format doesn't exist for other types of addresses. [Sign a message](keys-and-addresses.md#sign-a-message) explains what a signature proves, and what it doesn't.
+
+### Verify a signed message
+
+    ./bitcointool -command verifymessage -address 1N5ZkjyabcZLLHMweJrSkn3qedsPGzAx9m -signature H4Zymw4ac7KqQbI7qbwj5bP91LaOdv02RprTmPVHOD19epMUs5AEvw+NUQpa8nm6iBxMiAREx5O6iFzeTYDlWic= -message "Trust no one"
+    > The signature is valid
+
+* The result is the same as that of `verifymessage` in Bitcoin Core. If the signature isn't valid, the tool prints an error and the exit code is 1.
+* The message has to be exactly the same, including spaces and line breaks. On Windows, the command line can change characters that aren't ASCII, so another program would sign different bytes.
+
 Add `--testnet` or `--regtest` to any command to use that network.
 
 ## bitcoin-send-tx

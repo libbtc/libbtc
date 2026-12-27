@@ -32,6 +32,7 @@
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
 #include <btc/memory.h>
+#include <btc/message.h>
 #include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/tx.h>
@@ -50,6 +51,9 @@
 enum {
     OPT_INPUTS = 256,
     OPT_OUTPUTS,
+    OPT_MESSAGE,
+    OPT_ADDRESS,
+    OPT_SIGNATURE,
     OPT_HELP
 };
 
@@ -72,6 +76,9 @@ static struct option long_options[] =
         {"prevouts", required_argument, NULL, 'o'},
         {"inputs", required_argument, NULL, OPT_INPUTS},
         {"outputs", required_argument, NULL, OPT_OUTPUTS},
+        {"message", required_argument, NULL, OPT_MESSAGE},
+        {"address", required_argument, NULL, OPT_ADDRESS},
+        {"signature", required_argument, NULL, OPT_SIGNATURE},
         {"help", no_argument, NULL, OPT_HELP},
         {NULL, 0, NULL, 0}};
 
@@ -593,6 +600,47 @@ static bool derive_and_print(const btc_chainparams* chain, const char* extkey, c
     return ok;
 }
 
+/* returns an error, or NULL */
+static const char* signmessage_command(const btc_chainparams* chain, char* wif, const char* message)
+{
+    btc_key key;
+    btc_pubkey pubkey;
+    char address[BTC_ADDRESS_MAX_SIZE], signature[BTC_MESSAGE_SIGNATURE_SIZE];
+
+    btc_privkey_init(&key);
+    const bool key_ok = btc_privkey_decode_wif(wif, chain, &key);
+    const bool ok = key_ok &&
+                    btc_pubkey_from_key(&key, &pubkey) &&
+                    btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2PKH, chain, address, sizeof(address)) == BTC_OK &&
+                    btc_message_sign(&key, message, strlen(message), signature, sizeof(signature)) == BTC_OK;
+    btc_privkey_cleanse(&key);
+    btc_mem_zero(wif, strlen(wif)); /* see pubfrompriv_command */
+    if (!key_ok)
+        return "Invalid wif privkey";
+    if (!ok)
+        return "No signature created";
+    printf("address: %s\n", address);
+    printf("signature: %s\n", signature);
+    return NULL;
+}
+
+/* returns an error, or NULL if the signature is valid */
+static const char* verifymessage_command(const btc_chainparams* chain, const char* address, const char* signature, const char* message)
+{
+    cstring* script = cstr_new_sz(34);
+    const btc_error address_error = btc_address_to_script(address, chain, script);
+    const bool is_p2pkh = btc_script_classify(script, NULL) == BTC_TX_PUBKEYHASH;
+    cstr_free(script, true);
+    if (address_error)
+        return "Invalid address, or an address of another network";
+    if (!is_p2pkh)
+        return "Only P2PKH addresses can sign messages";
+    if (!btc_message_verify(address, chain, signature, message, strlen(message)))
+        return "The signature is not valid for this address and message";
+    printf("The signature is valid\n");
+    return NULL;
+}
+
 int main(int argc, char* argv[])
 {
     int long_index = 0;
@@ -611,6 +659,9 @@ int main(int argc, char* argv[])
     char* prevouts = 0;
     char* inputs = 0;
     char* outputs = 0;
+    char* message = 0;
+    char* address = 0;
+    char* signature = 0;
     bool help = false;
     const btc_chainparams* chain = &btc_chainparams_main;
 
@@ -686,6 +737,15 @@ int main(int argc, char* argv[])
             break;
         case OPT_OUTPUTS:
             outputs = optarg;
+            break;
+        case OPT_MESSAGE:
+            message = optarg;
+            break;
+        case OPT_ADDRESS:
+            address = optarg;
+            break;
+        case OPT_SIGNATURE:
+            signature = optarg;
             break;
         default:
             /* getopt has already printed what is wrong */
@@ -815,6 +875,14 @@ int main(int argc, char* argv[])
     } else if (strcmp(cmd, "decodetx") == 0) {
         if (!decodetx_command(txhex))
             return 1;
+    } else if (strcmp(cmd, "signmessage") == 0) {
+        if (!pkey || !message)
+            return showError("Missing private key or message (use -p and --message)");
+        error = signmessage_command(chain, pkey, message);
+    } else if (strcmp(cmd, "verifymessage") == 0) {
+        if (!address || !signature || !message)
+            return showError("Missing address, signature or message (use --address, --signature and --message)");
+        error = verifymessage_command(chain, address, signature, message);
     } else if (strcmp(cmd, "comp2der") == 0) {
         if (!scripthex || strlen(scripthex) != 128) {
             return showError("Missing signature or invalid length (use hex, 128 chars == 64 bytes)\n");

@@ -27,6 +27,8 @@ typedef struct {
 #define KEY "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
 #define PUBKEY "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 #define ADDRESS "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+#define P2PKH_ADDRESS "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
+#define SIGNATURE "HztqeJXlPiQHbUKh1ShJuzEnM3wtQi2VlEJs6vQgv7GCONQX8hjp+h0fx/HgmK7dqPIAkI2XNObKFIBv2d1Efsw="
 #define XPRV "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
 #define TXID "201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201"
 #define TX "02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000ffffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000"
@@ -98,6 +100,23 @@ static const help_entry entries[] = {
     {"comp2der", "Convert an ECDSA signature from compact to DER", "-s HEX",
      "  -s, --scripthex HEX    the signature (64 bytes)\n",
      "bitcointool -c comp2der -s \\\n    47ac8e878352d3ebbde1c94ce3a10d057c24175747116f8288e5d794d12d482f217f36a485cae903c713331d877c1f64677e3622ad4010726870540656fe9dcb"},
+
+    {NULL, "Messages", NULL, NULL, NULL},
+    {"signmessage", "Sign a text with a private key", "-p WIF --message TEXT",
+     "  -p, --privkey WIF      the private key\n"
+     "  --message TEXT         the text. Every character counts, also spaces\n"
+     "\n"
+     "Prints the signature and the address that it belongs to. Bitcoin Core can verify\n"
+     "it (verifymessage). This format only exists for P2PKH addresses (1...).\n"
+     "Never sign a text that you don't understand.\n",
+     "bitcointool -c signmessage --message \"I agree\" \\\n    -p " KEY},
+    {"verifymessage", "Check the signature of a text", "OPTIONS",
+     "  --address ADDRESS      the P2PKH address (1...) of the signer\n"
+     "  --signature TEXT       the signature, as signmessage prints it (Base64)\n"
+     "  --message TEXT         the text, exactly as it was signed\n"
+     "\n"
+     "The exit code is 0 if the signature is valid, otherwise 1.\n",
+     "bitcointool -c verifymessage --message \"I agree\" \\\n    --address " P2PKH_ADDRESS " \\\n    --signature " SIGNATURE},
 };
 
 #define ENTRIES (sizeof(entries) / sizeof(entries[0]))
