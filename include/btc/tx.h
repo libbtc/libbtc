@@ -189,11 +189,12 @@ LIBBTC_API btc_error btc_txid_from_hex(const char* hex, uint256 txid_out);
 //!   witness script for P2WSH. For P2WPKH, it is the P2PKH script of the same key hash
 //! @param in_num the index of the input
 //! @param hashtype SIGHASH_ALL, SIGHASH_NONE or SIGHASH_SINGLE, alone or together with SIGHASH_ANYONECANPAY. Other values
-//!   work too, because old blocks contain them, but nodes don't relay such signatures any more
+//!   except for 0 work too, because old blocks contain them, but nodes don't relay such signatures any more
 //! @param amount the value of the spent output. Not used by SIGVERSION_BASE, whose signatures don't commit to it
 //! @param hash zeroed if it fails
-//! @return false if there is no such input, or for SIGHASH_DEFAULT, which only exists for Taproot. For SIGVERSION_BASE
-//!   also if the script is malformed, or for SIGHASH_SINGLE without an output at the same index
+//! @return false if there is no such input, or for SIGHASH_DEFAULT. This type only exists for Taproot, so it is almost
+//!   always a mistake here. A few old transactions have a signature with it, these can't be verified. For
+//!   SIGVERSION_BASE also false if the script is malformed, or for SIGHASH_SINGLE without an output at the same index
 LIBBTC_API bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint256 hash);
 
 //! The part of the signature hashes that is the same for all inputs, for Taproot (BIP341) and SegWit version 0 (BIP143).
