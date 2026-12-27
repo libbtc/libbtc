@@ -91,6 +91,13 @@ LIBBTC_API bool btc_ecc_verify_privatekey(const uint8_t* private_key);
 //! @param compressed true: 33 bytes, false: 65 bytes
 LIBBTC_API bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed);
 
+//! Convert a compressed public key to the uncompressed format. Old addresses can contain the hash of this one.
+//!
+//! @param public_key 33 bytes
+//! @param public_key_out needs 65 bytes. Can be the same buffer as public_key. Zeroed if it fails
+//! @return false if the key isn't valid
+LIBBTC_API bool btc_ecc_pubkey_decompress(const uint8_t* public_key, uint8_t* public_key_out);
+
 //! Create an ECDSA signature in the DER format. Needs btc_ecc_start().
 //!
 //! The same key and hash always give the same signature (RFC 6979). It has a low S, as nodes require, and a low R, which

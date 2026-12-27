@@ -126,6 +126,18 @@ bool btc_ecc_verify_pubkey(const uint8_t* public_key, bool compressed)
     return true;
 }
 
+bool btc_ecc_pubkey_decompress(const uint8_t* public_key, uint8_t* public_key_out)
+{
+    size_t out = BTC_ECKEY_UNCOMPRESSED_LENGTH;
+    secp256k1_pubkey pubkey;
+    if (secp256k1_ec_pubkey_parse(ctx_or_static(), &pubkey, public_key, BTC_ECKEY_COMPRESSED_LENGTH) &&
+        secp256k1_ec_pubkey_serialize(ctx_or_static(), public_key_out, &out, &pubkey, SECP256K1_EC_UNCOMPRESSED))
+        return true;
+
+    memset(public_key_out, 0, BTC_ECKEY_UNCOMPRESSED_LENGTH);
+    return false;
+}
+
 /* the first byte of R in DER is 0 if its highest bit is set, so R needs 33 bytes then */
 static bool has_low_r(const secp256k1_ecdsa_signature* sig)
 {

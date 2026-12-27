@@ -75,6 +75,7 @@ extern void test_hdnode_generate(void);
 extern void test_ecc(void);
 extern void test_ecc_faults(void);
 extern void test_ecc_low_r(void);
+extern void test_ecc_pubkey_decompress(void);
 extern void test_ecc_sign_errors(void);
 extern void test_vector(void);
 extern void test_vector_empty(void);
@@ -210,6 +211,7 @@ int main(void)
     u_run_test(test_ecc);
     u_run_test(test_ecc_faults);
     u_run_test(test_ecc_low_r);
+    u_run_test(test_ecc_pubkey_decompress);
     u_run_test(test_ecc_sign_errors);
     u_run_test(test_vector);
     u_run_test(test_vector_empty);

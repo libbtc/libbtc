@@ -114,6 +114,7 @@ static int faulty_ec_pubkey_create(const secp256k1_context* ctx, secp256k1_pubke
 #define btc_ecc_public_key_tweak_add faulty_public_key_tweak_add
 #define btc_ecc_verify_privatekey faulty_verify_privatekey
 #define btc_ecc_verify_pubkey faulty_verify_pubkey
+#define btc_ecc_pubkey_decompress faulty_pubkey_decompress
 #define btc_ecc_sign faulty_sign
 #define btc_ecc_sign_compact faulty_sign_compact
 #define btc_ecc_sign_compact_recoverable faulty_sign_compact_recoverable

@@ -62,6 +62,65 @@ void test_ecc(void)
     u_assert_int_eq(memcmp(sig, sigder, sigderlen), 0);
 }
 
+void test_ecc_pubkey_decompress(void)
+{
+    static const uint8_t zero[65] = {0};
+    uint8_t compressed[33], uncompressed[65], result[66];
+    size_t len;
+
+    /* the public key of the private key 1 has an even Y. The other point with this X has the Y p - Y */
+    memcpy(uncompressed, u_hex_to_uint8("0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"), 65);
+    memcpy(compressed, uncompressed, 33);
+    compressed[0] = 2;
+    memset(result, 0xaa, sizeof(result));
+    u_assert_int_eq(btc_ecc_pubkey_decompress(compressed, result), true);
+    u_assert_mem_eq(result, uncompressed, 65);
+    u_assert_int_eq(result[65], 0xaa);
+    memcpy(uncompressed + 33, u_hex_to_uint8("b7c52588d95c3b9aa25b0403f1eef75702e84bb7597aabe663b82f6f04ef2777"), 32);
+    compressed[0] = 3;
+    u_assert_int_eq(btc_ecc_pubkey_decompress(compressed, result), true);
+    u_assert_mem_eq(result, uncompressed, 65);
+
+    /* in the same buffer */
+    memcpy(result, compressed, 33);
+    u_assert_int_eq(btc_ecc_pubkey_decompress(result, result), true);
+    u_assert_mem_eq(result, uncompressed, 65);
+
+    /* the same as directly from the private key */
+    bool odd = false, even = false;
+    for (int i = 0; i < 100 || !odd || !even; i++) {
+        btc_key key;
+        u_assert_int_eq(btc_privkey_gen(&key), true);
+        len = sizeof(compressed);
+        u_assert_int_eq(btc_ecc_get_pubkey(key.privkey, compressed, &len, true), true);
+        len = sizeof(uncompressed);
+        u_assert_int_eq(btc_ecc_get_pubkey(key.privkey, uncompressed, &len, false), true);
+        u_assert_int_eq(btc_ecc_pubkey_decompress(compressed, result), true);
+        u_assert_mem_eq(result, uncompressed, 65);
+        odd = odd || compressed[0] == 3;
+        even = even || compressed[0] == 2;
+    }
+
+    /* a wrong first byte, also that of an uncompressed key */
+    static const uint8_t wrong[] = {0, 1, 4, 5, 6, 7, 0xff};
+    for (size_t i = 0; i < sizeof(wrong); i++) {
+        compressed[0] = wrong[i];
+        memset(result, 0xaa, sizeof(result));
+        u_assert_int_eq(btc_ecc_pubkey_decompress(compressed, result), false);
+        u_assert_mem_eq(result, zero, 65);
+        u_assert_int_eq(result[65], 0xaa);
+    }
+
+    /* no point has the X 5, and an X can't be larger than the field */
+    memset(compressed, 0, sizeof(compressed));
+    compressed[0] = 2;
+    compressed[32] = 5;
+    u_assert_int_eq(btc_ecc_pubkey_decompress(compressed, result), false);
+    memset(compressed + 1, 0xff, 32);
+    u_assert_int_eq(btc_ecc_pubkey_decompress(compressed, result), false);
+    u_assert_mem_eq(result, zero, 65);
+}
+
 /* The first two are from Bitcoin Core (key_tests.cpp). The others were calculated with a small program in
    Python that only uses the formulas of RFC 6979 and ECDSA, and the rule of Bitcoin Core: as long as the
    first bit of R is set, sign again with a counter as the additional data for the nonce. */
