@@ -45,14 +45,17 @@ libbtc doesn't execute scripts, so its own tests can't prove that a transaction 
 ```
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_builder.py build
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_message.py build
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.py build
 ```
 
 `regtest_builder.py` does the same with 84 transactions of the transaction builder, 60 of them random. The node also has to calculate the same fee, a size that isn't larger than the one of the builder, and the same dust limits.
 
+`regtest_message.py` compares [signed messages](keys-and-addresses.md#sign-a-message) and uses `bitcointool` for it. libbtc and Bitcoin Core have to create the same signatures for random keys and messages. For 1,800 more signatures, most of them damaged, both have to give the same answer. Among them are all values of the first byte, and signatures of uncompressed keys.
+
 `regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core, and print the same type, path and received amount for each address.
 
-The first two take a few seconds, the last one about a minute. They aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
+The first three take a few seconds, the last one about a minute. They aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
 
 ## Walkthrough with Bitcoin Core
 

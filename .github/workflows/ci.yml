@@ -370,8 +370,8 @@ jobs:
       - name: Tests
         run: ctest --test-dir build -V --timeout 600
 
-  # Bitcoin Core has to accept and mine the transactions that libbtc creates, and the wallet has to find
-  # the same coins
+  # Bitcoin Core has to accept and mine the transactions that libbtc creates, the wallet has to find the
+  # same coins, and signed messages have to be the same
   regtest:
     name: Transactions with Bitcoin Core
     runs-on: ubuntu-latest
@@ -395,14 +395,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libevent-dev
-          cmake -S . -B build -DWITH_TOOLS=OFF -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
-          cmake --build build -j 4 --target regtest_helper regtest_builder_helper bitcoin-wallet
+          cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+          cmake --build build -j 4 --target regtest_helper regtest_builder_helper bitcointool bitcoin-wallet
 
       - name: Spend Taproot outputs
         run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_taproot.py build
 
       - name: Transactions of the builder
         run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_builder.py build
+
+      - name: Signed messages
+        run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_message.py build
 
       - name: Wallet
         run: BITCOIND=$CORE/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.py build
