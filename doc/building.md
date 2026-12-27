@@ -96,7 +96,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `WITH_SHA256_HW`    | `ON`             | Use the SHA256 instructions of arm64 and x86_64 CPUs, detected at runtime |
 | `WITH_FORTIFY`      | `ON`             | Use `_FORTIFY_SOURCE` in optimized builds (not on Windows)          |
 
-The `small` profile is made for devices with little memory. It gives the same results, but on a desktop CPU it needs about 40% more time to verify and 50% more to sign:
+The `small` profile is made for devices with little memory. It gives the same results, but on a desktop CPU it needs about 45% more time to verify and 55% more to sign:
 
 ```
 cmake -S . -B build-small -DLIBBTC_PROFILE=small

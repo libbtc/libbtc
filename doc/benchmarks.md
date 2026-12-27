@@ -6,13 +6,14 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.40 MB** of code and constants, or about **160 KB** in the `small` profile ([partly calculated](#size)). A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
-* 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
-* The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 42% and signing 47% longer.
-* An ECDSA signature needs about 2.1 KB of stack, verifying one about 5.2 KB. Signing a transaction with one input takes 2.8 KB of stack and 0.8 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot. Tweaking the key and verifying the new signature need as much stack there as verifying an ECDSA signature.
-* Compared with libwally-core, elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58 and at the hash for legacy inputs, and slower at reading and writing transactions, because it allocates memory in many small pieces. On Ryzen, signing a complete transaction takes 6% to 11% longer with SegWit or a few legacy inputs, and 33% to 35% longer with Taproot, where libbtc calculates the public key more often than necessary. With 100 legacy inputs, or 100 SegWit inputs without a cache, libbtc is faster (6% and 8%).
+* The core library has **1.41 MB** of code and constants, or **160 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
+* 75% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
+* The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 44% and signing 55% longer.
+* On Ryzen, an ECDSA signature takes 62 µs, and verifying one 24 µs. Calculating the signature is only [a part of it](#what-we-learned): libbtc tries again until R is low, and verifies the result.
+* Creating or verifying an ECDSA signature needs about 5.4 KB of stack. Signing a transaction with one input takes 6.3 KB of stack and 0.9 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot.
+* Compared with libwally-core, the single elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58 and at the hash for legacy inputs, and slower at reading and writing transactions, because it allocates memory in many small pieces. On Ryzen, signing a complete transaction with ECDSA takes 2.1 to 2.8 times as long, because libwally does neither of the two additional steps by default. With Taproot, it takes 29% to 30% longer, because libbtc calculates the public key more often than necessary.
 
-The numbers of libbtc are from 2026-12-23, version 0.1 (development version) with libsecp256k1 v0.8.0. The ones of libwally-core and Bitcoin Core, and the tables for the window sizes, are from 2026-12-21.
+The numbers of libbtc are from 2026-12-27, version 0.1 (development version) with libsecp256k1 v0.8.0. The ones of libwally-core and Bitcoin Core, and the tables for the window sizes, are from 2026-12-21.
 
 | Name in this document | CPU | System | Compiler |
 |---|---|---|---|
@@ -66,7 +67,7 @@ Time of one ECDSA verification (Ryzen, `-O2`, signing table 86 KiB):
 | 14 | 512 KiB | 24.2 | +1% |
 | **15 (`fast`)** | 1 MiB | 23.9 | |
 
-And one ECDSA signature, by the size of the signing table:
+And one ECDSA signature, by the size of the signing table. This is a single attempt, and the signature isn't verified:
 
 | `ECMULT_GEN_KB` | µs | Compared with 86 |
 |---|---|---|
@@ -85,23 +86,16 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | Part | `fast` | `small` |
 |---|---|---|
 | libsecp256k1, tables | 1,136,640 | 2,560 |
-| libsecp256k1, code | 149,309 | 55,287 |
-| Hashes (SHA256, SHA512, RIPEMD160, HMAC) | 39,164 | 37,362 |
-| Keys and addresses | 24,709 | 22,056 |
-| Transactions, scripts, blocks | 23,151 | 19,516 |
-| Containers, memory, random numbers, utilities | 6,851 | 5,741 |
-| Taproot | 2,468 | 2,267 |
-| **`libbtc.a`, constant** | **1,382,292** | **144,789** |
-| `libbtc.a`, static RAM | 4,912 | 4,944 |
-| **Program that signs, constant** | **1,327,343** | **103,489** |
-| Program that signs, static RAM | 1,056 | 1,088 |
-
-Four things have changed since this measurement, and none of the numbers in this section was measured again on Linux:
-
-* **AES was removed.** The table is already without it. The numbers for `libbtc.a` in the next two sections still contain about 5 KB of it.
-* **The transaction builder, `address.h` and the other functions for complete tasks were added.** They aren't in the table. On macOS arm64, they make the `small` library 7.5 KB larger. The summary adds this to the number above, so 145 KB become about 152 KB. A program that doesn't use these functions doesn't get larger.
-* **The functions with static hex buffers were removed.** The library needs 4 KB less static RAM. For Linux with clang 22 (cross-compiled), it went from 4,488 to 392 bytes in the `fast` profile, and from 4,512 to 416 in the `small` one. The constant part changed by less than 0.2%.
-* **ChaCha20-Poly1305, scrypt and PBKDF2 were added.** With the same compiler, they make the library 9.4 KB larger in the `fast` profile, and 7.5 KB in the `small` one. The summary adds this too. Here as well, a program that doesn't use them doesn't get larger.
+| libsecp256k1, code | 149,584 | 55,307 |
+| Hashes and encryption (SHA256, SHA512, RIPEMD160, HMAC, ChaCha20-Poly1305, scrypt, PBKDF2) | 50,412 | 44,432 |
+| Keys and addresses | 26,397 | 23,068 |
+| Transactions, scripts, blocks | 31,904 | 25,923 |
+| Containers, memory, random numbers, utilities | 7,288 | 6,035 |
+| Taproot | 2,820 | 2,601 |
+| **`libbtc.a`, constant** | **1,405,045** | **159,926** |
+| `libbtc.a`, static RAM | 336 | 368 |
+| **Program that signs, constant** | **1,333,388** | **105,794** |
+| Program that signs, static RAM | 1,072 | 1,104 |
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
 
@@ -113,18 +107,18 @@ A linker takes whole object files from a static library. One used function in `u
 
 | `bitcointool`, Linux | without | with |
 |---|---|---|
-| `fast` | 1,407,293 | 1,375,222 |
-| `small` | 165,179 | 140,906 |
+| `fast` | 1,419,954 | 1,393,130 |
+| `small` | 175,488 | 154,431 |
 
 ### Other influences
 
 | Variant | `libbtc.a`, constant |
 |---|---|
-| `small` | 150,161 |
-| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 147,717 |
-| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default. CMake sets the second one on Linux since then | 152,309 |
-| `small` with clang 14 instead of GCC 12 | 253,662 |
-| tables of `small`, but `-O3` (`Release`) | 306,214 |
+| `small` | 159,926 |
+| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 157,482 |
+| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 162,361 |
+| `small` with clang 14 instead of GCC 12 | 263,810 |
+| tables of `small`, but `-O3` (`Release`) | 307,495 |
 
 The compiler matters as much as the options. In particular, `-Os` of clang still inlines a lot of the field arithmetic of libsecp256k1. Try more than one compiler if you need the smallest result.
 
@@ -138,7 +132,7 @@ CI builds both profiles on Linux and fails if one of them gets larger than this:
 | Static RAM of the library | 5,120 | 5,120 |
 | Program that signs | 1,360,000 | 115,000 |
 
-The numbers in CI are larger than the ones above, because Ubuntu 26.04 has GCC 15 and enables more hardening flags by default. This adds about 1%.
+The numbers in CI are larger than the ones above, because Ubuntu 26.04 has GCC 15 and enables more hardening flags by default. This adds 1% to 2%.
 
 A limit is not a goal. It is there to make growth a decision: whoever needs more changes the limit in [ci.yml](../.github/workflows/ci.yml), and explains why.
 
@@ -148,62 +142,62 @@ Median time of one operation in nanoseconds. Lower is better.
 
 | Operation | Ryzen `fast` | Ryzen `small` | Ryzen libwally | M4 `fast` | M4 `small` | M4 libwally |
 |---|---|---|---|---|---|---|
-| `sha256_1mb` | 392,507 | 392,823 | 1,722,127 | 343,930 | 357,688 | 1,579,625 |
-| `sha256d_80b` | 85.8 | 101 | 368 | 70.4 | 70.5 | 327 |
-| `sha512_1mb` | 1,184,520 | 1,174,296 | 3,145,174 | 1,043,984 | 1,102,578 | 1,004,516 |
-| `hmac_sha512_37b` | 642 | 716 | 1,685 | 548 | 580 | 546 |
-| `ripemd160_32b` | 93.5 | 108 | 106 | 93.0 | 100 | 90.7 |
-| `hash160_33b` | 128 | 147 | 233 | 121 | 128 | 205 |
-| `ecc_start` | 20,966 | 28,801 | - | 21,238 | 24,562 | - |
-| `pubkey_create` | 10,986 | 18,274 | 10,848 | 7,544 | 9,055 | 7,353 |
-| `ecdsa_sign` | 15,126 | 22,276 | 15,106 | 11,759 | 13,308 | 11,366 |
-| `ecdsa_verify` | 23,546 | 33,410 | 23,797 | 13,760 | 17,522 | 14,070 |
-| `ecdsa_sign_recoverable` | 15,138 | 22,497 | 15,061 | 11,429 | 13,453 | 11,410 |
-| `ecdsa_recover` | 24,487 | 35,477 | 24,646 | 14,574 | 18,169 | 14,693 |
-| `schnorr_sign` | 43,711 | 67,518 | 43,665 | 27,789 | 34,352 | 27,396 |
-| `schnorr_verify` | 23,680 | 33,330 | 23,828 | 13,948 | 17,704 | 13,987 |
-| `bip32_from_seed` | 11,808 | 18,944 | 12,896 | 8,062 | 9,731 | 8,146 |
-| `bip32_private_child` | 11,983 | 19,182 | 12,944 | 8,409 | 9,821 | 8,159 |
-| `bip32_public_child` | 19,689 | 28,172 | 20,922 | 12,378 | 15,717 | 12,578 |
-| `bip32_path_5_levels` | 71,071 | 114,034 | 64,214 | 48,492 | 58,794 | 40,382 |
-| `xpub_encode` | 484 | 861 | 4,807 | 587 | 599 | 5,201 |
-| `xpub_decode` | 3,432 | 3,874 | 4,211 | 2,744 | 2,809 | 3,354 |
-| `p2pkh_encode` | 162 | 257 | 659 | 162 | 179 | 684 |
-| `p2pkh_decode` | 170 | 204 | 343 | 219 | 209 | 354 |
-| `p2wpkh_encode` | 112 | 115 | 164 | 234 | 210 | 256 |
-| `p2wpkh_decode` | 127 | 153 | 144 | 120 | 272 | 132 |
-| `p2tr_address` | 18,111 | 27,214 | 18,667 | 11,602 | 15,228 | 11,905 |
-| `wif_decode` | 260 | 311 | 460 | 297 | 292 | 445 |
-| `classify_p2pkh` | 39.1 | 46.7 | 5.0 | 26.1 | 28.4 | 3.6 |
-| `classify_p2wpkh` | 23.3 | 26.5 | 5.2 | 15.0 | 17.0 | 3.3 |
-| `classify_2of3_multisig` | 52.8 | 58.3 | 11.4 | 33.6 | 38.3 | 4.1 |
-| `tx_parse_2in_2out` | 506 | 578 | 447 | 566 | 642 | 336 |
-| `tx_serialize_2in_2out` | 204 | 215 | 60.4 | 165 | 184 | 65.3 |
-| `txid_2in_2out` | 244 | 257 | 504 | 217 | 226 | 461 |
-| `sighash_legacy_1in` | 237 | 268 | 513 | 207 | 209 | 470 |
-| `sign_tx_legacy_1in` | 29,718 | 45,230 | 26,754 | 22,538 | 24,981 | 19,719 |
-| `sighash_legacy_10in` | 504 | 564 | 1,255 | 418 | 426 | 1,161 |
-| `sign_tx_legacy_10in` | 297,981 | 452,961 | 273,878 | 224,551 | 249,000 | 202,883 |
-| `sighash_legacy_100in` | 3,104 | 3,558 | 8,453 | 2,379 | 2,374 | 7,782 |
-| `sign_tx_legacy_100in` | 3,235,512 | 4,820,694 | 3,450,911 | 2,486,125 | 2,676,438 | 2,673,500 |
-| `sighash_legacy_1000in` | 29,324 | 33,604 | 81,134 | 22,401 | 21,960 | 74,560 |
-| `sighash_segwit_1in` | 424 | 470 | 1,387 | 345 | 344 | 1,262 |
-| `sign_tx_segwit_1in` | 30,060 | 45,440 | 27,859 | 23,084 | 25,102 | 20,625 |
-| `sighash_segwit_10in` | 652 | 718 | 1,998 | 524 | 521 | 1,842 |
-| `sign_tx_segwit_10in` | 300,917 | 454,738 | 283,470 | 229,621 | 253,863 | 211,516 |
-| `sighash_segwit_100in` | 3,114 | 3,408 | 8,941 | 2,397 | 2,406 | 8,318 |
-| `sign_tx_segwit_100in` | 3,248,206 | 4,817,956 | 3,532,800 | 2,516,719 | 2,731,375 | 2,749,969 |
-| `sighash_segwit_1000in` | 27,439 | 30,026 | 77,471 | 21,190 | 21,052 | 72,128 |
-| `sign_tx_segwit_cached_1in` | 30,097 | 45,600 | 28,019 | 23,114 | 25,704 | 20,780 |
-| `sign_tx_segwit_cached_10in` | 297,652 | 452,337 | 270,577 | 229,824 | 251,324 | 199,141 |
-| `sign_tx_segwit_cached_100in` | 2,977,162 | 4,522,978 | 2,708,704 | 2,271,344 | 2,512,344 | 1,993,312 |
-| `sighash_taproot_1in` | 183 | 201 | 390 | 145 | 148 | 349 |
-| `sign_tx_taproot_1in` | 96,688 | 152,470 | 72,724 | 75,168 | 85,015 | 46,502 |
-| `sighash_taproot_10in` | 183 | 201 | 404 | 153 | 148 | 356 |
-| `sign_tx_taproot_10in` | 964,433 | 1,523,703 | 716,560 | 765,188 | 838,500 | 457,859 |
-| `sighash_taproot_100in` | 183 | 201 | 610 | 151 | 148 | 444 |
-| `sign_tx_taproot_100in` | 9,646,052 | 15,226,457 | 7,203,758 | 7,614,750 | 8,360,000 | 4,596,812 |
-| `sighash_taproot_1000in` | 183 | 201 | 2,702 | 151 | 148 | 1,410 |
+| `sha256_1mb` | 392,691 | 392,861 | 1,722,127 | 346,367 | 343,543 | 1,579,625 |
+| `sha256d_80b` | 85.4 | 105 | 368 | 68.7 | 68.9 | 327 |
+| `sha512_1mb` | 1,172,494 | 1,182,131 | 3,145,174 | 1,055,844 | 1,059,156 | 1,004,516 |
+| `hmac_sha512_37b` | 639 | 752 | 1,685 | 554 | 567 | 546 |
+| `ripemd160_32b` | 92.9 | 108 | 106 | 93.2 | 97.5 | 90.7 |
+| `hash160_33b` | 126 | 145 | 233 | 121 | 124 | 205 |
+| `ecc_start` | 18,464 | 27,020 | - | 13,939 | 16,715 | - |
+| `pubkey_create` | 10,864 | 18,765 | 10,848 | 7,530 | 8,782 | 7,353 |
+| `ecdsa_sign` | 62,030 | 95,850 | 15,106 | 42,653 | 50,404 | 11,366 |
+| `ecdsa_verify` | 23,766 | 34,141 | 23,797 | 13,849 | 17,483 | 14,070 |
+| `ecdsa_sign_recoverable` | 50,290 | 77,078 | 15,061 | 34,114 | 40,367 | 11,410 |
+| `ecdsa_recover` | 24,403 | 35,318 | 24,646 | 14,690 | 17,827 | 14,693 |
+| `schnorr_sign` | 43,367 | 68,506 | 43,665 | 27,667 | 33,673 | 27,396 |
+| `schnorr_verify` | 23,574 | 33,355 | 23,828 | 13,950 | 17,132 | 13,987 |
+| `bip32_from_seed` | 11,692 | 19,590 | 12,896 | 8,070 | 9,333 | 8,146 |
+| `bip32_private_child` | 11,874 | 19,756 | 12,944 | 8,237 | 9,562 | 8,159 |
+| `bip32_public_child` | 19,610 | 28,216 | 20,922 | 12,325 | 15,426 | 12,578 |
+| `bip32_path_5_levels` | 70,306 | 117,514 | 64,214 | 48,825 | 56,458 | 40,382 |
+| `xpub_encode` | 479 | 861 | 4,807 | 580 | 582 | 5,201 |
+| `xpub_decode` | 3,413 | 3,876 | 4,211 | 2,745 | 2,763 | 3,354 |
+| `p2pkh_encode` | 160 | 256 | 659 | 163 | 173 | 684 |
+| `p2pkh_decode` | 167 | 201 | 343 | 217 | 204 | 354 |
+| `p2wpkh_encode` | 112 | 115 | 164 | 217 | 202 | 256 |
+| `p2wpkh_decode` | 126 | 155 | 144 | 117 | 262 | 132 |
+| `p2tr_address` | 18,029 | 27,246 | 18,667 | 11,573 | 15,122 | 11,905 |
+| `wif_decode` | 250 | 306 | 460 | 287 | 289 | 445 |
+| `classify_p2pkh` | 38.7 | 43.6 | 5.0 | 24.8 | 28.1 | 3.6 |
+| `classify_p2wpkh` | 21.0 | 24.6 | 5.2 | 14.3 | 15.9 | 3.3 |
+| `classify_2of3_multisig` | 50.9 | 55.0 | 11.4 | 32.4 | 36.5 | 4.1 |
+| `tx_parse_2in_2out` | 469 | 528 | 447 | 524 | 578 | 336 |
+| `tx_serialize_2in_2out` | 196 | 222 | 60.4 | 153 | 192 | 65.3 |
+| `txid_2in_2out` | 147 | 195 | 504 | 140 | 142 | 461 |
+| `sighash_legacy_1in` | 231 | 262 | 513 | 196 | 202 | 470 |
+| `sign_tx_legacy_1in` | 73,612 | 114,709 | 26,754 | 51,424 | 59,883 | 19,719 |
+| `sighash_legacy_10in` | 498 | 562 | 1,255 | 404 | 413 | 1,161 |
+| `sign_tx_legacy_10in` | 723,161 | 1,124,650 | 273,878 | 502,109 | 585,539 | 202,883 |
+| `sighash_legacy_100in` | 3,088 | 3,532 | 8,453 | 2,273 | 2,338 | 7,782 |
+| `sign_tx_legacy_100in` | 7,562,337 | 11,655,754 | 3,450,911 | 5,227,688 | 6,096,375 | 2,673,500 |
+| `sighash_legacy_1000in` | 29,246 | 33,336 | 81,134 | 21,101 | 21,899 | 74,560 |
+| `sighash_segwit_1in` | 429 | 468 | 1,387 | 312 | 346 | 1,262 |
+| `sign_tx_segwit_1in` | 73,730 | 114,165 | 27,859 | 51,572 | 59,760 | 20,625 |
+| `sighash_segwit_10in` | 650 | 716 | 1,998 | 487 | 519 | 1,842 |
+| `sign_tx_segwit_10in` | 754,461 | 1,173,292 | 283,470 | 527,039 | 613,320 | 211,516 |
+| `sighash_segwit_100in` | 3,098 | 3,381 | 8,941 | 2,292 | 2,325 | 8,318 |
+| `sign_tx_segwit_100in` | 7,405,249 | 11,437,752 | 3,532,800 | 5,135,812 | 5,980,312 | 2,749,969 |
+| `sighash_segwit_1000in` | 27,285 | 29,881 | 77,471 | 20,188 | 20,250 | 72,128 |
+| `sign_tx_segwit_cached_1in` | 73,843 | 114,302 | 28,019 | 51,596 | 59,800 | 20,780 |
+| `sign_tx_segwit_cached_10in` | 751,008 | 1,170,434 | 270,577 | 524,930 | 610,719 | 199,141 |
+| `sign_tx_segwit_cached_100in` | 7,132,257 | 11,144,834 | 2,708,704 | 4,923,062 | 5,765,625 | 1,993,312 |
+| `sighash_taproot_1in` | 182 | 201 | 390 | 140 | 144 | 349 |
+| `sign_tx_taproot_1in` | 93,674 | 151,161 | 72,724 | 62,144 | 75,562 | 46,502 |
+| `sighash_taproot_10in` | 182 | 203 | 404 | 140 | 144 | 356 |
+| `sign_tx_taproot_10in` | 935,036 | 1,508,968 | 716,560 | 617,453 | 752,398 | 457,859 |
+| `sighash_taproot_100in` | 182 | 201 | 610 | 140 | 144 | 444 |
+| `sign_tx_taproot_100in` | 9,362,763 | 15,106,435 | 7,203,758 | 6,189,000 | 7,522,875 | 4,596,812 |
+| `sighash_taproot_1000in` | 182 | 201 | 2,702 | 140 | 144 | 1,410 |
 
 What the names mean:
 
@@ -228,7 +222,7 @@ What the names mean:
 | `sign_tx_*_Nin` | Parse a transaction with N inputs and sign **all** of them |
 | `sign_tx_segwit_cached_Nin`, `sign_tx_taproot_Nin` | The same with one `btc_tx_sighash_cache` and `btc_tx_sign_input_prevouts` |
 
-Half the distance between the fastest and the slowest sample is typically 0.3% (at most 8%) on Ryzen and 3% to 4% on M4. The M4 is a laptop that ran on battery next to other programs, and single samples took much longer there. In particular, it was busier than when libwally was measured, so libbtc looks up to 10% slower next to libwally in the M4 columns than it is. Use the Ryzen columns to compare the two, and don't read anything into small differences.
+Half the distance between the fastest and the slowest sample is typically 0.3% (at most 4%) on Ryzen and 1.7% (at most 25%) on M4. The M4 is a laptop with other programs, and libwally was measured on another day. Use the Ryzen columns to compare the two, and don't read anything into small differences.
 
 ## Memory
 
@@ -237,11 +231,11 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 | Operation | libbtc heap | allocations | stack | libwally heap | allocations | stack |
 |---|---|---|---|---|---|---|
 | `sha256_1mb` | 0 | 0 | 224 | 0 | 0 | 328 |
-| `hmac_sha512_37b` | 0 | 0 | 1,000 | 0 | 0 | 1,216 |
-| `ripemd160_32b` | 0 | 0 | 392 | 0 | 0 | 372 |
-| `hash160_33b` | 0 | 0 | 456 | 0 | 0 | 436 |
+| `hmac_sha512_37b` | 0 | 0 | 1,032 | 0 | 0 | 1,216 |
+| `ripemd160_32b` | 0 | 0 | 376 | 0 | 0 | 372 |
+| `hash160_33b` | 0 | 0 | 440 | 0 | 0 | 436 |
 | `pubkey_create` | 0 | 0 | 1,648 | 0 | 0 | 1,536 |
-| `ecdsa_sign` | 0 | 0 | 2,096 | 0 | 0 | 2,144 |
+| `ecdsa_sign` | 0 | 0 | 5,376 | 0 | 0 | 2,144 |
 | `ecdsa_verify` | 0 | 0 | 5,200 | 0 | 0 | 5,344 |
 | `ecdsa_recover` | 0 | 0 | 5,264 | 0 | 0 | 5,408 |
 | `schnorr_sign` | 0 | 0 | 5,168 | 0 | 0 | 5,360 |
@@ -249,7 +243,7 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 | `bip32_from_seed` | 0 | 0 | 1,856 | 0 | 0 | 1,872 |
 | `bip32_private_child` | 0 | 0 | 2,064 | 0 | 0 | 1,792 |
 | `bip32_public_child` | 0 | 0 | 5,264 | 0 | 0 | 5,232 |
-| `bip32_path_5_levels` | 0 | 0 | 2,240 | 0 | 0 | 3,280 |
+| `bip32_path_5_levels` | 0 | 0 | 2,432 | 0 | 0 | 3,280 |
 | `xpub_encode` | 112 | 1 | 816 | 112 | 1 | 1,160 |
 | `xpub_decode` | 132 | 1 | 1,472 | 0 | 0 | 1,568 |
 | `p2pkh_encode` | 36 | 1 | 704 | 35 | 1 | 1,064 |
@@ -261,39 +255,37 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 | `classify_p2pkh` | 0 | 0 | 896 | 0 | 0 | 104 |
 | `classify_p2wpkh` | 0 | 0 | 896 | 0 | 0 | 104 |
 | `classify_2of3_multisig` | 0 | 0 | 896 | 0 | 0 | 104 |
-| `tx_parse_2in_2out` | 1,232 | 29 | 544 | 628 | 13 | 528 |
+| `tx_parse_2in_2out` | 1,232 | 29 | 512 | 628 | 13 | 528 |
 | `tx_serialize_2in_2out` | 2,072 | 2 | 368 | 370 | 1 | 272 |
-| `txid_2in_2out` | 2,072 | 2 | 416 | 0 | 0 | 2,552 |
+| `txid_2in_2out` | 0 | 0 | 432 | 0 | 0 | 2,552 |
 | `sighash_legacy_1in` | 56 | 2 | 528 | 0 | 0 | 1,048 |
-| `sign_tx_legacy_1in` | 668 | 23 | 2,656 | 343 | 6 | 2,432 |
-| `sighash_legacy_10in` | 56 | 2 | 512 | 0 | 0 | 1,048 |
-| `sign_tx_legacy_10in` | 2,964 | 132 | 2,656 | 1,950 | 15 | 2,432 |
-| `sighash_legacy_100in` | 56 | 2 | 528 | 0 | 0 | 1,048 |
-| `sign_tx_legacy_100in` | 26,180 | 1,215 | 2,656 | 18,010 | 105 | 2,432 |
-| `sighash_legacy_1000in` | 56 | 2 | 528 | 0 | 0 | 1,048 |
+| `sign_tx_legacy_1in` | 872 | 21 | 6,080 | 343 | 6 | 2,432 |
+| `sighash_legacy_10in` | 56 | 2 | 528 | 0 | 0 | 1,048 |
+| `sign_tx_legacy_10in` | 4,896 | 112 | 6,080 | 1,950 | 15 | 2,432 |
+| `sighash_legacy_100in` | 56 | 2 | 512 | 0 | 0 | 1,048 |
+| `sign_tx_legacy_100in` | 45,392 | 1,015 | 6,080 | 18,010 | 105 | 2,432 |
+| `sighash_legacy_1000in` | 56 | 2 | 512 | 0 | 0 | 1,048 |
 | `sighash_segwit_1in` | 0 | 0 | 696 | 0 | 0 | 1,256 |
-| `sign_tx_segwit_1in` | 800 | 25 | 2,656 | 558 | 13 | 2,432 |
+| `sign_tx_segwit_1in` | 888 | 23 | 6,080 | 558 | 13 | 2,432 |
 | `sighash_segwit_10in` | 0 | 0 | 696 | 0 | 0 | 1,256 |
-| `sign_tx_segwit_10in` | 4,752 | 152 | 2,656 | 2,650 | 85 | 2,432 |
+| `sign_tx_segwit_10in` | 5,056 | 132 | 6,080 | 2,650 | 85 | 2,432 |
 | `sighash_segwit_100in` | 0 | 0 | 696 | 0 | 0 | 1,256 |
-| `sign_tx_segwit_100in` | 44,528 | 1,415 | 2,656 | 23,572 | 805 | 2,432 |
+| `sign_tx_segwit_100in` | 46,992 | 1,215 | 6,080 | 23,572 | 805 | 2,432 |
 | `sighash_segwit_1000in` | 0 | 0 | 696 | 0 | 0 | 1,256 |
-| `sign_tx_segwit_cached_1in` | 800 | 25 | 2,816 | 1,198 | 18 | 2,336 |
-| `sign_tx_segwit_cached_10in` | 4,752 | 152 | 2,816 | 3,290 | 90 | 2,336 |
-| `sign_tx_segwit_cached_100in` | 44,528 | 1,415 | 2,816 | 24,212 | 810 | 2,336 |
+| `sign_tx_segwit_cached_1in` | 888 | 23 | 6,288 | 1,198 | 18 | 2,336 |
+| `sign_tx_segwit_cached_10in` | 5,056 | 132 | 6,288 | 3,290 | 90 | 2,336 |
+| `sign_tx_segwit_cached_100in` | 46,992 | 1,215 | 6,288 | 24,212 | 810 | 2,336 |
 | `sighash_taproot_1in` | 0 | 0 | 928 | 0 | 0 | 1,000 |
-| `sign_tx_taproot_1in` | 744 | 19 | 5,776 | 1,252 | 19 | 5,632 |
+| `sign_tx_taproot_1in` | 744 | 19 | 5,824 | 1,252 | 19 | 5,632 |
 | `sighash_taproot_10in` | 0 | 0 | 928 | 0 | 0 | 1,000 |
-| `sign_tx_taproot_10in` | 3,904 | 92 | 5,776 | 2,836 | 73 | 5,632 |
+| `sign_tx_taproot_10in` | 3,904 | 92 | 5,824 | 2,836 | 73 | 5,632 |
 | `sighash_taproot_100in` | 0 | 0 | 928 | 0 | 0 | 1,000 |
-| `sign_tx_taproot_100in` | 35,760 | 815 | 5,776 | 18,676 | 613 | 5,632 |
+| `sign_tx_taproot_100in` | 35,760 | 815 | 5,824 | 18,676 | 613 | 5,632 |
 | `sighash_taproot_1000in` | 0 | 0 | 928 | 0 | 0 | 1,000 |
 
 What this doesn't include: the heap header of `malloc` (usually 8 to 16 bytes for each allocation), and 216 bytes for the context of libsecp256k1, which exists once per process.
 
-`txid_2in_2out` was measured before the library passed the transaction directly to SHA256. Now it needs no heap instead of 2,072 bytes.
-
-The `small` profile needs the same heap. Its stack is almost the same too, except for verifying (4,712 instead of 5,200 bytes) and signing Taproot inputs (5,304 instead of 5,776 bytes).
+The `small` profile needs the same heap. Its stack is almost the same too, except for verifying (4,712 instead of 5,200 bytes) and signing (5,512 instead of 6,080 bytes for a SegWit input, 5,352 instead of 5,824 for Taproot).
 
 ## Comparison with libwally-core and Bitcoin Core
 
@@ -307,6 +299,7 @@ The operations are the same, the APIs are not. This is what to keep in mind:
 * `bip32_*_child`: libwally calculates the hash160 of the child, libbtc the one of the parent. That is one hash per step in both cases.
 * libwally offers more than libbtc (PSBT, descriptors, BIP39, and others), so the size of the two libraries isn't compared here.
 * Schnorr signatures: both libraries verify a new signature before they return it.
+* ECDSA signatures: only libbtc does that, and only libbtc tries again until R is low. libwally can do the second one with a flag, which wasn't used here.
 * `sign_tx_taproot_Nin`: libbtc also compares the key with the spent output, and gets new random numbers from the system for each signature. With libwally, the application does that, and the benchmark doesn't include it.
 * `sighash_taproot_Nin` and the names with `cached`: libwally has a cache too, and it is used here.
 * SHA256: libwally has SSE4 code for x86_64, which was active on Ryzen, and portable C for other CPUs. It doesn't use the SHA256 instructions that both CPUs have. It can use Mbed TLS instead of its own code, which wasn't measured.
@@ -317,40 +310,42 @@ The operations are the same, the APIs are not. This is what to keep in mind:
 
 | Operation | libbtc `fast` | Bitcoin Core | Comment |
 |---|---|---|---|
-| SHA256, MB/s | 2,908 | 2,868 | Both use the instructions of the CPU |
-| SHA512, MB/s | 958 | 939 | Both plain C or C++ |
-| Verify a P2WPKH input, ns | 13,760 + about 340 | 15,046 | libbtc: `ecdsa_verify` + `sighash_segwit_1in`. Core: the whole script interpreter |
+| SHA256, MB/s | 2,887 | 2,868 | Both use the instructions of the CPU |
+| SHA512, MB/s | 947 | 939 | Both plain C or C++ |
+| Verify a P2WPKH input, ns | 13,849 + about 310 | 15,046 | libbtc: `ecdsa_verify` + `sighash_segwit_1in`. Core: the whole script interpreter |
 
-`SignTransactionECDSA` of Core takes 60,735 ns, compared with 23,084 ns for `sign_tx_segwit_1in`. **This doesn't mean that libbtc is faster.** Core does more: it looks up the key, signs again until the signature is one byte shorter ("low R"), verifies the signature, and runs the finished script. When this was measured, libbtc did nothing of that for ECDSA. Now it does the second and the third. Verifying a new signature protects the key against faults of the hardware and is worth its time.
+`SignTransactionECDSA` of Core takes 60,735 ns, compared with 51,572 ns for `sign_tx_segwit_1in`. Both sign again until the signature is one byte shorter ("low R"), and verify it. **This doesn't mean that libbtc is faster.** Core does more: it also looks up the key, and runs the finished script.
 
 ## What we learned
 
 **Elliptic curves: nothing to win.** All three projects use the same library, and the differences are within the noise. The only choice is between speed and size.
 
-**The hash for legacy inputs is quadratic.** The cost of `sighash_legacy_Nin` grows with N, and it is needed N times. Going from 10 to 100 inputs makes the hash 6 times more expensive (504 to 3,104 ns), and there are 10 times as many. That is a property of Bitcoin. BIP143 and BIP341 were made so that the common hashes can be calculated once. `btc_tx_sighash_cache` keeps them: a Taproot input then takes 183 ns, in a transaction with 1 or with 1,000 inputs. This is what it means for signing 100 SegWit inputs (Ryzen):
+**A safe ECDSA signature takes four times as long as a fast one.** One attempt takes 15 µs on Ryzen. A low R needs two on average, which saves a byte. Then libbtc calculates the public key (11 µs) and verifies the signature (24 µs). This protects the key: a signature with a calculation error, for example because of a hardware fault, can reveal it. `btc_tx_sign_input` calculates the public key once more, to compare it with the output. A wallet signs rarely, so this is worth its time.
+
+**The hash for legacy inputs is quadratic.** The cost of `sighash_legacy_Nin` grows with N, and it is needed N times. Going from 10 to 100 inputs makes the hash 6 times more expensive (498 to 3,088 ns), and there are 10 times as many. That is a property of Bitcoin. BIP143 and BIP341 were made so that the common hashes can be calculated once. `btc_tx_sighash_cache` keeps them: a Taproot input then takes 182 ns, in a transaction with 1 or with 1,000 inputs. This is what it means for signing 100 SegWit inputs (Ryzen):
 
 | | µs | Heap | Allocations |
 |---|---|---|---|
-| `btc_tx_sign_input` | 3,248 | 44,528 | 1,415 |
-| `btc_tx_sign_input_prevouts` with the cache | 2,977 | 44,528 | 1,415 |
+| `btc_tx_sign_input` | 7,405 | 46,992 | 1,215 |
+| `btc_tx_sign_input_prevouts` with the cache | 7,132 | 46,992 | 1,215 |
 
 So the cache saves about 2.7 µs for each of these inputs, and the difference grows with the size of the transaction.
 
-**Hashing directly is worth it.** All signature hashes pass the fields of the transaction to SHA256 directly, without a serialized copy. The hash for SegWit and Taproot inputs doesn't need the heap at all. The one for legacy inputs only needs 56 bytes for the script, also with 1,000 inputs, and takes 36% to 46% of the time of libwally (Ryzen).
+**Hashing directly is worth it.** All signature hashes pass the fields of the transaction to SHA256 directly, without a serialized copy. The hash for SegWit and Taproot inputs doesn't need the heap at all. The one for legacy inputs only needs 56 bytes for the script, also with 1,000 inputs, and takes 36% to 45% of the time of libwally (Ryzen).
 
 **Parsing still makes too many small allocations.** A transaction with two inputs takes 29 of them, libwally needs 13. On a small device this also fragments the heap. A single block for each transaction would be better, but the structs are part of the public API, and applications change them.
 
-**Signing a Taproot input calculates too many public keys.** `sign_tx_taproot_1in` takes 97 µs on Ryzen, libwally needs 73 µs. libbtc calculates the internal public key twice. It calculates the output key three times: while tweaking, to compare it with the spent output, and again for the signature. libwally calculates the first one once and the second one twice. Each of the two additional calculations takes 11 µs. The functions for the single steps would have to pass on the key pair to avoid that.
+**Signing a Taproot input calculates too many public keys.** `sign_tx_taproot_1in` takes 94 µs on Ryzen, libwally needs 73 µs. libbtc calculates the internal public key twice. It calculates the output key three times: while tweaking, to compare it with the spent output, and again for the signature. libwally calculates the first one once and the second one twice. Each of the two additional calculations takes 11 µs. The functions for the single steps would have to pass on the key pair to avoid that.
 
 **`btc_script_classify` prefers simple code.** It splits the script into a list of operations on the stack and compares the list with patterns, without the heap. libwally compares the bytes, which is 4 to 8 times faster. For P2PKH that is a difference of 34 ns for each output. Comparing the bytes would need a second copy of all patterns, because `btc_script_classify_ops` works with the list.
 
-**`btc_hd_generate_key` does unnecessary work.** It derives the public key of the master key first, even if only the private key of the child is needed. That is one more multiplication for every call, which explains the difference in `bip32_path_5_levels` (71.1 instead of about 60 µs).
+**`btc_hd_generate_key` does unnecessary work.** It derives the public key of the master key first, even if only the private key of the child is needed. That is one more multiplication for every call, which explains the difference in `bip32_path_5_levels` (70.3 instead of about 60 µs).
 
-**Base58 and SHA256 are good.** Encoding an extended public key takes 484 ns, a tenth of the time of libwally. SHA256 uses the instructions of the CPU and is as fast as in Bitcoin Core.
+**Base58 and SHA256 are good.** Encoding an extended public key takes 479 ns, a tenth of the time of libwally. SHA256 uses the instructions of the CPU and is as fast as in Bitcoin Core.
 
-**`small` loses about half of its speed to `-Os`, not to the small tables.** On Ryzen, the small tables alone make verifying 22% slower, together with `-Os` it is 42%. For signing it is 16% and 47%. If there is a bit more space, `-O2` with small tables is a good compromise.
+**`small` loses about half of its speed to `-Os`, not to the small tables.** On Ryzen, the small tables alone make verifying 22% slower, together with `-Os` it is 44%. For a single attempt to sign, it was 16% and 47%. If there is a bit more space, `-O2` with small tables is a good compromise.
 
-**Hashes are 25% of the small library.** SHA256, SHA512 and RIPEMD160 are unrolled for speed. A compact version could save about 20 KB in the `small` profile (an estimate, not measured).
+**Hashes and encryption are 28% of the small library.** SHA256, SHA512 and RIPEMD160 are unrolled for speed. A compact version could save about 20 KB in the `small` profile (an estimate, not measured).
 
 ## Method
 
