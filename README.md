@@ -101,7 +101,7 @@ A complete library for the same purpose would also have these parts. The list co
 
 | Area | Missing |
 |---|---|
-| Taproot | Functions that build common scripts, for example for multiple signers. The application writes the script itself. `bitcointool` can only spend Taproot outputs without scripts |
+| Taproot | Functions that build common scripts, for example for multiple signers. The application puts them together from opcodes and keys. The library can sign for outputs with scripts, but the command line tool `bitcointool` can't |
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
 | ECDSA signing | A protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
