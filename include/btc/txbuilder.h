@@ -140,6 +140,10 @@ LIBBTC_API btc_error btc_txbuilder_get_fee(const btc_txbuilder* builder, int64_t
 
 //! Create the transaction without signatures, for example to sign it with the functions of tx.h.
 //!
+//! The fee is calculated for signatures of this library, which have a low R. Other software and hardware wallets may
+//! create ECDSA signatures that are one byte longer. Then the real fee rate can be a bit lower than the requested one,
+//! so don't use the lowest rate that nodes relay.
+//!
 //! @param tx_out free it with btc_tx_free(), `NULL` after an error
 //! @return the same errors as btc_txbuilder_sign(), apart from those of the keys
 LIBBTC_API btc_error btc_txbuilder_create(const btc_txbuilder* builder, btc_tx** tx_out);
