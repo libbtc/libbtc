@@ -1,0 +1,7 @@
+the words are valid
+the words are valid
+word 12 is not in the list
+a word is wrong, or the order
+passphrase (none): bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
+passphrase stove: bc1qzyflqw3zwpa09sxdk3mrun2zrexrh97x5tw4c8
+passphrase Stove: bc1qw4hy9s73xahmglnlyc3dxpw2x0dmj6p4h7nxp6
