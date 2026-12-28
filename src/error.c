@@ -62,6 +62,10 @@ const char* btc_error_to_str(btc_error error)
         return "this format needs SQLite, but libbtc was built without it";
     case BTC_ERR_DUST:
         return "the amount is below the dust limit";
+    case BTC_ERR_UNKNOWN_WORD:
+        return "a word is not in the list";
+    case BTC_ERR_WRONG_CHECKSUM:
+        return "the checksum is wrong, check all words and their order";
     }
     return "unknown error";
 }

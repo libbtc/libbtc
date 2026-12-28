@@ -306,6 +306,7 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/address.h
         include/btc/base58.h
         include/btc/bip32.h
+        include/btc/bip39.h
         include/btc/block.h
         include/btc/blockchain.h
         include/btc/btc.h
@@ -337,6 +338,7 @@ LIBBTC_ADD_LIBRARY(btc
         src/address.c
         src/base58.c
         src/bip32.c
+        src/bip39.c
         src/block.c
         src/buffer.c
         src/chacha20poly1305.c
@@ -531,6 +533,7 @@ IF(USE_TESTS)
         test/address_tests.c
         test/base58check_tests.c
         test/bip32_tests.c
+        test/bip39_tests.c
         test/block_tests.c
         test/buffer_tests.c
         test/chacha20poly1305_tests.c

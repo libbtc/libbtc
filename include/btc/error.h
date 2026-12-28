@@ -47,6 +47,8 @@ typedef enum btc_error_ {
     BTC_ERR_NOT_ENCRYPTED,      //!< there is a password, but nothing that it protects. Maybe somebody has changed the file
     BTC_ERR_UNSUPPORTED_FORMAT, //!< the file needs SQLite, but libbtc was built without it
     BTC_ERR_DUST,               //!< an output with so little that nodes don't relay the transaction
+    BTC_ERR_UNKNOWN_WORD,       //!< a seed word isn't in the list
+    BTC_ERR_WRONG_CHECKSUM,     //!< all seed words are in the list, but at least one is wrong, or the order
 } btc_error;
 
 //! Get a short description in English, without a capital letter and a full stop. Never `NULL`.
