@@ -85,7 +85,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
 | `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |
-| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (161 KB), sets the defaults of the next three options |
+| `LIBBTC_PROFILE`    | `fast`           | `fast` (1.4 MB) or `small` (178 KB), sets the defaults of the next three options |
 | `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` / `MinSizeRel` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel` |
 | `ECMULT_WINDOW_SIZE` | `15` / `4`      | Size of the table for verifying signatures, 2 (128 bytes) to 15 (1 MiB) |
 | `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |

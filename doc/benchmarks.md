@@ -6,9 +6,9 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.41 MB** of code and constants, or **161 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
-* 75% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
-* The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 44% and signing 55% longer.
+* The core library has **1.42 MB** of code and constants, or **178 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
+* 74% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
+* The `small` profile is 8 times smaller. On a desktop CPU, verifying takes 44% and signing 55% longer.
 * On Ryzen, an ECDSA signature takes 62 µs, and verifying one 24 µs. Calculating the signature is only [a part of it](#what-we-learned): libbtc tries again until R is low, and verifies the result.
 * Creating or verifying an ECDSA signature needs about 5.4 KB of stack. Signing a transaction with one input takes 6.3 KB of stack and 0.9 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot.
 * Compared with libwally-core, the single elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58 and at the hash for legacy inputs, and slower at reading and writing transactions, because it allocates memory in many small pieces. On Ryzen, signing a complete transaction with ECDSA takes 2.1 to 2.8 times as long, because libwally does neither of the two additional steps by default. With Taproot, it takes 29% to 30% longer, because libbtc calculates the public key more often than necessary.
@@ -88,11 +88,11 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | libsecp256k1, tables | 1,136,640 | 2,560 |
 | libsecp256k1, code | 149,584 | 55,307 |
 | Hashes and encryption (SHA256, SHA512, RIPEMD160, HMAC, ChaCha20-Poly1305, scrypt, PBKDF2) | 50,391 | 44,449 |
-| Keys, addresses and signed messages | 28,038 | 24,540 |
+| Keys, addresses, seed words and signed messages | 44,734 | 40,595 |
 | Transactions, scripts, blocks | 32,015 | 25,923 |
-| Containers, memory, random numbers, utilities | 7,288 | 6,035 |
+| Containers, memory, random numbers, utilities | 7,414 | 6,140 |
 | Taproot | 2,820 | 2,601 |
-| **`libbtc.a`, constant** | **1,406,776** | **161,415** |
+| **`libbtc.a`, constant** | **1,423,598** | **177,575** |
 | `libbtc.a`, static RAM | 336 | 368 |
 | **Program that signs, constant** | **1,333,500** | **105,794** |
 | Program that signs, static RAM | 1,072 | 1,104 |
@@ -101,23 +101,25 @@ Bytes of the static library, Linux x86_64, GCC 12:
 
 The *program that signs* is [size_sign.c](../bench/size_sign.c). It does what a signing device does: derive a key from a seed (BIP84), parse a transaction, sign it and serialize the result. An empty program has 1,737 bytes in the same measurement.
 
+13 KB of the keys and addresses are the word list of BIP39. A program that doesn't use seed words doesn't contain it, like this one.
+
 ### Why the program is smaller than the library
 
 A linker takes whole object files from a static library. One used function in `utils.c` brings all the others with it. The flags `-ffunction-sections -fdata-sections` give each function its own section, and `-Wl,--gc-sections` removes the sections nobody uses. libbtc is compiled this way, but **the application has to use the linker flag too**, otherwise it has no effect. On macOS the flag is `-Wl,-dead_strip`, and the compiler doesn't need any.
 
 | `bitcointool`, Linux | without | with |
 |---|---|---|
-| `fast` | 1,424,482 | 1,401,298 |
-| `small` | 179,646 | 161,382 |
+| `fast` | 1,447,866 | 1,423,266 |
+| `small` | 199,574 | 180,437 |
 
 ### Other influences
 
 | Variant | `libbtc.a`, constant |
 |---|---|
-| `small` | 161,415 |
-| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 158,971 |
-| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 163,898 |
-| `small` with clang 14 instead of GCC 12 | 265,401 |
+| `small` | 177,575 |
+| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 175,131 |
+| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 180,114 |
+| `small` with clang 14 instead of GCC 12 | 281,581 |
 | tables of `small`, but `-O3` (`Release`) | 310,850 |
 
 The compiler matters as much as the options. In particular, `-Os` of clang still inlines a lot of the field arithmetic of libsecp256k1. Try more than one compiler if you need the smallest result.
@@ -128,7 +130,7 @@ CI builds both profiles on Linux and fails if one of them gets larger than this:
 
 | | `fast` | `small` |
 |---|---|---|
-| Library | 1,430,000 | 165,000 |
+| Library | 1,430,000 | 183,000 |
 | Static RAM of the library | 5,120 | 5,120 |
 | Program that signs | 1,360,000 | 115,000 |
 
@@ -345,7 +347,7 @@ So the cache saves about 2.7 µs for each of these inputs, and the difference gr
 
 **`small` loses about half of its speed to `-Os`, not to the small tables.** On Ryzen, the small tables alone make verifying 22% slower, together with `-Os` it is 44%. For a single attempt to sign, it was 16% and 47%. If there is a bit more space, `-O2` with small tables is a good compromise.
 
-**Hashes and encryption are 28% of the small library.** SHA256, SHA512 and RIPEMD160 are unrolled for speed. A compact version could save about 20 KB in the `small` profile (an estimate, not measured).
+**Hashes and encryption are 25% of the small library.** SHA256, SHA512 and RIPEMD160 are unrolled for speed. A compact version could save about 20 KB in the `small` profile (an estimate, not measured).
 
 ## Method
 
