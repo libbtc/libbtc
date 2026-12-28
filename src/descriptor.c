@@ -42,6 +42,9 @@
 /* the length of the text of an extended key, private keys and addresses are shorter */
 #define EXTENDED_KEY_LENGTH 111
 
+/* the longest script that has an address (P2WSH and P2TR). A cstring grows if a script inside of it is longer */
+#define OUTPUT_SCRIPT_LENGTH 34
+
 enum key_type {
     KEY_HEX,      /* a public key */
     KEY_XONLY,    /* only for Taproot. Stored with an even Y */
@@ -796,6 +799,9 @@ static btc_error build_script_from_keys(const btc_descriptor* descriptor, const 
         return BTC_OK;
     }
 
+    /* A script with many keys would grow several times. Each key has a byte for its length, and in Taproot an opcode */
+    cstr_alloc_minsize(script_out, 3 + script->key_count * (len + 2));
+
     /* the derived keys have another order for each index */
     if (script->type == SCRIPT_SORTEDMULTI)
         sort_keys(descriptor, pubkeys, script->key_count);
@@ -837,7 +843,7 @@ static btc_error build_merkle_root(const btc_descriptor* descriptor, size_t path
     btc_tapleaf* leaves = btc_malloc(descriptor->script_count * sizeof(btc_tapleaf));
     btc_error error = BTC_OK;
     for (size_t i = 0; i < descriptor->script_count; i++) {
-        cstring* script = cstr_new_sz(64);
+        cstring* script = cstr_new_sz(OUTPUT_SCRIPT_LENGTH);
         leaves[i].depth = descriptor->scripts[i].depth;
         leaves[i].leaf_version = BTC_TAPSCRIPT_LEAF_VERSION;
         leaves[i].script = script;
@@ -870,7 +876,7 @@ static btc_error build_taproot_output(const btc_descriptor* descriptor, size_t p
     return BTC_OK;
 }
 
-/* All three scripts have to be empty, and can have a part of the result after an error */
+/* All three scripts have to be empty, and can have a part of the result after an error. The last two can be NULL */
 static btc_error build_all(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out, cstring* redeem_script_out, cstring* witness_script_out)
 {
     if (!descriptor || path >= descriptor->path_count || index >= HARDENED || (index != 0 && !descriptor->is_range))
@@ -887,47 +893,48 @@ static btc_error build_all(const btc_descriptor* descriptor, size_t path, uint32
         return error;
     if (descriptor->in_wsh) {
         uint256 hash;
-        cstr_append_cstr(witness_script_out, script_out);
+        if (witness_script_out)
+            cstr_append_cstr(witness_script_out, script_out);
         btc_hash_sngl_sha256((const unsigned char*)script_out->str, script_out->len, hash);
         btc_script_build_witnessprogram(script_out, 0, hash, sizeof(hash));
     }
     if (descriptor->in_sh) {
         uint160 hash;
-        cstr_append_cstr(redeem_script_out, script_out);
+        if (redeem_script_out)
+            cstr_append_cstr(redeem_script_out, script_out);
         btc_script_get_scripthash(script_out, hash);
         btc_script_build_p2sh(script_out, hash);
     }
     return BTC_OK;
 }
 
-/* Each of the scripts can be NULL. They are only written if there is no error */
-static btc_error get_scripts(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* const scripts_out[3])
+/* Replaces the scripts. They are empty after an error, and the last two can be NULL */
+static btc_error get_scripts(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out, cstring* redeem_script_out, cstring* witness_script_out)
 {
-    cstring* scripts[3];
+    cstring* const scripts[3] = {script_out, redeem_script_out, witness_script_out};
     for (size_t i = 0; i < 3; i++) {
-        scripts[i] = cstr_new_sz(64);
-        if (scripts_out[i])
-            cstr_resize(scripts_out[i], 0);
+        if (scripts[i])
+            cstr_resize(scripts[i], 0);
     }
-    const btc_error error = build_all(descriptor, path, index, scripts[0], scripts[1], scripts[2]);
-    for (size_t i = 0; i < 3; i++) {
-        if (!error && scripts_out[i])
-            cstr_append_cstr(scripts_out[i], scripts[i]);
-        cstr_free(scripts[i], true);
+    const btc_error error = build_all(descriptor, path, index, script_out, redeem_script_out, witness_script_out);
+    for (size_t i = 0; error && i < 3; i++) {
+        if (scripts[i])
+            cstr_resize(scripts[i], 0);
     }
     return error;
 }
 
 btc_error btc_descriptor_get_script(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out)
 {
-    cstring* const scripts_out[3] = {script_out, NULL, NULL};
-    return script_out ? get_scripts(descriptor, path, index, scripts_out) : BTC_ERR_INVALID_ARGUMENT;
+    return script_out ? get_scripts(descriptor, path, index, script_out, NULL, NULL) : BTC_ERR_INVALID_ARGUMENT;
 }
 
 btc_error btc_descriptor_get_inner_scripts(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* redeem_script_out, cstring* witness_script_out)
 {
-    cstring* const scripts_out[3] = {NULL, redeem_script_out, witness_script_out};
-    return get_scripts(descriptor, path, index, scripts_out);
+    cstring* script = cstr_new_sz(OUTPUT_SCRIPT_LENGTH);
+    const btc_error error = get_scripts(descriptor, path, index, script, redeem_script_out, witness_script_out);
+    cstr_free(script, true);
+    return error;
 }
 
 btc_error btc_descriptor_get_address(const btc_descriptor* descriptor, size_t path, uint32_t index, char* address_out, size_t address_size)
@@ -935,7 +942,7 @@ btc_error btc_descriptor_get_address(const btc_descriptor* descriptor, size_t pa
     if (!address_out || address_size == 0)
         return BTC_ERR_INVALID_ARGUMENT;
     address_out[0] = 0;
-    cstring* script = cstr_new_sz(64);
+    cstring* script = cstr_new_sz(OUTPUT_SCRIPT_LENGTH);
     btc_error error = btc_descriptor_get_script(descriptor, path, index, script);
     if (!error)
         error = btc_address_from_script(script, descriptor->chain, address_out, address_size);

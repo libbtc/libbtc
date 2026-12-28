@@ -1172,16 +1172,60 @@ void test_descriptor_trees(void)
         "wsh(multi(1," XPUB "/*h," PUBKEY "))",
         /* Bitcoin Core would use the private key of the other one, because it belongs to the xpub */
         "wsh(multi(1," XPUB "/1h," XPRV "))",
+        "sh(wpkh(" XPUB "/*h))",
+        "sh(wsh(sortedmulti(1," PUBKEY "," XPUB "/*h)))",
     };
     for (size_t i = 0; i < ARRAYLEN(incomplete); i++) {
         btc_error error;
         btc_descriptor* descriptor = parse(incomplete[i], &error);
         cstring* script = cstr_new("old");
+        cstring* redeem = cstr_new("old");
+        cstring* witness = cstr_new("old");
         u_assert_int_eq(error, BTC_OK);
         u_assert_int_eq(btc_descriptor_get_script(descriptor, 0, 0, script), BTC_ERR_NO_KEY);
         u_assert_int_eq(script->len, 0);
+        u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, redeem, witness), BTC_ERR_NO_KEY);
+        u_assert_int_eq(redeem->len + witness->len, 0);
         cstr_free(script, true);
+        cstr_free(redeem, true);
+        cstr_free(witness, true);
         btc_descriptor_free(descriptor);
+    }
+}
+
+/* A wallet calculates many addresses, so they should need little memory: two allocations for the script, one for the
+   keys, and three more for each script in a tree and one for the list of them. Base58 needs one more */
+void test_descriptor_allocations(void)
+{
+    const struct {
+        const char* text;
+        size_t count;
+    } cases[] = {
+        {"pkh(" XPUB "/*)", 4},
+        {"wpkh(" XPUB "/*)", 3},
+        {"sh(wpkh(" XPUB "/*))", 4},
+        /* the script grows, but only once */
+        {"wsh(multi(2," XPUB "/0/*," XPUB "/1/*," XPUB "/2/*," XPUB "/3/*," XPUB "/4/*," XPUB "/5/*," XPUB "/6/*))", 4},
+        {"tr(" XPUB "/*)", 2},
+        {"tr(" XPUB "/*,pk(" XPUB "/1))", 6},
+        {"tr(" XPUB "/*,{pk(" XPUB "/1),pk(" XPUB "/2)})", 9},
+    };
+    for (size_t i = 0; i < ARRAYLEN(cases); i++) {
+        char address[BTC_ADDRESS_MAX_SIZE];
+        btc_error error;
+        btc_descriptor* descriptor = parse(cases[i].text, &error);
+        u_assert_int_eq(error, BTC_OK);
+        alloc_count_start();
+        error = btc_descriptor_get_address(descriptor, 0, 7, address, sizeof(address));
+        const size_t count = alloc_count_requests();
+        const btc_error inner_error = btc_descriptor_get_inner_scripts(descriptor, 0, 7, NULL, NULL);
+        const long in_use = alloc_count_in_use();
+        alloc_count_stop();
+        btc_descriptor_free(descriptor);
+        u_assert_int_eq(error, BTC_OK);
+        u_assert_int_eq(inner_error, BTC_OK);
+        u_assert_int_eq(count, cases[i].count);
+        u_assert_int_eq(in_use, 0);
     }
 }
 

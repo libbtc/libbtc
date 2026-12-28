@@ -304,13 +304,15 @@ The benchmark doesn't have them. These numbers come from a separate program, wit
 
 | | Descriptor | Heap for one address | Stack | 1,000 addresses |
 |---|---|---|---|---|
-| Account with P2WPKH addresses | 296 | 608 | 7,528 | 39 ms |
-| Account with P2TR addresses | 296 | 608 | 6,120 | 57 ms |
-| 2-of-3 multisig in P2WSH | 776 | 608 | 7,528 | 117 ms |
-| 16-of-16 multisig in P2WSH, 7 steps for each key | 2,696 | 2,528 | 7,528 | 2.5 s |
-| P2TR with 16 keys in 15 scripts, 7 steps for each key | 2,696 | 2,888 | 7,528 | 2.5 s |
+| Account with P2WPKH addresses | 296 | 162 | 6,008 | 39 ms |
+| Account with P2TR addresses | 296 | 88 | 5,784 | 57 ms |
+| 2-of-3 multisig in P2WSH | 776 | 438 | 6,008 | 117 ms |
+| 16-of-16 multisig in P2WSH, 7 steps for each key | 2,696 | 2,296 | 6,008 | 2.5 s |
+| P2TR with 16 keys in 15 scripts, 7 steps for each key | 2,696 | 1,722 | 6,008 | 2.5 s |
 
 Almost all the time goes into the keys. Each step of a path after the xpub takes 20 µs, so an account needs two of them for an address. libbtc could keep the key before the last step, and would need half the time. It doesn't, so that several threads can use the same descriptor, and because 39 µs for an address are fast enough. Reading the largest descriptor needs 2.8 KB of heap, and writing it 8.3 KB.
+
+Most of the stack is for the last step of the path, which needs 5,192 bytes. With the `small` profile, an address needs up to 5,440 bytes of stack and the same heap.
 
 ## Comparison with libwally-core and Bitcoin Core
 

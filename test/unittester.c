@@ -93,6 +93,7 @@ extern void test_descriptor_secrets(void);
 extern void test_descriptor_multi(void);
 extern void test_descriptor_nesting(void);
 extern void test_descriptor_trees(void);
+extern void test_descriptor_allocations(void);
 extern void test_descriptor_write(void);
 extern void test_descriptor_write_secrets(void);
 extern void test_descriptor_account(void);
@@ -260,6 +261,7 @@ int main(void)
     u_run_test(test_descriptor_multi);
     u_run_test(test_descriptor_nesting);
     u_run_test(test_descriptor_trees);
+    u_run_test(test_descriptor_allocations);
     u_run_test(test_descriptor_write);
     u_run_test(test_descriptor_write_secrets);
     u_run_test(test_descriptor_account);
