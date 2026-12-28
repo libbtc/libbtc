@@ -26,8 +26,10 @@
 /* What the secret is: the descriptor with its private key, as text. Part of the encryption, so it can't be changed */
 #define WALLET_SECRET_TYPE "descriptor"
 
-/* The private descriptor, encrypted or not. If it isn't, everything after is_encrypted is 0 */
+/* The private descriptor, encrypted or not. If it isn't, everything after is_encrypted is 0. If there is none, the wallet
+   can only watch its addresses, and everything is 0 */
 typedef struct wallet_secret_ {
+    bool exists;
     uint8_t value[WALLET_MAX_DESCRIPTOR_SIZE + BTC_CHACHA20POLY1305_TAG_LENGTH + 1]; /* the last byte is always 0 */
     size_t length;
     bool is_encrypted;

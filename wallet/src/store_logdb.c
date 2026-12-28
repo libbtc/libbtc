@@ -29,7 +29,8 @@ enum {
     RECORD_UNDO = 6
 };
 
-/* what the secret is, WALLET_SECRET_TYPE */
+/* what the secret is: nothing, or WALLET_SECRET_TYPE */
+static const uint8_t SECRET_NONE = 0;
 static const uint8_t SECRET_DESCRIPTOR = 1;
 /* how it is encrypted */
 static const uint8_t ENCRYPTION_NONE = 0;
@@ -60,7 +61,7 @@ static btc_error add_keys(btc_logdb* db, const wallet_keys* keys)
     btc_error error = btc_logdb_add(db, RECORD_WALLET, data->str, data->len);
 
     cstr_resize(data, 0);
-    ser_bytes(data, &SECRET_DESCRIPTOR, 1);
+    ser_bytes(data, secret->exists ? &SECRET_DESCRIPTOR : &SECRET_NONE, 1);
     ser_bytes(data, secret->is_encrypted ? &ENCRYPTION_SCRYPT : &ENCRYPTION_NONE, 1);
     if (secret->is_encrypted) {
         ser_bytes(data, secret->salt, sizeof(secret->salt));
@@ -92,8 +93,11 @@ static btc_error parse_secret(struct const_buffer* data, wallet_secret* secret_o
     uint8_t type, encryption;
     if (!deser_bytes(&type, data, 1) || !deser_bytes(&encryption, data, 1))
         return BTC_ERR_INVALID_DATA;
-    if (type != SECRET_DESCRIPTOR || encryption > ENCRYPTION_SCRYPT)
+    if (type > SECRET_DESCRIPTOR || encryption > ENCRYPTION_SCRYPT)
         return BTC_ERR_NEWER_VERSION;
+    if (type == SECRET_NONE)
+        return encryption == ENCRYPTION_NONE && data->len == 0 ? BTC_OK : BTC_ERR_INVALID_DATA;
+    secret_out->exists = true;
     secret_out->is_encrypted = encryption == ENCRYPTION_SCRYPT;
     if (secret_out->is_encrypted && (!deser_bytes(secret_out->salt, data, WALLET_SALT_LENGTH) || !deser_u32(&secret_out->scrypt_n, data) ||
                                      !deser_u32(&secret_out->scrypt_r, data) || !deser_u32(&secret_out->scrypt_p, data)))

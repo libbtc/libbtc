@@ -7,6 +7,7 @@
 #include <btc/wallet.h>
 
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,7 @@
 
 /* the keys in MASTER_DESCRIPTOR and ACCOUNT_DESCRIPTOR */
 #define MASTER_KEY "xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu"
+#define PUBLIC_KEY "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
 #define ACCOUNT_KEY "xprv9ybY78BftS5UGANki6oSifuQEjkpyAC8ZmBvBNTshQnCBcxnefjHS7buPMkkqhcRzmoGZ5bokx7GuyDAiktd5HemohAU4wV1ZPMDRmLpBMm"
 
 static const uint64_t BIRTHDAY = 1700000000;
@@ -695,6 +697,10 @@ void test_wallet_damaged_secret(void)
         {"UPDATE secrets SET salt = ''", BTC_ERR_INVALID_DATA, BTC_OK},
         {"UPDATE secrets SET salt = NULL", BTC_ERR_INVALID_DATA, BTC_OK}, /* then the value has to be readable */
         {"UPDATE secrets SET type = 'words'", BTC_ERR_NEWER_VERSION, BTC_OK},
+        {"UPDATE secrets SET type = 'none'", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET type = 'none', salt = NULL", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET type = 'none', value = ''", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET type = 'none', value = '', salt = NULL", BTC_OK, BTC_ERR_NO_KEY},
         /* a private key would be readable */
         {"UPDATE meta SET value = '" OTHER_MASTER_DESCRIPTOR "' WHERE key = 'descriptor'", BTC_ERR_INVALID_DATA, BTC_OK},
         /* the whole wallet was replaced by one without a password */
@@ -1038,7 +1044,12 @@ void test_wallet_damaged_records(void)
         {0, -2, "0301000000", -1, BTC_ERR_INVALID_DATA},
         /* SECRET */
         {1, 1, "02", -1, BTC_ERR_NEWER_VERSION}, /* another type of secret */
-        {1, 1, "00", -1, BTC_ERR_NEWER_VERSION},
+        {1, 1, "00", -1, BTC_ERR_INVALID_DATA}, /* no private key, but there is one */
+        {1, 1, "0000", 3, BTC_OK},              /* watch-only */
+        {1, 1, "0000", 4, BTC_ERR_INVALID_DATA},
+        {1, 1, "0001", 3, BTC_ERR_INVALID_DATA},
+        {1, 1, "0002", 3, BTC_ERR_NEWER_VERSION},
+        {1, 1, "00", 2, BTC_ERR_INVALID_DATA},
         {1, 2, "02", -1, BTC_ERR_NEWER_VERSION}, /* another encryption */
         {1, 2, "01", -1, BTC_ERR_INVALID_DATA},  /* scrypt with letters as its parameters */
         {1, 20, "41", -1, BTC_ERR_INVALID_DATA},
@@ -1534,6 +1545,7 @@ void test_wallet_descriptor_paths(void)
         {"wpkh(" MASTER_KEY "/84'/0'/7'/<0;1>/*)", "m/84h/0h/7h/0/0", "m/84h/0h/7h/1/0", "m/84h/0h/7h/0/0"},
         {"wpkh(" MASTER_KEY "/1h/<5;9>/3/*)", "m/1h/5/3/0", "m/1h/9/3/0", "m/1h/5/3/0"},
         {"wpkh(" ACCOUNT_KEY "/<0;1>/*)", "m/84h/0h/0h/0/0", "m/84h/0h/0h/1/0", "0/0"}, /* no origin */
+        {"wpkh(" PUBLIC_KEY "/<0;1>/*)", "m/84h/0h/0h/0/0", "m/84h/0h/0h/1/0", "0/0"},
     };
     char expected[BTC_ADDRESS_MAX_SIZE], address[BTC_ADDRESS_MAX_SIZE];
     btc_wallet* wallet;
@@ -1551,6 +1563,114 @@ void test_wallet_descriptor_paths(void)
         u_assert_int_eq(info.change && info.index == 0, true);
         btc_wallet_close(wallet);
     }
+    remove_files();
+}
+
+static void add_text(cstring* content, const char* format, ...)
+{
+    char text[400];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    cstr_append_buf(content, text, strlen(text));
+}
+
+/* everything that an application can see, except for the private key. NULL after an error */
+static cstring* get_content(btc_wallet* wallet)
+{
+    cstring* content = cstr_new_sz(2000);
+    btc_wallet_balance balance;
+    btc_wallet_address* addresses = NULL;
+    btc_wallet_output* outputs = NULL;
+    btc_wallet_tx* txs = NULL;
+    size_t address_count, output_count, tx_count;
+    char hash[65], hash2[65], *text = NULL;
+    if (!btc_wallet_get_descriptor(wallet, &text) && !btc_wallet_get_balance(wallet, &balance) &&
+        !btc_wallet_get_addresses(wallet, &addresses, &address_count) &&
+        !btc_wallet_get_outputs(wallet, true, &outputs, &output_count) && !btc_wallet_get_transactions(wallet, &txs, &tx_count)) {
+        add_text(content, "%s, block %d, %lld + %lld\n", text, last_height(wallet), (long long)balance.available, (long long)balance.immature);
+        for (size_t i = 0; i < address_count; i++)
+            add_text(content, "%s %s %lld\n", addresses[i].address, addresses[i].path, (long long)addresses[i].received);
+        for (size_t i = 0; i < output_count; i++) {
+            utils_bin_to_hex(outputs[i].txid, 32, hash);
+            utils_bin_to_hex(outputs[i].spent_by, 32, hash2);
+            add_text(content, "%s:%u %s %d/%u %lld, block %u, %d, %d %s\n", hash, (unsigned)outputs[i].n, outputs[i].address, outputs[i].change,
+                     (unsigned)outputs[i].key_index, (long long)outputs[i].value, (unsigned)outputs[i].height, outputs[i].immature, outputs[i].spent, hash2);
+        }
+        for (size_t i = 0; i < tx_count; i++) {
+            utils_bin_to_hex(txs[i].txid, 32, hash);
+            add_text(content, "%s block %u, +%lld -%lld\n", hash, (unsigned)txs[i].height, (long long)txs[i].received, (long long)txs[i].spent);
+        }
+    } else {
+        cstr_free(content, true);
+        content = NULL;
+    }
+    btc_free(text);
+    btc_free(addresses);
+    btc_free(outputs);
+    btc_free(txs);
+    return content;
+}
+
+/* a wallet with only the public key sees the same as one with the private key */
+void test_wallet_watch_only(void)
+{
+    btc_wallet *wallet, *hot;
+    char address[BTC_ADDRESS_MAX_SIZE], address2[BTC_ADDRESS_MAX_SIZE], *text;
+    remove_files();
+    u_assert_int_eq(btc_wallet_create_from_descriptor(COPY_FILE, test_format, &btc_chainparams_main, MASTER_DESCRIPTOR, BIRTHDAY, NULL, &hot), BTC_OK);
+    u_assert_int_eq(btc_wallet_has_private_key(hot), true);
+    u_assert_int_eq(btc_wallet_create_from_descriptor(WALLET_FILE, test_format, &btc_chainparams_main, PUBLIC_DESCRIPTOR, BIRTHDAY, "", &wallet), BTC_OK);
+
+    /* a block with payments, and one that spends them and has change */
+    uint256 txid;
+    test_block* block1 = new_block(NULL);
+    btc_tx* tx = add_tx(block1);
+    add_foreign_input(tx);
+    pay_to_key(tx, 0, 5 * COIN);
+    pay_to_key(tx, 4, 6 * COIN);
+    btc_tx_hash(tx, txid);
+    test_block* block2 = new_block(block1);
+    tx = add_tx(block2);
+    add_input(tx, txid, 1);
+    pay_to_others(tx, 2 * COIN);
+    pay_to_branch(tx, 1, 0, 3 * COIN);
+    for (int i = 0; i < 2; i++) { /* new, and after it was closed */
+        u_assert_int_eq(btc_wallet_has_private_key(wallet), false);
+        u_assert_int_eq(btc_wallet_is_encrypted(wallet), false);
+        u_assert_int_eq(private_key_error(wallet, NULL, NULL), BTC_ERR_NO_KEY);
+        u_assert_int_eq(private_key_error(wallet, "", NULL), BTC_ERR_NO_KEY);
+        u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_NO_KEY);
+        u_assert_int_eq(btc_wallet_get_descriptor(wallet, &text), BTC_OK);
+        u_assert_str_eq(text, PUBLIC_DESCRIPTOR);
+        btc_free(text);
+        u_assert_int_eq(btc_wallet_get_scan_start_time(wallet) == BIRTHDAY - 7200, true);
+        u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+        u_assert_int_eq(btc_wallet_get_new_address(hot, address2, sizeof(address2)), BTC_OK);
+        u_assert_str_eq(address, address2);
+        u_assert_int_eq(add_block(wallet, 7 + (uint32_t)i, i == 0 ? block1 : block2), BTC_OK);
+        u_assert_int_eq(add_block(hot, 7 + (uint32_t)i, i == 0 ? block1 : block2), BTC_OK);
+        u_assert_int_eq(available(wallet) == (i == 0 ? 11 : 8) * COIN, true);
+        for (int j = 0; j < 2; j++) {
+            cstring *content = get_content(wallet), *hot_content = get_content(hot);
+            u_assert_int_eq(content && hot_content && cstr_equal(content, hot_content), true);
+            cstr_free(content, true);
+            cstr_free(hot_content, true);
+            u_assert_int_eq(reopen(&wallet), true);
+        }
+    }
+    free_block(block1);
+    free_block(block2);
+    btc_wallet_close(hot);
+    btc_wallet_close(wallet);
+    u_assert_int_eq(file_contains(COPY_FILE, "xprv", 4), true); /* the search works */
+    u_assert_int_eq(file_contains(WALLET_FILE, "prv", 3), false);
+    u_assert_int_eq(file_contains(WALLET_FILE, PUBLIC_DESCRIPTOR, strlen(PUBLIC_DESCRIPTOR)), true);
+
+    /* a password would protect nothing */
+    u_assert_int_eq(create_error(&btc_chainparams_main, PUBLIC_DESCRIPTOR, PASSWORD), BTC_ERR_NO_KEY);
+    u_assert_int_eq(create_error(&btc_chainparams_test, TEST_PUBLIC_DESCRIPTOR, NULL), BTC_OK);
     remove_files();
 }
 
@@ -1583,7 +1703,11 @@ void test_wallet_invalid_descriptor(void)
         {"wpkh(" MASTER_KEY "/<0h;1h>/*)", BTC_ERR_UNSUPPORTED_SCRIPT},
         {"wpkh(" MASTER_KEY "/<0;1>/0h/*)", BTC_ERR_UNSUPPORTED_SCRIPT},
         {"wpkh(" MASTER_KEY "/<0;1>/*h)", BTC_ERR_NO_KEY},
-        {PUBLIC_DESCRIPTOR, BTC_ERR_NO_KEY},
+        {"wpkh(" PUBLIC_KEY "/<0;1>/*h)", BTC_ERR_NO_KEY},
+        {"wpkh(" PUBLIC_KEY "/<0;1>)", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"wpkh(" PUBLIC_KEY "/0/*)", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"pkh(" PUBLIC_KEY "/<0;1>/*)", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {TEST_PUBLIC_DESCRIPTOR, BTC_ERR_WRONG_NETWORK},
     };
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
         const int error = create_error(&btc_chainparams_main, tests[i].descriptor, NULL);

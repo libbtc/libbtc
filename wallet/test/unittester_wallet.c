@@ -43,6 +43,7 @@ extern void test_wallet_locked(void);
 extern void test_wallet_other_files(void);
 extern void test_wallet_descriptor(void);
 extern void test_wallet_descriptor_paths(void);
+extern void test_wallet_watch_only(void);
 extern void test_wallet_invalid_descriptor(void);
 extern void test_wallet_addresses(void);
 extern void test_wallet_find_address(void);
@@ -127,6 +128,7 @@ int main(void)
         u_run_test(test_wallet_other_files);
         u_run_test(test_wallet_descriptor);
         u_run_test(test_wallet_descriptor_paths);
+        u_run_test(test_wallet_watch_only);
         u_run_test(test_wallet_invalid_descriptor);
         u_run_test(test_wallet_addresses);
         u_run_test(test_wallet_find_address);

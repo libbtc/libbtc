@@ -18,7 +18,7 @@ MAX_FILE_SIZE = 1 << 30
 HEADER_SIZE = 24 # of a commit
 
 WALLET, SECRET, NEXT_INDEX, TX, BLOCK, UNDO = range(1, 7)
-SECRET_DESCRIPTOR = 1
+SECRET_NONE, SECRET_DESCRIPTOR = 0, 1
 ENCRYPTION_NONE, ENCRYPTION_SCRYPT = 0, 1
 BRANCHES = ["address", "change"]
 OUTPUT_SIZE = 9 # of our outputs in TX
@@ -114,6 +114,8 @@ def describe(kind, data):
     if kind == WALLET:
         created = struct.unpack("<Q", data[32:40])[0]
         return "WALLET      genesis block %s, created %s, %s" % (data[31::-1].hex(), format_time(created), data[40:].decode())
+    if kind == SECRET and data[0] == SECRET_NONE:
+        return "SECRET      none, watch-only"
     if kind == SECRET:
         encryption = "not encrypted"
         if data[1] == ENCRYPTION_SCRYPT:

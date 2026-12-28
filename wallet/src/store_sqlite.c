@@ -40,8 +40,8 @@ static const char SQLITE_MAGIC[16] = "SQLite format 3";
    deleted, and SQLite does the rest: their outputs disappear, and what they have spent is unspent again */
 static const char* const SCHEMA =
     "CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value NOT NULL) WITHOUT ROWID;"
-    /* The private key. The type says what the value is, so that there can be other ones later. Now it is always
-       'descriptor', the text of the descriptor with its private key. Without a salt, it isn't encrypted */
+    /* The private key. The type says what the value is, so that there can be other ones later. Now it is 'descriptor', the
+       text of the descriptor with its private key, or 'none' with an empty value. Without a salt, it isn't encrypted */
     "CREATE TABLE secrets (id INTEGER PRIMARY KEY CHECK (id = 0), type TEXT NOT NULL, value NOT NULL,"
     "  salt BLOB, scrypt_n INTEGER, scrypt_r INTEGER, scrypt_p INTEGER);"
     "CREATE TRIGGER secrets_update BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'a key never changes'); END;"
@@ -410,11 +410,13 @@ static btc_error sqlite_load(wallet_store* base, wallet_record_cb callback, void
 /* KEYS */
 /* =================================== */
 
+static const char SECRET_NONE[] = "none";
+
 static btc_error write_secret(sqlite_store* store, const wallet_secret* secret)
 {
     /* what isn't bound is NULL */
     sqlite3_stmt* statement = prepare(store, "INSERT INTO secrets (id, type, value, salt, scrypt_n, scrypt_r, scrypt_p) VALUES (0, ?, ?, ?, ?, ?, ?)");
-    sqlite3_bind_text(statement, 1, WALLET_SECRET_TYPE, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 1, secret->exists ? WALLET_SECRET_TYPE : SECRET_NONE, -1, SQLITE_STATIC);
     if (secret->is_encrypted) {
         sqlite3_bind_blob(statement, 2, secret->value, (int)secret->length, SQLITE_STATIC);
         sqlite3_bind_blob(statement, 3, secret->salt, sizeof(secret->salt), SQLITE_STATIC);
@@ -435,11 +437,14 @@ static btc_error read_secret(sqlite_store* store, wallet_secret* secret_out)
         const char* type = (const char*)sqlite3_column_text(statement, 0);
         const void* value = sqlite3_column_blob(statement, 1);
         const int length = sqlite3_column_bytes(statement, 1);
-        if (type && strcmp(type, WALLET_SECRET_TYPE) != 0) {
+        if (type && strcmp(type, SECRET_NONE) == 0) {
+            result = length == 0 && sqlite3_column_type(statement, 2) == SQLITE_NULL ? BTC_OK : BTC_ERR_INVALID_DATA;
+        } else if (type && strcmp(type, WALLET_SECRET_TYPE) != 0) {
             result = BTC_ERR_NEWER_VERSION;
         } else if (type && value && length < (int)sizeof(secret_out->value)) {
             memcpy(secret_out->value, value, (size_t)length);
             secret_out->length = (size_t)length;
+            secret_out->exists = true;
             secret_out->is_encrypted = sqlite3_column_type(statement, 2) != SQLITE_NULL;
             result = BTC_OK;
         }

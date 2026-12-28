@@ -534,7 +534,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     FUZZ_CHECK(!strstr(public_text, "prv"));
     btc_free(public_text);
     error = btc_wallet_get_private_descriptor(wallet, NULL, &private_text);
-    FUZZ_CHECK(error == (btc_wallet_is_encrypted(wallet) ? BTC_ERR_WRONG_PASSWORD : BTC_OK));
+    FUZZ_CHECK(error == (!btc_wallet_has_private_key(wallet) ? BTC_ERR_NO_KEY : btc_wallet_is_encrypted(wallet) ? BTC_ERR_WRONG_PASSWORD :
+                                                                                                                  BTC_OK));
     FUZZ_CHECK(!error == !!private_text);
     btc_free(private_text);
     cstr_free(get_content(wallet), true);

@@ -181,7 +181,7 @@ For a SQLite file, there is the program `sqlite3`. These are the tables:
 | Table | Content |
 |---|---|
 | `meta` | The genesis block of the network, the time of the creation, the public [descriptor](descriptors.md), the index of the next address (`next_index`) and of the next one for change (`next_change_index`) |
-| `secrets` | The descriptor with the private key, encrypted if there is a password. Triggers refuse to change or delete it |
+| `secrets` | The descriptor with the private key (`descriptor`), or `none` for a watch-only wallet, encrypted if there is a password. Triggers refuse to change or delete it |
 | `blocks` | Height, hash and time of the last blocks |
 | `txs` | The transactions of the wallet, with their block |
 | `outputs` | The outputs that belong to the wallet, and what has spent them. The last two numbers of the path are `branch` (0 for addresses, 1 for change) and `key_index` |

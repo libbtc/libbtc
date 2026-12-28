@@ -88,6 +88,7 @@ struct btc_wallet_ {
     const btc_chainparams* chain;
     char* descriptor_text;      /* as in the file, only with the public key */
     btc_descriptor* descriptor; /* the same */
+    bool has_private_key;
     bool is_encrypted;
     uint64_t birthday;
     btc_error error; /* the content couldn't be loaded any more, so there is nothing below. See check_wallet */
@@ -600,10 +601,13 @@ static btc_error crypt_secret(wallet_secret* secret, const char* password, bool 
 /* password can be NULL */
 static btc_error make_secret(const btc_descriptor* descriptor, const char* password, wallet_secret* secret_out)
 {
+    if (!btc_descriptor_has_private_key(descriptor))
+        return password ? BTC_ERR_NO_KEY : BTC_OK; /* nobody should believe that something is encrypted */
     char* text;
     const btc_error error = btc_descriptor_to_private_text(descriptor, &text);
     if (error)
         return error;
+    secret_out->exists = true;
     const size_t length = strlen(text);
     const bool fits = length < WALLET_MAX_DESCRIPTOR_SIZE;
     if (fits)
@@ -652,6 +656,11 @@ static bool is_valid_secret(const wallet_secret* secret)
                                      secret->scrypt_r <= MAX_SCRYPT_R && secret->scrypt_p <= MAX_SCRYPT_P);
 }
 
+bool btc_wallet_has_private_key(const btc_wallet* wallet)
+{
+    return wallet->has_private_key;
+}
+
 bool btc_wallet_is_encrypted(const btc_wallet* wallet)
 {
     return wallet->is_encrypted;
@@ -689,6 +698,8 @@ btc_error btc_wallet_get_private_descriptor(btc_wallet* wallet, const char* pass
     wallet_keys keys;
     wallet_secret* secret = &keys.secret;
     btc_error error = wallet->store->methods->read_keys(wallet->store, &keys);
+    if (!error && !secret->exists)
+        error = BTC_ERR_NO_KEY;
     if (!error && !is_valid_secret(secret))
         error = BTC_ERR_INVALID_DATA;
     if (!error && secret->is_encrypted)
@@ -733,9 +744,10 @@ static btc_error load_keys(btc_wallet* wallet)
     if (!error)
         wallet->descriptor_text = copy_text(keys.descriptor);
     wallet->birthday = keys.birthday;
+    wallet->has_private_key = keys.secret.exists;
     wallet->is_encrypted = keys.secret.is_encrypted;
     btc_mem_zero(&keys, sizeof(keys));
-    return error || wallet->is_encrypted ? error : test_private_key(wallet, NULL);
+    return error || !wallet->has_private_key || wallet->is_encrypted ? error : test_private_key(wallet, NULL);
 }
 
 /* =================================== */

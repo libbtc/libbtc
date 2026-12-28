@@ -90,15 +90,17 @@ LIBBTC_API btc_error btc_wallet_create(const char* path, btc_wallet_format forma
 
 //! The same as btc_wallet_create(), with the keys of an existing wallet.
 //!
-//! @param descriptor `wpkh(KEY/<0;1>/*)` with its checksum and a private key. KEY can have an origin and more steps. The
-//!   first path is for receiving, the second one for change. Erase the text with btc_mem_zero() after use
+//! With a public key (`xpub...`), the wallet is watch-only: it finds all payments, but can never spend them.
+//!
+//! @param descriptor `wpkh(KEY/<0;1>/*)` with its checksum. KEY can have an origin and more steps. The first path is for
+//!   receiving, the second one for change. Erase the text with btc_mem_zero() after use if it has a private key
 //! @param birthday the time when the key was created, as seconds since 1970. No earlier block is searched for its
 //!   transactions. 0 if it isn't known
 //! @return also the errors of btc_descriptor_from_text(), which can tell where the mistake is, and
 //!   - BTC_ERR_UNSUPPORTED_SCRIPT: another type of descriptor, or one without the two paths and the star. Without a path for
 //!     change, the balance could be wrong
-//!   - BTC_ERR_NO_KEY: there is no private key, or the star is hardened, so that nobody could get the addresses without the
-//!     password
+//!   - BTC_ERR_NO_KEY: there is a password, but no private key that it could encrypt. Or the star is hardened, so that nobody
+//!     could get the addresses without the private key
 LIBBTC_API btc_error btc_wallet_create_from_descriptor(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* descriptor, uint64_t birthday, const char* password, btc_wallet** wallet_out);
 
 //! Open an existing wallet, without its password. The file knows its format.
@@ -120,7 +122,10 @@ LIBBTC_API btc_error btc_wallet_close(btc_wallet* wallet);
 //! few seconds.
 LIBBTC_API btc_error btc_wallet_flush(btc_wallet* wallet);
 
-//! Does btc_wallet_get_private_descriptor() need a password?
+//! Is there a private key in the file? Otherwise, the wallet is watch-only.
+LIBBTC_API bool btc_wallet_has_private_key(const btc_wallet* wallet);
+
+//! Does btc_wallet_get_private_descriptor() need a password? Always false for a watch-only wallet.
 LIBBTC_API bool btc_wallet_is_encrypted(const btc_wallet* wallet);
 
 //! Get the descriptor with the public key and its checksum. Another wallet that knows it can watch the same addresses, but
@@ -141,6 +146,8 @@ LIBBTC_API btc_error btc_wallet_get_descriptor(const btc_wallet* wallet, char** 
 //!   some time on purpose
 //! @param text_out erase it with btc_mem_zero() and free it with btc_free(), `NULL` after an error
 //! @return
+//!   - BTC_ERR_NO_KEY: the wallet is watch-only. If it had a private key before, **don't use its addresses**, somebody has
+//!     replaced the file
 //!   - BTC_ERR_WRONG_PASSWORD: also if it is `NULL`, or if the encrypted key is damaged
 //!   - BTC_ERR_NOT_ENCRYPTED: there is a password, but the wallet has none. If it had one before, **don't use its
 //!     addresses**, somebody has replaced the key

@@ -600,6 +600,7 @@ wallets = {
     "cut-first-commit": wallet_input(b"", cut=1),
     "encrypted": wallet_input(record(1, GENESIS_MAINNET + struct.pack("<Q", 1700000000) + DESCRIPTOR) +
                               record(2, b"\1\1" + bytes(16) + struct.pack("<III", 1 << 17, 8, 1) + bytes(160)) + END + next_index(2) + PAYMENT, OPTION_KEYS),
+    "watch-only": wallet_input(record(1, GENESIS_MAINNET + struct.pack("<Q", 1700000000) + DESCRIPTOR) + record(2, bytes(2)) + END + next_index(2) + PAYMENT + END, OPTION_KEYS),
     "raw": wallet_input(struct.pack("<II", 1, 5) + bytes(16) + b"\3\0\0\0\0", OPTION_RAW),
 }
 
