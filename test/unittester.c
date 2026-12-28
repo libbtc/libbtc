@@ -80,6 +80,8 @@ extern void test_mnemonic_input(void);
 extern void test_mnemonic_arguments(void);
 extern void test_mnemonic_seed(void);
 extern void test_mnemonic_passphrase(void);
+extern void test_mnemonic_master_key(void);
+extern void test_mnemonic_generate(void);
 extern void test_ecc(void);
 extern void test_ecc_faults(void);
 extern void test_ecc_low_r(void);
@@ -231,6 +233,8 @@ int main(void)
     u_run_test(test_mnemonic_arguments);
     u_run_test(test_mnemonic_seed);
     u_run_test(test_mnemonic_passphrase);
+    u_run_test(test_mnemonic_master_key);
+    u_run_test(test_mnemonic_generate);
     u_run_test(test_ecc);
     u_run_test(test_ecc_faults);
     u_run_test(test_ecc_low_r);

@@ -10,6 +10,7 @@
 
 #include <btc/memory.h>
 #include <btc/pbkdf2.h>
+#include <btc/random.h>
 #include <btc/sha2.h>
 
 #include "bip39_words.h"
@@ -236,5 +237,38 @@ btc_error btc_mnemonic_to_seed(const char* mnemonic, const char* passphrase, uin
     }
     btc_mem_zero(entropy, sizeof(entropy));
     btc_mem_zero(normalized, sizeof(normalized));
+    return error;
+}
+
+btc_error btc_mnemonic_generate(size_t word_count, char* mnemonic_out, size_t mnemonic_size)
+{
+    uint8_t entropy[BTC_MNEMONIC_MAX_ENTROPY];
+    const size_t entropy_len = word_count / 3 * 4;
+    btc_error error;
+    if (!mnemonic_out || mnemonic_size == 0)
+        return BTC_ERR_INVALID_ARGUMENT;
+    mnemonic_out[0] = 0;
+    if (word_count != 12 && word_count != 24)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    if (!btc_random_bytes(entropy, (uint32_t)entropy_len, true))
+        error = BTC_ERR_RANDOM;
+    else
+        error = btc_mnemonic_from_entropy(entropy, entropy_len, mnemonic_out, mnemonic_size);
+    btc_mem_zero(entropy, sizeof(entropy));
+    return error;
+}
+
+btc_error btc_hdnode_from_mnemonic(const char* mnemonic, const char* passphrase, btc_hdnode* node_out)
+{
+    uint8_t seed[BTC_MNEMONIC_SEED_SIZE];
+    if (!node_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    memset(node_out, 0, sizeof(*node_out));
+
+    btc_error error = btc_mnemonic_to_seed(mnemonic, passphrase, seed);
+    if (!error && !btc_hdnode_from_seed(seed, sizeof(seed), node_out))
+        error = BTC_ERR_INVALID_KEY;
+    btc_mem_zero(seed, sizeof(seed));
     return error;
 }

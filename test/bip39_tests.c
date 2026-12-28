@@ -6,6 +6,10 @@
 
 #include <btc/bip39.h>
 
+#include <btc/address.h>
+#include <btc/bip32.h>
+#include <btc/ecc.h>
+#include <btc/random.h>
 #include <btc/sha2.h>
 
 #include "alloc_count.h"
@@ -376,4 +380,140 @@ void test_mnemonic_passphrase(void)
             u_assert_int_eq(memcmp(seed, other, sizeof(seed)) != 0, true);
         }
     }
+}
+
+static btc_error derive_address(const btc_hdnode* master, const char* path, btc_address_type type, char* address, size_t address_size)
+{
+    btc_hdnode node;
+    btc_pubkey pubkey;
+    const btc_error error = btc_hdnode_derive(master, path, &node);
+    if (error)
+        return error;
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    memcpy(pubkey.pubkey, node.public_key, sizeof(node.public_key));
+    return btc_address_from_pubkey(&pubkey, type, &btc_chainparams_main, address, address_size);
+}
+
+void test_mnemonic_master_key(void)
+{
+    static const btc_hdnode zero;
+    btc_hdnode node;
+    char text[112], address[BTC_ADDRESS_MAX_SIZE];
+    for (size_t i = 0; i < ALL_VECTORS; i++) {
+        const struct bip39_vector* v = get_vector(i);
+        u_assert_int_eq(btc_hdnode_from_mnemonic(v->mnemonic, v->passphrase, &node), BTC_OK);
+        u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, text, sizeof(text)), true);
+        u_assert_str_eq(text, v->xprv);
+    }
+
+    /* from the words to the address, from BIP84 and BIP86 */
+    u_assert_int_eq(btc_hdnode_from_mnemonic(TWELVE, NULL, &node), BTC_OK);
+    u_assert_int_eq(derive_address(&node, "m/84h/0h/0h/0/0", BTC_ADDRESS_P2WPKH, address, sizeof(address)), BTC_OK);
+    u_assert_str_eq(address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+    u_assert_int_eq(derive_address(&node, "m/84h/0h/0h/1/0", BTC_ADDRESS_P2WPKH, address, sizeof(address)), BTC_OK);
+    u_assert_str_eq(address, "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el");
+    u_assert_int_eq(derive_address(&node, "m/86h/0h/0h/0/0", BTC_ADDRESS_P2TR, address, sizeof(address)), BTC_OK);
+    u_assert_str_eq(address, "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr");
+
+    static const struct {
+        const char* mnemonic;
+        const char* passphrase;
+        btc_error error;
+    } invalid[] = {
+        {NULL, "", BTC_ERR_INVALID_ARGUMENT},
+        {ELEVEN, "", BTC_ERR_INVALID_DATA},
+        {ELEVEN " abandon", "", BTC_ERR_WRONG_CHECKSUM},
+        {ELEVEN " bitcoin", "", BTC_ERR_UNKNOWN_WORD},
+        {TWELVE, "\xc3\xa9", BTC_ERR_INVALID_PASSWORD},
+    };
+    for (size_t i = 0; i < ARRAYLEN(invalid); i++) {
+        memset(&node, 0xaa, sizeof(node));
+        u_assert_int_eq(btc_hdnode_from_mnemonic(invalid[i].mnemonic, invalid[i].passphrase, &node), invalid[i].error);
+        u_assert_mem_eq(&node, &zero, sizeof(node));
+    }
+    u_assert_int_eq(btc_hdnode_from_mnemonic(TWELVE, "", NULL), BTC_ERR_INVALID_ARGUMENT);
+
+    btc_ecc_stop();
+    memset(&node, 0xaa, sizeof(node));
+    const btc_error error = btc_hdnode_from_mnemonic(TWELVE, "", &node);
+    u_assert_int_eq(btc_ecc_start(), true);
+    u_assert_int_eq(error, BTC_ERR_INVALID_KEY);
+    u_assert_mem_eq(&node, &zero, sizeof(node));
+}
+
+static size_t random_vector, random_calls;
+static uint32_t random_len;
+
+static void random_init(void)
+{
+}
+
+static bool random_from_vector(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
+    const char* hex = get_vector(random_vector)->entropy;
+    random_calls++;
+    random_len = len;
+    if (!update_seed || strlen(hex) != 2 * (size_t)len)
+        return false;
+    memcpy(buf, u_hex_to_uint8(hex), len);
+    return true;
+}
+
+static bool random_fails(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
+    (void)update_seed;
+    memset(buf, 0, len);
+    return false;
+}
+
+void test_mnemonic_generate(void)
+{
+    const btc_rnd_mapper from_vector = {random_init, random_from_vector}, failing = {random_init, random_fails};
+    char mnemonic[BTC_MNEMONIC_MAX_SIZE], other[BTC_MNEMONIC_MAX_SIZE];
+    uint8_t entropy[BTC_MNEMONIC_MAX_ENTROPY];
+    size_t entropy_len;
+
+    /* all random bytes are used, and nothing else */
+    for (random_vector = 0; random_vector < ALL_VECTORS; random_vector++) {
+        const struct bip39_vector* v = get_vector(random_vector);
+        const size_t len = strlen(v->entropy) / 2;
+        if (len != 16 && len != 32)
+            continue;
+        random_calls = 0;
+        btc_rnd_set_mapper(from_vector);
+        const btc_error error = btc_mnemonic_generate(len / 4 * 3, mnemonic, sizeof(mnemonic));
+        btc_rnd_set_mapper_default();
+        u_assert_int_eq(error, BTC_OK);
+        u_assert_str_eq(mnemonic, v->mnemonic);
+        u_assert_int_eq(random_calls, 1);
+        u_assert_int_eq(random_len, len);
+    }
+
+    /* with the random numbers of the system */
+    for (size_t count = 0; count <= 30; count++) {
+        const bool valid = count == 12 || count == 24;
+        strcpy(mnemonic, "x");
+        u_assert_int_eq(btc_mnemonic_generate(count, mnemonic, sizeof(mnemonic)), valid ? BTC_OK : BTC_ERR_INVALID_ARGUMENT);
+        u_assert_int_eq(btc_mnemonic_generate(count, other, sizeof(other)), valid ? BTC_OK : BTC_ERR_INVALID_ARGUMENT);
+        u_assert_int_eq(strcmp(mnemonic, other) != 0, valid);
+        u_assert_int_eq(strlen(mnemonic) > 0, valid);
+        if (valid) {
+            u_assert_int_eq(btc_mnemonic_to_entropy(mnemonic, entropy, &entropy_len), BTC_OK);
+            u_assert_int_eq(entropy_len, count / 3 * 4);
+        }
+    }
+
+    /* without random numbers, there are no words */
+    btc_rnd_set_mapper(failing);
+    const btc_error error = btc_mnemonic_generate(24, mnemonic, sizeof(mnemonic));
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(error, BTC_ERR_RANDOM);
+    u_assert_str_eq(mnemonic, "");
+
+    u_assert_int_eq(btc_mnemonic_generate(12, NULL, sizeof(mnemonic)), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_mnemonic_generate(12, mnemonic, 0), BTC_ERR_INVALID_ARGUMENT);
+    strcpy(mnemonic, "x");
+    u_assert_int_eq(btc_mnemonic_generate(12, mnemonic, 47), BTC_ERR_BUFFER_TOO_SMALL); /* 12 words with 3 letters need 48 */
+    u_assert_str_eq(mnemonic, "");
 }

@@ -11,7 +11,8 @@
 //! The words stand for random data and a short checksum. Only the English word list is supported, because the BIP
 //! advises against all others.
 //!
-//! btc_mnemonic_to_seed() turns them into the seed of the master key. This is the only way that other wallets know.
+//! btc_mnemonic_generate() creates the words, and btc_hdnode_from_mnemonic() gets the master key from them. The other
+//! functions are the steps in between.
 //!
 //! Capital letters, tabs, line breaks and additional spaces don't matter in words that a function gets. Every word has to
 //! be complete.
@@ -21,6 +22,7 @@
 #ifndef __LIBBTC_BIP39_H__
 #define __LIBBTC_BIP39_H__
 
+#include "bip32.h"
 #include "btc.h"
 #include "error.h"
 
@@ -32,6 +34,25 @@ LIBBTC_BEGIN_DECL
 #define BTC_MNEMONIC_MAX_ENTROPY 32
 //! Size of the seed in bytes, for every number of words
 #define BTC_MNEMONIC_SEED_SIZE 64
+
+//! Create new random words.
+//!
+//! Let the user write them down and type them in again, before the wallet receives anything.
+//!
+//! @param word_count 12 or 24. Both are secure. Other lengths can only be read, because no wallet needs new ones
+//! @param mnemonic_out an empty string after an error
+//! @param mnemonic_size BTC_MNEMONIC_MAX_SIZE is always enough
+//! @return BTC_ERR_RANDOM if the system has no random numbers
+LIBBTC_API btc_error btc_mnemonic_generate(size_t word_count, char* mnemonic_out, size_t mnemonic_size);
+
+//! Get the master key of the words. Needs btc_ecc_start().
+//!
+//! btc_hdnode_derive() gets the keys of the addresses from it. The words don't say which paths a wallet has used.
+//!
+//! @param passphrase see btc_mnemonic_to_seed(). **A wrong one isn't an error**, but another wallet
+//! @param node_out zeroed after an error
+//! @return the same errors as btc_mnemonic_to_seed(), and BTC_ERR_INVALID_KEY without btc_ecc_start()
+LIBBTC_API btc_error btc_hdnode_from_mnemonic(const char* mnemonic, const char* passphrase, btc_hdnode* node_out);
 
 //! Check words that somebody has typed.
 //!
