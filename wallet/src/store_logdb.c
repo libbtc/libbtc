@@ -30,7 +30,7 @@ enum {
 };
 
 /* what the secret is, WALLET_SECRET_TYPE */
-static const uint8_t SECRET_XPRV = 1;
+static const uint8_t SECRET_DESCRIPTOR = 1;
 /* how it is encrypted */
 static const uint8_t ENCRYPTION_NONE = 0;
 static const uint8_t ENCRYPTION_SCRYPT = 1; /* scrypt makes the key for ChaCha20-Poly1305 */
@@ -56,11 +56,11 @@ static btc_error add_keys(btc_logdb* db, const wallet_keys* keys)
     cstring* data = cstr_new_sz(sizeof(*keys) + 64); /* it never grows, that would leave a copy of the key in the memory */
     ser_bytes(data, keys->genesis, sizeof(keys->genesis));
     ser_u64(data, keys->birthday);
-    ser_bytes(data, keys->account, strlen(keys->account));
+    ser_bytes(data, keys->descriptor, strlen(keys->descriptor));
     btc_error error = btc_logdb_add(db, RECORD_WALLET, data->str, data->len);
 
     cstr_resize(data, 0);
-    ser_bytes(data, &SECRET_XPRV, 1);
+    ser_bytes(data, &SECRET_DESCRIPTOR, 1);
     ser_bytes(data, secret->is_encrypted ? &ENCRYPTION_SCRYPT : &ENCRYPTION_NONE, 1);
     if (secret->is_encrypted) {
         ser_bytes(data, secret->salt, sizeof(secret->salt));
@@ -78,12 +78,12 @@ static btc_error add_keys(btc_logdb* db, const wallet_keys* keys)
 
 static btc_error parse_wallet(struct const_buffer* data, wallet_keys* keys_out)
 {
-    if (!deser_u256(keys_out->genesis, data) || !deser_u64(&keys_out->birthday, data) || data->len >= sizeof(keys_out->account))
+    if (!deser_u256(keys_out->genesis, data) || !deser_u64(&keys_out->birthday, data) || data->len >= sizeof(keys_out->descriptor))
         return BTC_ERR_INVALID_DATA;
     /* the 0 at the end is already there, but there can't be another one */
     if (memchr(data->p, 0, data->len))
         return BTC_ERR_INVALID_DATA;
-    memcpy(keys_out->account, data->p, data->len);
+    memcpy(keys_out->descriptor, data->p, data->len);
     return BTC_OK;
 }
 
@@ -92,7 +92,7 @@ static btc_error parse_secret(struct const_buffer* data, wallet_secret* secret_o
     uint8_t type, encryption;
     if (!deser_bytes(&type, data, 1) || !deser_bytes(&encryption, data, 1))
         return BTC_ERR_INVALID_DATA;
-    if (type != SECRET_XPRV || encryption > ENCRYPTION_SCRYPT)
+    if (type != SECRET_DESCRIPTOR || encryption > ENCRYPTION_SCRYPT)
         return BTC_ERR_NEWER_VERSION;
     secret_out->is_encrypted = encryption == ENCRYPTION_SCRYPT;
     if (secret_out->is_encrypted && (!deser_bytes(secret_out->salt, data, WALLET_SALT_LENGTH) || !deser_u32(&secret_out->scrypt_n, data) ||

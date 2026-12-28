@@ -98,12 +98,12 @@ Don't use it. It only belongs to you if a newer copy of the file has given it ou
 
 A password encrypts the master key. It is optional, because a lost password means lost bitcoins, and **nobody can restore it**. Without a password, the master key is in the file as plain text.
 
-* **Only the private key needs the password** (`btc_wallet_get_master_key`). Addresses, blocks and the balance work without it, because the file also contains the public key of the account `m/84h/0h/0h`.
+* **Only the private key needs the password** (`btc_wallet_get_private_descriptor`). Addresses, blocks and the balance work without it, because the file also contains the public descriptor.
 * **Only the master key is encrypted.** Somebody who gets a copy of the file can't spend anything, but sees all addresses and payments, also the future ones.
 * **A weak password can be guessed.** [scrypt](https://www.rfc-editor.org/rfc/rfc7914) makes each attempt expensive: it needs 128 MB of memory and about 0.1 to 0.5 seconds. That doesn't help if the password is short or a common word, and the wallet doesn't warn about it.
 * **Only printable ASCII characters are allowed.** The same letter with an accent can be stored in different ways, so a password that is typed on another computer could be a different one.
 * **A new wallet is tested:** `create` decrypts the key once and compares it with the addresses. If that fails, for example because of defective memory, there is an error and no file.
-* **A changed file is only noticed when the password is used.** Somebody who can write to the file could replace the public key, and get all payments to new addresses. `checkpassword` and `btc_wallet_get_master_key` derive the account again and compare it. They also refuse a password if the key in the file isn't encrypted, because the whole wallet could have been replaced.
+* **A changed file is only noticed when the password is used.** Somebody who can write to the file could replace the public key, and get all payments to new addresses. `checkpassword` and `btc_wallet_get_private_descriptor` calculate the public descriptor again and compare it. They also refuse a password if the key in the file isn't encrypted, because the whole wallet could have been replaced.
   * All commands without `--verify` work without the password, so they can't notice it. `getnewaddress` would print an address of the attacker, and `getbalance` would show the payments to it. See [Verify an address](#verify-an-address).
   * `checkpassword` only tests the file as it is now, not the addresses from before. `addressinfo --verify` tests one of them.
   * Without a password, the wallet compares the key and the addresses whenever it is opened. That doesn't help if both were replaced.
@@ -113,7 +113,7 @@ An encrypted key can also be decrypted without libbtc, with any library that has
 
 ```
 key    = scrypt(password, salt, N, r, p, 32 bytes)
-"xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data = "xprv", value)
+"wpkh(xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data = "descriptor", value)
 ```
 
 The last 16 bytes of `value` are the tag. The nonce is always zero, because each key is only used once: every file has its own random salt.
@@ -161,7 +161,7 @@ Only releases of libbtc give guarantees about the format of the file, for logdb 
 
 It has already happened: a SQLite file from before the encryption of the master key is refused, see [migration.md](migration.md).
 
-So before you update libbtc, make a backup of the file and write down the commit that you have used. Only this commit is sure to open it. An application can also get the master key with `btc_wallet_get_master_key`, and create a new wallet from it with `btc_wallet_create_from_key`. `bitcoin-wallet` has no command for that yet.
+So before you update libbtc, make a backup of the file and write down the commit that you have used. Only this commit is sure to open it. An application can also get the descriptor with the private key with `btc_wallet_get_private_descriptor`, and create a new wallet from it with `btc_wallet_create_from_descriptor`. `bitcoin-wallet` has no command for that yet.
 
 ### Look into the file
 
@@ -170,7 +170,7 @@ So before you update libbtc, make a backup of the file and write down the commit
 ```
 $ contrib/logdb.py wallet.db
 Commit 1
-  WALLET      genesis block 0000...e26f, created 2026-12-24 05:36:12 UTC, account xpub...
+  WALLET      genesis block 0000...e26f, created 2026-12-24 05:36:12 UTC, wpkh([73c5da0a/84h/0h/0h]xpub.../<0;1>/*)#qf45pmyh
   SECRET      type 1, encrypted, salt 5c0f..., N 131072, r 8, p 1
 Commit 2
   NEXT_INDEX  address 1
@@ -180,8 +180,8 @@ For a SQLite file, there is the program `sqlite3`. These are the tables:
 
 | Table | Content |
 |---|---|
-| `meta` | The genesis block of the network, the time of the creation, the public key of the account (`xpub...`), the index of the next address (`next_index`) and of the next one for change (`next_change_index`) |
-| `secrets` | The master key (`xprv...`), encrypted if there is a password. Triggers refuse to change or delete it |
+| `meta` | The genesis block of the network, the time of the creation, the public [descriptor](descriptors.md), the index of the next address (`next_index`) and of the next one for change (`next_change_index`) |
+| `secrets` | The descriptor with the private key, encrypted if there is a password. Triggers refuse to change or delete it |
 | `blocks` | Height, hash and time of the last blocks |
 | `txs` | The transactions of the wallet, with their block |
 | `outputs` | The outputs that belong to the wallet, and what has spent them. The last two numbers of the path are `branch` (0 for addresses, 1 for change) and `key_index` |

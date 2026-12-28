@@ -58,10 +58,12 @@ These changes only concern `libbtc_net`:
 
 `libbtc_wallet` was rewritten. No function and no file of the old one can be used any more. The old wallet couldn't read its own files reliably, so there is no conversion. Its master key is at the beginning of the file as text (`xprv...`), and its keys had the path `m/i`.
 
-A `wallet.db` from before the encryption of the master key is refused too, and stays unchanged. Its table `secrets` contains the master key as text, which `btc_wallet_create_from_key` accepts.
+A `wallet.db` from before the encryption of the master key is refused too, and stays unchanged. Its table `secrets` contains the master key as text.
 
 The wallet also finds the [change](wallet.md#keys-and-addresses) that another wallet with the same master key gets (`m/84h/0h/0h/1/i`). `btc_wallet_output` and `btc_wallet_address` have the new field `change`: `key_index` or `index` alone doesn't identify a key any more.
 
-`btc_wallet_create` and `btc_wallet_create_from_key` have a new parameter for the [format of the file](wallet.md#the-file). `BTC_WALLET_FORMAT_LOGDB` is the default for new wallets, `BTC_WALLET_FORMAT_SQLITE` is the format from before. **Existing files need the CMake option `-DWITH_SQLITE=ON`,** which is off by default. Without it, there is the new error `BTC_ERR_UNSUPPORTED_FORMAT`, and the file stays as it is.
+`btc_wallet_create_from_key` and `btc_wallet_get_master_key` are replaced by `btc_wallet_create_from_descriptor` and `btc_wallet_get_private_descriptor`: the file contains a [descriptor](descriptors.md) now, and no older file can be opened.
+
+`btc_wallet_create` has a new parameter for the [format of the file](wallet.md#the-file). `BTC_WALLET_FORMAT_LOGDB` is the default for new wallets, `BTC_WALLET_FORMAT_SQLITE` is the format from before. **Existing files need the CMake option `-DWITH_SQLITE=ON`,** which is off by default. Without it, there is the new error `BTC_ERR_UNSUPPORTED_FORMAT`, and the file stays as it is.
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

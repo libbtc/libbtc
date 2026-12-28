@@ -487,30 +487,20 @@ int LLVMFuzzerInitialize(int* argc, char*** argv)
 {
     (void)argc;
     (void)argv;
-    static const char hex[] = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"
-                              "9a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4"; /* the vectors of BIP84 */
-    uint8_t seed[64];
-    char text[128];
-    btc_hdnode master, account;
-    for (size_t i = 0; i < sizeof(seed); i++) {
-        const char byte[3] = {hex[2 * i], hex[2 * i + 1], 0};
-        seed[i] = (uint8_t)strtoul(byte, NULL, 16);
-    }
+    /* the master key of the vectors in BIP84. The addresses in the inputs belong to it, see make_seeds.py */
+    static const char public_text[] = "wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#qf45pmyh";
+    static const char private_text[] = "wpkh(xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu/84h/0h/0h/<0;1>/*)#ypwgz9n9";
     FUZZ_CHECK(btc_ecc_start());
-    FUZZ_CHECK(btc_hdnode_from_seed(seed, sizeof(seed), &master));
-    FUZZ_CHECK(!btc_hdnode_derive(&master, "m/84h/0h/0h", &account));
 
     default_keys = cstr_new_sz(500);
     cstring* data = cstr_new_sz(200);
     ser_u256(data, btc_chainparams_main.genesisblockhash);
     ser_u64(data, 1700000000);
-    btc_hdnode_serialize_public(&account, &btc_chainparams_main, text, sizeof(text));
-    ser_bytes(data, text, strlen(text));
+    ser_bytes(data, public_text, strlen(public_text));
     add_record(default_keys, RECORD_WALLET, data->str, data->len);
     cstr_resize(data, 0);
-    ser_bytes(data, "\x01\x00", 2); /* xprv, not encrypted */
-    btc_hdnode_serialize_private(&master, &btc_chainparams_main, text, sizeof(text));
-    ser_bytes(data, text, strlen(text));
+    ser_bytes(data, "\x01\x00", 2); /* a descriptor, not encrypted */
+    ser_bytes(data, private_text, strlen(private_text));
     add_record(default_keys, RECORD_SECRET, data->str, data->len);
     cstr_free(data, true);
 
@@ -524,7 +514,7 @@ int LLVMFuzzerInitialize(int* argc, char*** argv)
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
     btc_wallet* wallet;
-    btc_hdnode master;
+    char *public_text, *private_text;
     bool refused;
     cstring* file = make_file(data, size, &refused);
     write_file(file);
@@ -539,8 +529,14 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         return 0;
     }
 
-    error = btc_wallet_get_master_key(wallet, NULL, &master);
+    /* a private key is never in the public text */
+    FUZZ_CHECK(!btc_wallet_get_descriptor(wallet, &public_text));
+    FUZZ_CHECK(!strstr(public_text, "prv"));
+    btc_free(public_text);
+    error = btc_wallet_get_private_descriptor(wallet, NULL, &private_text);
     FUZZ_CHECK(error == (btc_wallet_is_encrypted(wallet) ? BTC_ERR_WRONG_PASSWORD : BTC_OK));
+    FUZZ_CHECK(!error == !!private_text);
+    btc_free(private_text);
     cstr_free(get_content(wallet), true);
     add_block(wallet);
 

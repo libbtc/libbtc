@@ -18,9 +18,9 @@ from tooltests_net import double_sha256, regtest_chain, run_spv_peer
 COIN = 100000000
 PASSWORD = "correct horse ~!"
 WITNESS_BLOCK = 0x40000002
-# the master key of the test vectors in BIP84, the account m/84h/1h/0h, its first address, and the first two for change
-KNOWN_MASTER = "tprv8ZgxMBicQKsPe5YMU9gHen4Ez3ApihUfykaqUorj9t6FDqy3nP6eoXiAo2ssvpAjoLroQxHqr3R5nE3a5dU3DHTjTgJDd7zrbniJr6nrCzd"
-KNOWN_ACCOUNT = "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M"
+# the test vectors in BIP84: the descriptor with the master key, the public one, its first address, and the first two for change
+KNOWN_PRIVATE = "wpkh(tprv8ZgxMBicQKsPe5YMU9gHen4Ez3ApihUfykaqUorj9t6FDqy3nP6eoXiAo2ssvpAjoLroQxHqr3R5nE3a5dU3DHTjTgJDd7zrbniJr6nrCzd/84h/1h/0h/<0;1>/*)#h78h3fpg"
+KNOWN_PUBLIC = "wpkh([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*)#lxek0ef2"
 KNOWN_ADDRESS = "bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk"
 KNOWN_CHANGE = ["bcrt1q9u62588spffmq4dzjxsr5l297znf3z6jkgnhsw", "bcrt1qkwgskuzmmwwvqajnyr7yp9hgvh5y45kg984qvy"]
 FORMAT = "logdb" # of new wallets, main changes it
@@ -159,7 +159,7 @@ def replace_keys(file, other, everything):
         commits[0] = [(logdb.WALLET, old_wallet[1][:40] + new_wallet[1][40:]), new_secret if everything else old_secret]
         logdb.write(file, commits)
         return
-    change_sqlite(file, ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'account') WHERE key = 'account'"], other)
+    change_sqlite(file, ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'descriptor') WHERE key = 'descriptor'"], other)
     if everything:
         change_sqlite(file, ["DROP TRIGGER main.secrets_delete", "DELETE FROM main.secrets", "INSERT INTO main.secrets SELECT * FROM other.secrets"], other)
 
@@ -168,11 +168,11 @@ def use_known_keys(file):
     """replace the random keys of a new wallet without a password"""
     if is_logdb(file):
         commits = logdb.read(file)[0]
-        commits[0] = [(logdb.WALLET, commits[0][0][1][:40] + KNOWN_ACCOUNT.encode()), (logdb.SECRET, commits[0][1][1][:2] + KNOWN_MASTER.encode())]
+        commits[0] = [(logdb.WALLET, commits[0][0][1][:40] + KNOWN_PUBLIC.encode()), (logdb.SECRET, commits[0][1][1][:2] + KNOWN_PRIVATE.encode())]
         logdb.write(file, commits)
     else:
-        change_sqlite(file, ["DROP TRIGGER secrets_update", "UPDATE secrets SET value = '%s'" % KNOWN_MASTER,
-                             "UPDATE meta SET value = '%s' WHERE key = 'account'" % KNOWN_ACCOUNT])
+        change_sqlite(file, ["DROP TRIGGER secrets_update", "UPDATE secrets SET value = '%s'" % KNOWN_PRIVATE,
+                             "UPDATE meta SET value = '%s' WHERE key = 'descriptor'" % KNOWN_PUBLIC])
 
 
 def parse_transaction(data):
@@ -199,7 +199,12 @@ def check_records(directory, file, chain):
     genesis, created = struct.unpack("<32sQ", commits[0][0][1][:40])
     check(chain[0][0], genesis, "wrong genesis block")
     check(True, 0 <= time.time() - created < 3600, "wrong time of the creation")
-    check((b"tpub", logdb.SECRET_XPRV, logdb.ENCRYPTION_NONE, b"tprv"), (commits[0][0][1][40:44], commits[0][1][1][0], commits[0][1][1][1], commits[0][1][1][2:6]), "wrong keys")
+    public, secret = commits[0][0][1][40:].decode(), commits[0][1][1]
+    check((logdb.SECRET_DESCRIPTOR, logdb.ENCRYPTION_NONE), (secret[0], secret[1]), "wrong type of the secret")
+    if not re.fullmatch(r"wpkh\(\[[0-9a-f]{8}/84h/1h/0h\]tpub\w{107}/<0;1>/\*\)#\w{8}", public):
+        fail("wrong public descriptor: " + public)
+    if not re.fullmatch(r"wpkh\(tprv\w{107}/84h/1h/0h/<0;1>/\*\)#\w{8}", secret[2:].decode()):
+        fail("wrong private descriptor")
 
     blocks, txs = [], []
     for kind, data in [record for commit in commits[1:] for record in commit]:
@@ -237,7 +242,7 @@ def check_records(directory, file, chain):
     output = run([sys.executable, os.path.join(ROOT, "contrib", "logdb.py"), file], stdout=PIPE, check=True).stdout.decode()
     check(sum(len(commit) + 1 for commit in commits), len(output.splitlines()), "logdb.py doesn't print everything")
     if "tprv" in output or commits[0][1][1][2:].decode() in output:
-        fail("logdb.py prints the master key")
+        fail("logdb.py prints the private key")
 
 
 def test_arguments(directory):

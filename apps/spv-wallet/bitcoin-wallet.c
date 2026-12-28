@@ -189,10 +189,12 @@ static bool check_password(btc_wallet* wallet, const char* wallet_file)
     char password[PASSWORD_SIZE];
     if (!read_password(false, password))
         return false;
-    btc_hdnode master;
-    const btc_error error = btc_wallet_get_master_key(wallet, password, &master);
+    char* descriptor;
+    const btc_error error = btc_wallet_get_private_descriptor(wallet, password, &descriptor);
     btc_mem_zero(password, sizeof(password));
-    btc_mem_zero(&master, sizeof(master)); /* only the result matters */
+    if (descriptor)
+        btc_mem_zero(descriptor, strlen(descriptor)); /* only the result matters */
+    btc_free(descriptor);
     if (error == BTC_ERR_INVALID_DATA) {
         fprintf(stderr, "Error: the addresses of %s don't belong to its key. Don't use them, the file was changed\n", wallet_file);
         return false;

@@ -8,9 +8,13 @@
 //! @ingroup wallet_api
 //! A wallet for receiving bitcoins, stored in one file. It can't spend them yet. **Not for real funds.**
 //!
-//! It has one master key and gives out P2WPKH addresses (`bc1q...`) with the keys `m/84h/0h/0h/0/i` of BIP84, or
-//! `m/84h/1h/0h/0/i` on test networks. The application adds complete blocks, one after the other. The wallet stores the
-//! transactions that pay to its keys or spend from them, and forgets the rest:
+//! Its keys are described by an output descriptor, see descriptor.h. For now, that is always one for P2WPKH addresses
+//! (`bc1q...`), with a path for receiving and one for change:
+//!
+//!     wpkh([d34db33f/84h/0h/0h]xprv.../<0;1>/*)#checksum
+//!
+//! A new wallet has a random master key and the paths of BIP84. The application adds complete blocks, one after the other.
+//! The wallet stores the transactions that pay to its keys or spend from them, and forgets the rest:
 //!
 //! @code{.c}
 //! btc_wallet* wallet;
@@ -22,9 +26,9 @@
 //! btc_wallet_close(wallet);
 //! @endcode
 //!
-//! A password encrypts the master key, and only the key: the addresses, the transactions and the balance stay readable.
-//! Everything works without the password, except for btc_wallet_get_master_key(). **Without a password, the master key is
-//! stored in plain text.** Then everybody who can read the file can spend the bitcoins. Only the user who has created the
+//! A password encrypts the private key, and only the key: the addresses, the transactions and the balance stay readable.
+//! Everything works without the password, except for btc_wallet_get_private_descriptor(). **Without a password, the private
+//! key is stored in plain text.** Then everybody who can read the file can spend the bitcoins. Only the user who has created the
 //! file has access to it (mode 0600, not on Windows). **A lost password can't be restored.**
 //!
 //! The file is locked as long as the wallet is open: nobody else can write or read it with libbtc, but it can be copied.
@@ -35,11 +39,10 @@
 #define __LIBBTC_WALLET_H__
 
 #include <btc/address.h>
-#include <btc/base58.h>
-#include <btc/bip32.h>
 #include <btc/block.h>
 #include <btc/btc.h>
 #include <btc/chainparams.h>
+#include <btc/descriptor.h>
 #include <btc/error.h>
 #include <btc/tx.h>
 #include <btc/vector.h>
@@ -67,7 +70,10 @@ typedef enum btc_wallet_format_ {
                                  //!< `WITH_SQLITE`, otherwise there is BTC_ERR_UNSUPPORTED_FORMAT
 } btc_wallet_format;
 
-//! Create a wallet with a new random master key.
+//! Create a wallet with a new random master key, and the first account of BIP84: `m/84h/0h/0h`, or `m/84h/1h/0h` on test
+//! networks.
+//!
+//! btc_wallet_get_private_descriptor() returns its backup. It contains the master key and not only the one of the account.
 //!
 //! A password needs 128 MB of memory for a moment. The encrypted key is decrypted again as a test. No file is left after an
 //! error.
@@ -82,13 +88,18 @@ typedef enum btc_wallet_format_ {
 //!   - BTC_ERR_INVALID_DATA: the test of the encrypted key has failed
 LIBBTC_API btc_error btc_wallet_create(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out);
 
-//! The same as btc_wallet_create(), with an existing master key.
+//! The same as btc_wallet_create(), with the keys of an existing wallet.
 //!
-//! @param master needs its private key
+//! @param descriptor `wpkh(KEY/<0;1>/*)` with its checksum and a private key. KEY can have an origin and more steps. The
+//!   first path is for receiving, the second one for change. Erase the text with btc_mem_zero() after use
 //! @param birthday the time when the key was created, as seconds since 1970. No earlier block is searched for its
 //!   transactions. 0 if it isn't known
-//! @return also BTC_ERR_NO_KEY
-LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out);
+//! @return also the errors of btc_descriptor_from_text(), which can tell where the mistake is, and
+//!   - BTC_ERR_UNSUPPORTED_SCRIPT: another type of descriptor, or one without the two paths and the star. Without a path for
+//!     change, the balance could be wrong
+//!   - BTC_ERR_NO_KEY: there is no private key, or the star is hardened, so that nobody could get the addresses without the
+//!     password
+LIBBTC_API btc_error btc_wallet_create_from_descriptor(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* descriptor, uint64_t birthday, const char* password, btc_wallet** wallet_out);
 
 //! Open an existing wallet, without its password. The file knows its format.
 //!
@@ -109,24 +120,33 @@ LIBBTC_API btc_error btc_wallet_close(btc_wallet* wallet);
 //! few seconds.
 LIBBTC_API btc_error btc_wallet_flush(btc_wallet* wallet);
 
-//! Does btc_wallet_get_master_key() need a password?
+//! Does btc_wallet_get_private_descriptor() need a password?
 LIBBTC_API bool btc_wallet_is_encrypted(const btc_wallet* wallet);
 
-//! Get the master key with its private key, for example to test the password.
+//! Get the descriptor with the public key and its checksum. Another wallet that knows it can watch the same addresses, but
+//! can't spend anything.
 //!
-//! After a success, all addresses of this open wallet belong to the master key, the old ones and the next ones: they aren't
-//! in the file, the wallet calculates them from the public key.
+//! It has the usual form of btc_descriptor_to_text(), also if the wallet was created from another one.
+//!
+//! @param text_out free it with btc_free(), `NULL` after an error
+LIBBTC_API btc_error btc_wallet_get_descriptor(const btc_wallet* wallet, char** text_out);
+
+//! Get the descriptor with the private key, for a backup or to test the password. **Whoever has this text can spend
+//! everything.**
+//!
+//! After a success, all addresses of this open wallet belong to the private key, the old ones and the next ones: they aren't
+//! in the file, the wallet calculates them from the public descriptor.
 //!
 //! @param password `NULL` or an empty text for a wallet that isn't encrypted. Otherwise, this needs 128 MB of memory and
 //!   some time on purpose
-//! @param master_out erase it with btc_mem_zero() after use. After an error, it only contains zeros
+//! @param text_out erase it with btc_mem_zero() and free it with btc_free(), `NULL` after an error
 //! @return
 //!   - BTC_ERR_WRONG_PASSWORD: also if it is `NULL`, or if the encrypted key is damaged
 //!   - BTC_ERR_NOT_ENCRYPTED: there is a password, but the wallet has none. If it had one before, **don't use its
 //!     addresses**, somebody has replaced the key
 //!   - BTC_ERR_INVALID_DATA: the addresses of the wallet don't belong to this key. **Don't use them**, somebody has changed
 //!     the file. Also if the file is damaged, or if a memory mapper returns `NULL`
-LIBBTC_API btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, btc_hdnode* master_out);
+LIBBTC_API btc_error btc_wallet_get_private_descriptor(btc_wallet* wallet, const char* password, char** text_out);
 
 /* =================================== */
 /* ADDRESSES */
@@ -139,16 +159,13 @@ LIBBTC_API btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* p
 //! @param address_size BTC_ADDRESS_MAX_SIZE is always enough
 LIBBTC_API btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* address_out, size_t address_size);
 
-//! Enough for every path of an address, with the 0 at the end
-#define BTC_WALLET_PATH_MAX_SIZE 32
-
 //! An address of the wallet.
 typedef struct btc_wallet_address_ {
-    bool change;                         //!< for the change of an own transaction, the path is `m/84h/0h/0h/1/index`
+    bool change;                         //!< for the change of an own transaction, the second path of the descriptor
     uint32_t index;                      //!< the last number of the path
     char address[BTC_ADDRESS_MAX_SIZE];  //!< the address as text
     btc_address_type type;               //!< always BTC_ADDRESS_P2WPKH for now
-    char path[BTC_WALLET_PATH_MAX_SIZE]; //!< from the master key, like `m/84h/0h/0h/0/5`
+    char path[BTC_DESCRIPTOR_PATH_MAX_SIZE]; //!< like `m/84h/0h/0h/0/5`, see btc_descriptor_get_key_path()
     bool given_out;                      //!< btc_wallet_get_new_address() has returned it, or it was already used
     int64_t received;                    //!< in satoshis, in total, including what was spent
 } btc_wallet_address;
@@ -164,7 +181,7 @@ LIBBTC_API btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_add
 //!
 //! It also finds the next BTC_WALLET_LOOKUP_WINDOW ones, see given_out: another copy of the file could have returned them.
 //! And it finds the addresses for change, see #btc_wallet_address.
-//! To be sure that nobody has changed the file, also call btc_wallet_get_master_key() with the password.
+//! To be sure that nobody has changed the file, also call btc_wallet_get_private_descriptor() with the password.
 //!
 //! @param address_out after an error, it only contains zeros
 //! @return
@@ -188,7 +205,7 @@ typedef struct btc_wallet_block_ {
 //! @return BTC_ERR_NOT_FOUND: there is none. Start with the first block with a time >= btc_wallet_get_scan_start_time()
 LIBBTC_API btc_error btc_wallet_get_last_block(btc_wallet* wallet, btc_wallet_block* block_out);
 
-//! Get the time from which on blocks are necessary: 2 hours before the master key was created, because the time in a block
+//! Get the time from which on blocks are necessary: 2 hours before the key was created, because the time in a block
 //! can be wrong.
 LIBBTC_API uint32_t btc_wallet_get_scan_start_time(const btc_wallet* wallet);
 

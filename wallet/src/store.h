@@ -20,15 +20,15 @@
 #include <btc/error.h>
 #include <btc/wallet.h>
 
-/* the text of an extended key has 111 characters */
-#define WALLET_MAX_KEY_LENGTH 128
+/* with the 0 at the end. The text of a descriptor with one key has less than 270 characters */
+#define WALLET_MAX_DESCRIPTOR_SIZE 512
 #define WALLET_SALT_LENGTH 16
-/* What the secret is: the extended private key of the root as text. Part of the encryption, so it can't be changed */
-#define WALLET_SECRET_TYPE "xprv"
+/* What the secret is: the descriptor with its private key, as text. Part of the encryption, so it can't be changed */
+#define WALLET_SECRET_TYPE "descriptor"
 
-/* The master key, encrypted or not. If it isn't, everything after is_encrypted is 0 */
+/* The private descriptor, encrypted or not. If it isn't, everything after is_encrypted is 0 */
 typedef struct wallet_secret_ {
-    uint8_t value[WALLET_MAX_KEY_LENGTH + BTC_CHACHA20POLY1305_TAG_LENGTH + 1]; /* the last byte is always 0 */
+    uint8_t value[WALLET_MAX_DESCRIPTOR_SIZE + BTC_CHACHA20POLY1305_TAG_LENGTH + 1]; /* the last byte is always 0 */
     size_t length;
     bool is_encrypted;
     uint8_t salt[WALLET_SALT_LENGTH];
@@ -37,20 +37,20 @@ typedef struct wallet_secret_ {
     uint32_t scrypt_p;
 } wallet_secret;
 
-/* erase it after use, it can contain the master key as text */
+/* erase it after use, it can contain the private key as text */
 typedef struct wallet_keys_ {
     uint256 genesis; /* of the block chain that it belongs to */
     uint64_t birthday;
-    char account[WALLET_MAX_KEY_LENGTH]; /* the extended public key as text */
+    char descriptor[WALLET_MAX_DESCRIPTOR_SIZE]; /* only with the public key, and with its checksum */
     wallet_secret secret;
 } wallet_keys;
 
-/* The keys are in two branches, like in every wallet with BIP84. The numbers are part of the path and of the files */
-enum { WALLET_BRANCH_RECEIVE = 0, /* m/84h/0h/0h/0, for the addresses that are given out */
-       WALLET_BRANCH_CHANGE = 1,  /* m/84h/0h/0h/1, for the change of our own transactions */
+/* The keys are in two branches, the two paths of the descriptor. The numbers are part of the files */
+enum { WALLET_BRANCH_RECEIVE = 0, /* the first value of <0;1>, for the addresses that are given out */
+       WALLET_BRANCH_CHANGE = 1,  /* the second one, for the change of our own transactions */
        WALLET_BRANCH_COUNT = 2 };
 
-/* the last two numbers of the path */
+/* index is the number for the star of the descriptor */
 typedef struct wallet_key_ {
     uint32_t branch;
     uint32_t index;

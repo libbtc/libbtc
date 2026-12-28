@@ -2,7 +2,7 @@
 # Copyright (c) 2026 libbtc developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Prints the content of a wallet file, without libbtc. It never prints the master key, and never changes the file.
+"""Prints the content of a wallet file, without libbtc. It never prints the private key, and never changes the file.
 
 Usage: logdb.py <file>
 
@@ -18,7 +18,7 @@ MAX_FILE_SIZE = 1 << 30
 HEADER_SIZE = 24 # of a commit
 
 WALLET, SECRET, NEXT_INDEX, TX, BLOCK, UNDO = range(1, 7)
-SECRET_XPRV = 1
+SECRET_DESCRIPTOR = 1
 ENCRYPTION_NONE, ENCRYPTION_SCRYPT = 0, 1
 BRANCHES = ["address", "change"]
 OUTPUT_SIZE = 9 # of our outputs in TX
@@ -113,7 +113,7 @@ def describe(kind, data):
     """one line for people"""
     if kind == WALLET:
         created = struct.unpack("<Q", data[32:40])[0]
-        return "WALLET      genesis block %s, created %s, account %s" % (data[31::-1].hex(), format_time(created), data[40:].decode())
+        return "WALLET      genesis block %s, created %s, %s" % (data[31::-1].hex(), format_time(created), data[40:].decode())
     if kind == SECRET:
         encryption = "not encrypted"
         if data[1] == ENCRYPTION_SCRYPT:

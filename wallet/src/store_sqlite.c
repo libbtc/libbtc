@@ -40,8 +40,8 @@ static const char SQLITE_MAGIC[16] = "SQLite format 3";
    deleted, and SQLite does the rest: their outputs disappear, and what they have spent is unspent again */
 static const char* const SCHEMA =
     "CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value NOT NULL) WITHOUT ROWID;"
-    /* The master key. The type says what the value is, so that there can be other ones later. Now it is always 'xprv',
-       the extended private key of the root as text. Without a salt, it isn't encrypted */
+    /* The private key. The type says what the value is, so that there can be other ones later. Now it is always
+       'descriptor', the text of the descriptor with its private key. Without a salt, it isn't encrypted */
     "CREATE TABLE secrets (id INTEGER PRIMARY KEY CHECK (id = 0), type TEXT NOT NULL, value NOT NULL,"
     "  salt BLOB, scrypt_n INTEGER, scrypt_r INTEGER, scrypt_p INTEGER);"
     "CREATE TRIGGER secrets_update BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'a key never changes'); END;"
@@ -456,13 +456,13 @@ static btc_error read_secret(sqlite_store* store, wallet_secret* secret_out)
     return error ? error : result;
 }
 
-static btc_error read_account(sqlite_store* store, char account_out[WALLET_MAX_KEY_LENGTH])
+static btc_error read_descriptor(sqlite_store* store, char descriptor_out[WALLET_MAX_DESCRIPTOR_SIZE])
 {
-    sqlite3_stmt* statement = prepare(store, "SELECT value FROM meta WHERE key = 'account'");
+    sqlite3_stmt* statement = prepare(store, "SELECT value FROM meta WHERE key = 'descriptor'");
     const char* text = next_row(statement) ? (const char*)sqlite3_column_text(statement, 0) : NULL;
-    const bool valid = text && strlen(text) < WALLET_MAX_KEY_LENGTH;
+    const bool valid = text && strlen(text) < WALLET_MAX_DESCRIPTOR_SIZE;
     if (valid)
-        strcpy(account_out, text);
+        strcpy(descriptor_out, text);
     const btc_error error = finish_statement(store, statement);
     return error || valid ? error : BTC_ERR_INVALID_DATA;
 }
@@ -482,7 +482,7 @@ static btc_error sqlite_read_keys(wallet_store* base, wallet_keys* keys_out)
     memset(keys_out, 0, sizeof(*keys_out));
     btc_error error = read_genesis(store, keys_out->genesis);
     if (!error)
-        error = read_account(store, keys_out->account);
+        error = read_descriptor(store, keys_out->descriptor);
     if (!error)
         error = get_meta(store, "birthday", &birthday);
     if (!error)
@@ -562,9 +562,9 @@ static btc_error fill_new_file(sqlite_store* store, const wallet_keys* keys)
     if (!error)
         error = run_sql(store, SCHEMA);
     if (!error) {
-        sqlite3_stmt* statement = prepare(store, "INSERT INTO meta (key, value) VALUES ('genesis', ?), ('account', ?)");
+        sqlite3_stmt* statement = prepare(store, "INSERT INTO meta (key, value) VALUES ('genesis', ?), ('descriptor', ?)");
         bind_hash(statement, 1, keys->genesis);
-        sqlite3_bind_text(statement, 2, keys->account, -1, SQLITE_STATIC);
+        sqlite3_bind_text(statement, 2, keys->descriptor, -1, SQLITE_STATIC);
         error = execute(store, statement);
     }
     if (!error)

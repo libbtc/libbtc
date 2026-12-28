@@ -90,7 +90,7 @@ A file with two commits, 104 bytes. The salt is `00 01 02 ... 0b`, a real one is
 
 | Type | Name | Data |
 |---|---|---|
-| 1 | `WALLET` | Hash of the genesis block (32), time of the creation (8), public key of the account as text (`xpub...`) |
+| 1 | `WALLET` | Hash of the genesis block (32), time of the creation (8), public [descriptor](descriptors.md) as text |
 | 2 | `SECRET` | What it is (1), encryption (1). Only if it is encrypted: salt (16), N (4), r (4), p (4). Then the value |
 | 3 | `NEXT_INDEX` | Branch (1), index of the first unused key in it (4) |
 | 4 | `TX` | Height of the block (4), position in the block (4), time of the block (4), number of our outputs (4). For each one: its position in the transaction (4), branch (1) and index (4) of its key. Then the complete transaction |
@@ -98,8 +98,8 @@ A file with two commits, 104 bytes. The salt is `00 01 02 ... 0b`, a real one is
 | 6 | `UNDO` | Height (4) |
 
 * **The first commit is always `WALLET` and `SECRET`,** in this order and nothing else. They are an error anywhere else, so nothing that is written later can replace the key.
-* **`SECRET`:** the first byte is 1 for the extended private key of the root as text (`xprv...`). The encryption is 0 for none, or 1 for scrypt and ChaCha20-Poly1305. [wallet.md](wallet.md#the-password) explains how to decrypt it.
-* **The branch and the index** are the last two numbers of the path `m/84h/0h/0h/branch/index`. The branch is 0 for the addresses that are given out, and 1 for [change](wallet.md#keys-and-addresses). Other values are an error.
+* **`SECRET`:** the first byte is 1 for the descriptor with the private key as text. The encryption is 0 for none, or 1 for scrypt and ChaCha20-Poly1305. [wallet.md](wallet.md#the-password) explains how to decrypt it.
+* **The branch and the index** say which key of the descriptor it is. The first path in `<0;1>` is branch 0, the second one is branch 1, and the index replaces the `*`. The branch is 0 for the addresses that are given out, and 1 for [change](wallet.md#keys-and-addresses). Other values are an error.
 * **`NEXT_INDEX`** never gets smaller, for each of the two branches. It is 0 if there is no such record.
 * **`TX`** comes before the `BLOCK` that contains it, in the order of the block. The outputs are sorted by their position. Transactions that only spend have none. The indexes of the keys are smaller than the last `NEXT_INDEX` of their branch: if somebody pays to an address that wasn't given out, a new `NEXT_INDEX` comes first. The amounts, and which output is spent, follow from the transactions.
 * **`BLOCK`** is the block after the last one. The first one, and the first one after everything was undone, can have any height.

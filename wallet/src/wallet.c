@@ -6,13 +6,13 @@
 
 #include <btc/wallet.h>
 
-#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #include <btc/chacha20poly1305.h>
 #include <btc/cstr.h>
+#include <btc/descriptor.h>
 #include <btc/memory.h>
 #include <btc/random.h>
 #include <btc/script.h>
@@ -72,9 +72,8 @@ typedef struct stored_output_ {
     int64_t value;
 } stored_output;
 
-/* the keys with the same path except for the last number */
+/* the keys with the same path except for the last number, see WALLET_BRANCH_RECEIVE */
 typedef struct key_branch_ {
-    btc_hdnode node;     /* m/84h/0h/0h/0 or m/84h/0h/0h/1, only the public key */
     uint32_t next_index; /* the first unused key, which is the next new address */
 
     /* HASH160 of all public keys that we watch, the position is the index of the key */
@@ -87,6 +86,8 @@ typedef struct key_branch_ {
 struct btc_wallet_ {
     wallet_store* store;
     const btc_chainparams* chain;
+    char* descriptor_text;      /* as in the file, only with the public key */
+    btc_descriptor* descriptor; /* the same */
     bool is_encrypted;
     uint64_t birthday;
     btc_error error; /* the content couldn't be loaded any more, so there is nothing below. See check_wallet */
@@ -111,6 +112,12 @@ struct btc_wallet_ {
     bool has_changes; /* something isn't on the disk yet */
     uint64_t change_time;
 };
+
+static char* copy_text(const char* text)
+{
+    const size_t size = strlen(text) + 1;
+    return memcpy(btc_malloc(size), text, size);
+}
 
 /* =================================== */
 /* LISTS */
@@ -163,9 +170,30 @@ static bool find_key(const btc_wallet* wallet, const uint8_t* hash, wallet_key* 
     return false;
 }
 
-/* derive all keys up to the end of the lookup window */
-static btc_error derive_keys(key_branch* branch, uint32_t next_index)
+/* the hash of the public key in a P2WPKH script (version 0 and 20 bytes), or NULL if it is another script */
+static const uint8_t* get_key_hash(const cstring* script)
 {
+    const bool is_p2wpkh = script && script->len == 2 + sizeof(uint160) && script->str[0] == OP_0 && script->str[1] == sizeof(uint160);
+    return is_p2wpkh ? (const uint8_t*)script->str + 2 : NULL;
+}
+
+static btc_error derive_key_hash(const btc_descriptor* descriptor, uint32_t branch, uint32_t index, uint160 hash_out)
+{
+    cstring* script = cstr_new_sz(64);
+    btc_error error = btc_descriptor_get_script(descriptor, branch, index, script);
+    const uint8_t* hash = get_key_hash(script);
+    if (!error && hash)
+        memcpy(hash_out, hash, sizeof(uint160));
+    else if (!error)
+        error = BTC_ERR_UNSUPPORTED_SCRIPT;
+    cstr_free(script, true);
+    return error;
+}
+
+/* derive all keys of a branch up to the end of the lookup window */
+static btc_error derive_keys(btc_wallet* wallet, uint32_t branch_number, uint32_t next_index)
+{
+    key_branch* branch = &wallet->branches[branch_number];
     if (next_index > MAX_KEYS - BTC_WALLET_LOOKUP_WINDOW)
         return BTC_ERR_INVALID_DATA;
     const uint32_t count = next_index + BTC_WALLET_LOOKUP_WINDOW;
@@ -178,11 +206,10 @@ static btc_error derive_keys(key_branch* branch, uint32_t next_index)
         fill_table(&branch->key_table, branch->key_hashes, branch->key_count, alloc);
     }
     for (; branch->key_count < count; branch->key_count++) {
-        btc_hdnode node = branch->node;
-        if (!btc_hdnode_public_ckd(&node, branch->key_count))
-            return BTC_ERR_INVALID_KEY; /* the probability is 2^-127 */
         uint8_t* hash = branch->key_hashes[branch->key_count];
-        btc_hdnode_get_hash160(&node, hash);
+        const btc_error error = derive_key_hash(wallet->descriptor, branch_number, branch->key_count, hash);
+        if (error)
+            return error; /* there is no key with this index, the probability is 2^-127 */
         *find_slot(&branch->key_table, branch->key_hashes, hash) = branch->key_count + 1;
     }
     return BTC_OK;
@@ -191,9 +218,8 @@ static btc_error derive_keys(key_branch* branch, uint32_t next_index)
 /* the key that the script of an output pays to */
 static bool find_key_of_script(const btc_wallet* wallet, const cstring* script, wallet_key* key_out)
 {
-    /* P2WPKH: version 0 and 20 bytes */
-    return script && script->len == 2 + sizeof(uint160) && script->str[0] == OP_0 && script->str[1] == sizeof(uint160) &&
-           find_key(wallet, (const uint8_t*)script->str + 2, key_out);
+    const uint8_t* hash = get_key_hash(script);
+    return hash && find_key(wallet, hash, key_out);
 }
 
 static btc_error get_address(const btc_wallet* wallet, const wallet_key* key, char* address_out, size_t address_size)
@@ -258,7 +284,7 @@ static btc_error apply_next_index(btc_wallet* wallet, const wallet_key* next_key
     if (next_key->index < branch->next_index)
         return BTC_ERR_INVALID_DATA;
     branch->next_index = next_key->index;
-    return derive_keys(branch, next_key->index);
+    return derive_keys(wallet, next_key->branch, next_key->index);
 }
 
 static btc_error apply_outputs(btc_wallet* wallet, const wallet_record* record, const btc_tx* tx)
@@ -441,7 +467,7 @@ static btc_error load_state(btc_wallet* wallet)
     reset_state(wallet);
     btc_error error = BTC_OK;
     for (uint32_t i = 0; i < WALLET_BRANCH_COUNT && !error; i++)
-        error = derive_keys(&wallet->branches[i], 0);
+        error = derive_keys(wallet, i, 0);
     if (!error)
         error = wallet->store->methods->load(wallet->store, apply_record, wallet, &incomplete);
     if (error)
@@ -491,7 +517,7 @@ btc_error btc_wallet_flush(btc_wallet* wallet)
 }
 
 /* =================================== */
-/* MASTER KEY */
+/* DESCRIPTOR */
 /* =================================== */
 
 static bool is_mainnet(const btc_chainparams* chain)
@@ -499,17 +525,55 @@ static bool is_mainnet(const btc_chainparams* chain)
     return memcmp(chain->genesisblockhash, btc_chainparams_main.genesisblockhash, BTC_HASH_LENGTH) == 0;
 }
 
-static const char* get_account_path(const btc_chainparams* chain)
+/* The first account of BIP84. It contains the master key and not only the one of the account, so this text is a complete
+   backup. text_out has to be erased */
+static btc_error describe_master_key(const btc_hdnode* master, const btc_chainparams* chain, char** text_out)
 {
-    return is_mainnet(chain) ? "m/84h/0h/0h" : "m/84h/1h/0h";
+    char key[128], text[WALLET_MAX_DESCRIPTOR_SIZE];
+    *text_out = NULL;
+    btc_error error = BTC_ERR_INVALID_KEY;
+    if (btc_hdnode_serialize_private(master, chain, key, sizeof(key))) {
+        snprintf(text, sizeof(text), "wpkh(%s/84h/%dh/0h/<0;1>/*)", key, is_mainnet(chain) ? 0 : 1);
+        error = btc_descriptor_add_checksum(text, text_out);
+    }
+    btc_mem_zero(key, sizeof(key));
+    btc_mem_zero(text, sizeof(text));
+    return error;
 }
 
-/* The account m/84h/0h/0h, or m/84h/1h/0h on test networks. Its public key is enough for all addresses, but not for
-   spending. It is in the file, so the wallet only needs the password for the private keys */
-static btc_error derive_account(const btc_chainparams* chain, const btc_hdnode* master, btc_hdnode* account_out)
+/* Everything that isn't supported yet has another script, or no addresses for change. Then the balance would be wrong */
+static btc_error check_public_descriptor(const btc_descriptor* descriptor)
 {
-    return btc_hdnode_derive(master, get_account_path(chain), account_out);
+    btc_error error = BTC_OK;
+    if (!btc_descriptor_is_range(descriptor) || btc_descriptor_get_path_count(descriptor) != WALLET_BRANCH_COUNT)
+        return BTC_ERR_UNSUPPORTED_SCRIPT;
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT && !error; i++) {
+        uint160 hash;
+        error = derive_key_hash(descriptor, i, 0, hash);
+    }
+    return error;
 }
+
+/* the text without private keys, to be freed. Also checks if the wallet can use it */
+static btc_error get_public_text(const btc_descriptor* descriptor, const btc_chainparams* chain, char** text_out)
+{
+    btc_descriptor* public_descriptor = NULL;
+    btc_error error = btc_descriptor_to_text(descriptor, text_out);
+    if (!error)
+        error = btc_descriptor_from_text(*text_out, chain, &public_descriptor, NULL);
+    if (!error)
+        error = check_public_descriptor(public_descriptor);
+    btc_descriptor_free(public_descriptor);
+    if (error) {
+        btc_free(*text_out);
+        *text_out = NULL;
+    }
+    return error;
+}
+
+/* =================================== */
+/* PRIVATE KEY */
+/* =================================== */
 
 /* Encrypt or decrypt the value. The type isn't encrypted, but a changed one is noticed */
 static btc_error crypt_secret(wallet_secret* secret, const char* password, bool encrypt)
@@ -534,11 +598,21 @@ static btc_error crypt_secret(wallet_secret* secret, const char* password, bool 
 }
 
 /* password can be NULL */
-static btc_error make_secret(const btc_chainparams* chain, const btc_hdnode* master, const char* password, wallet_secret* secret_out)
+static btc_error make_secret(const btc_descriptor* descriptor, const char* password, wallet_secret* secret_out)
 {
-    if (!btc_hdnode_serialize_private(master, chain, (char*)secret_out->value, WALLET_MAX_KEY_LENGTH))
-        return BTC_ERR_INVALID_KEY;
-    secret_out->length = strlen((const char*)secret_out->value);
+    char* text;
+    const btc_error error = btc_descriptor_to_private_text(descriptor, &text);
+    if (error)
+        return error;
+    const size_t length = strlen(text);
+    const bool fits = length < WALLET_MAX_DESCRIPTOR_SIZE;
+    if (fits)
+        memcpy(secret_out->value, text, length);
+    btc_mem_zero(text, length);
+    btc_free(text);
+    if (!fits)
+        return BTC_ERR_UNSUPPORTED_SCRIPT; /* impossible with one key */
+    secret_out->length = length;
     if (!password)
         return BTC_OK;
     secret_out->is_encrypted = true;
@@ -551,17 +625,25 @@ static btc_error make_secret(const btc_chainparams* chain, const btc_hdnode* mas
 }
 
 /* everything that never changes in a new file. keys_out has to be erased, also after an error */
-static btc_error make_keys(const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, wallet_keys* keys_out)
+static btc_error make_keys(const btc_chainparams* chain, const char* descriptor_text, uint64_t birthday, const char* password, wallet_keys* keys_out)
 {
+    btc_descriptor* descriptor;
+    char* text = NULL;
     memset(keys_out, 0, sizeof(*keys_out));
     memcpy(keys_out->genesis, chain->genesisblockhash, BTC_HASH_LENGTH);
     keys_out->birthday = birthday;
-    btc_hdnode account;
-    btc_error error = derive_account(chain, master, &account); /* also checks if the key is valid */
-    if (!error && !btc_hdnode_serialize_public(&account, chain, keys_out->account, sizeof(keys_out->account)))
-        error = BTC_ERR_INVALID_KEY;
-    btc_mem_zero(&account, sizeof(account));
-    return error ? error : make_secret(chain, master, password, &keys_out->secret);
+    btc_error error = btc_descriptor_from_text(descriptor_text, chain, &descriptor, NULL);
+    if (!error)
+        error = get_public_text(descriptor, chain, &text);
+    if (!error && strlen(text) >= sizeof(keys_out->descriptor))
+        error = BTC_ERR_UNSUPPORTED_SCRIPT; /* impossible with one key */
+    if (!error) {
+        strcpy(keys_out->descriptor, text);
+        error = make_secret(descriptor, password, &keys_out->secret);
+    }
+    btc_free(text);
+    btc_descriptor_free(descriptor);
+    return error;
 }
 
 static bool is_valid_secret(const wallet_secret* secret)
@@ -575,17 +657,36 @@ bool btc_wallet_is_encrypted(const btc_wallet* wallet)
     return wallet->is_encrypted;
 }
 
-btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, btc_hdnode* master_out)
+btc_error btc_wallet_get_descriptor(const btc_wallet* wallet, char** text_out)
 {
-    if (!master_out)
+    if (!text_out)
         return BTC_ERR_INVALID_ARGUMENT;
-    memset(master_out, 0, sizeof(*master_out));
+    *text_out = wallet ? copy_text(wallet->descriptor_text) : NULL;
+    return wallet ? BTC_OK : BTC_ERR_INVALID_ARGUMENT;
+}
+
+/* Do the addresses belong to this private descriptor? If somebody has changed the public one in the file, they are paid */
+static btc_error check_private_text(const btc_wallet* wallet, const char* private_text)
+{
+    btc_descriptor* descriptor;
+    char* text = NULL;
+    bool ok = !btc_descriptor_from_text(private_text, wallet->chain, &descriptor, NULL);
+    ok = ok && btc_descriptor_has_private_key(descriptor) && !btc_descriptor_to_text(descriptor, &text) && strcmp(text, wallet->descriptor_text) == 0;
+    btc_free(text);
+    btc_descriptor_free(descriptor);
+    return ok ? BTC_OK : BTC_ERR_INVALID_DATA;
+}
+
+btc_error btc_wallet_get_private_descriptor(btc_wallet* wallet, const char* password, char** text_out)
+{
+    if (!text_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    *text_out = NULL;
     if (!wallet)
         return BTC_ERR_INVALID_ARGUMENT;
 
     /* it is read again every time, so that it doesn't stay in memory */
     wallet_keys keys;
-    btc_hdnode master, account;
     wallet_secret* secret = &keys.secret;
     btc_error error = wallet->store->methods->read_keys(wallet->store, &keys);
     if (!error && !is_valid_secret(secret))
@@ -594,53 +695,47 @@ btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, bt
         error = password ? crypt_secret(secret, password, false) : BTC_ERR_WRONG_PASSWORD;
     else if (!error && password && password[0])
         error = BTC_ERR_NOT_ENCRYPTED; /* somebody could have replaced the encrypted key with another one */
-    if (!error && (!btc_hdnode_deserialize((const char*)secret->value, wallet->chain, &master) || !btc_hdnode_has_privkey(&master)))
+    /* there can't be a 0 in the text */
+    if (!error && strlen((const char*)secret->value) != secret->length)
         error = BTC_ERR_INVALID_DATA;
-    btc_mem_zero(&keys, sizeof(keys));
     if (!error)
-        error = derive_account(wallet->chain, &master, &account);
-    if (!error) {
-        /* Do the addresses belong to this key? If somebody has changed the account in the file, they are paid. The chain
-           code doesn't have to be compared, the public key of a child depends on it */
-        const btc_hdnode* node = &wallet->branches[WALLET_BRANCH_RECEIVE].node;
-        if (btc_hdnode_public_ckd(&account, WALLET_BRANCH_RECEIVE) && memcmp(account.public_key, node->public_key, sizeof(account.public_key)) == 0)
-            *master_out = master;
-        else
-            error = BTC_ERR_INVALID_DATA;
-    }
-    btc_mem_zero(&master, sizeof(master));
-    btc_mem_zero(&account, sizeof(account));
+        error = check_private_text(wallet, (const char*)secret->value);
+    if (!error)
+        *text_out = copy_text((const char*)secret->value);
+    btc_mem_zero(&keys, sizeof(keys));
     return error;
 }
 
-/* load the public key, and check as much as possible without the password */
+/* Is the private key the right one, and can it be decrypted? The result is only the error */
+static btc_error test_private_key(btc_wallet* wallet, const char* password)
+{
+    char* text;
+    const btc_error error = btc_wallet_get_private_descriptor(wallet, password, &text);
+    if (text)
+        btc_mem_zero(text, strlen(text));
+    btc_free(text);
+    return error;
+}
+
+/* load the public descriptor, and check as much as possible without the password */
 static btc_error load_keys(btc_wallet* wallet)
 {
     wallet_keys keys;
-    btc_hdnode account;
-    memset(&account, 0, sizeof(account));
     btc_error error = wallet->store->methods->read_keys(wallet->store, &keys);
     if (!error && memcmp(keys.genesis, wallet->chain->genesisblockhash, BTC_HASH_LENGTH) != 0)
         error = BTC_ERR_WRONG_NETWORK;
-    if (!error && (!btc_hdnode_deserialize(keys.account, wallet->chain, &account) || btc_hdnode_has_privkey(&account)))
+    /* a changed file could have a private key there */
+    if (!error && (btc_descriptor_from_text(keys.descriptor, wallet->chain, &wallet->descriptor, NULL) ||
+                   btc_descriptor_has_private_key(wallet->descriptor) || check_public_descriptor(wallet->descriptor)))
         error = BTC_ERR_INVALID_DATA;
-    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT && !error; i++) {
-        wallet->branches[i].node = account;
-        if (!btc_hdnode_public_ckd(&wallet->branches[i].node, i))
-            error = BTC_ERR_INVALID_DATA;
-    }
-    btc_mem_zero(&account, sizeof(account)); /* a changed file could have a private key there */
     if (!error && !is_valid_secret(&keys.secret))
         error = BTC_ERR_INVALID_DATA;
+    if (!error)
+        wallet->descriptor_text = copy_text(keys.descriptor);
     wallet->birthday = keys.birthday;
     wallet->is_encrypted = keys.secret.is_encrypted;
     btc_mem_zero(&keys, sizeof(keys));
-    if (!error && !wallet->is_encrypted) {
-        btc_hdnode master;
-        error = btc_wallet_get_master_key(wallet, NULL, &master);
-        btc_mem_zero(&master, sizeof(master));
-    }
-    return error;
+    return error || wallet->is_encrypted ? error : test_private_key(wallet, NULL);
 }
 
 /* =================================== */
@@ -658,6 +753,8 @@ static void free_wallet(btc_wallet* wallet)
         btc_free(wallet->branches[i].key_hashes);
         btc_free(wallet->branches[i].key_table.slots);
     }
+    btc_free(wallet->descriptor_text);
+    btc_descriptor_free(wallet->descriptor);
     wallet->store->methods->close(wallet->store);
     btc_mem_zero(wallet, sizeof(*wallet));
     btc_free(wallet);
@@ -694,16 +791,6 @@ static bool is_valid_password(const char* password)
             return false;
     }
     return true;
-}
-
-/* Is the encrypted key in the new file really the one of its addresses? An error of the memory during the encryption would
-   make it useless, and nobody would notice it before the bitcoins are lost */
-static btc_error test_password(btc_wallet* wallet, const char* password)
-{
-    btc_hdnode master;
-    const btc_error error = btc_wallet_get_master_key(wallet, password, &master);
-    btc_mem_zero(&master, sizeof(master));
-    return error ? BTC_ERR_INVALID_DATA : BTC_OK; /* the password itself can't be wrong */
 }
 
 static btc_error find_store(btc_wallet_format format, const wallet_store_methods** methods_out)
@@ -745,15 +832,13 @@ static btc_error open_store(const char* path, wallet_store** store_out)
 #endif
 }
 
-btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
+btc_error btc_wallet_create_from_descriptor(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* descriptor, uint64_t birthday, const char* password, btc_wallet** wallet_out)
 {
     if (!wallet_out)
         return BTC_ERR_INVALID_ARGUMENT;
     *wallet_out = NULL;
-    if (!path || !path[0] || !chain || !master || birthday > INT64_MAX)
+    if (!path || !path[0] || !chain || !descriptor || birthday > INT64_MAX)
         return BTC_ERR_INVALID_ARGUMENT;
-    if (!btc_hdnode_has_privkey(master))
-        return BTC_ERR_NO_KEY;
     if (password && !password[0])
         password = NULL;
     if (password && !is_valid_password(password))
@@ -767,7 +852,7 @@ btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format,
        a file behind that can't be used */
     wallet_keys keys;
     wallet_store* store = NULL;
-    btc_error error = make_keys(chain, master, birthday, password, &keys);
+    btc_error error = make_keys(chain, descriptor, birthday, password, &keys);
     if (!error)
         error = methods->create(path, &keys, &store);
     btc_mem_zero(&keys, sizeof(keys));
@@ -775,12 +860,12 @@ btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format,
         return error;
 
     error = load_wallet(store, chain, wallet_out);
-    if (!error && password) {
-        error = test_password(*wallet_out, password);
-        if (error) {
-            free_wallet(*wallet_out);
-            *wallet_out = NULL;
-        }
+    /* Is the encrypted key in the new file really the one of its addresses? An error of the memory during the encryption
+       would make it useless, and nobody would notice it before the bitcoins are lost */
+    if (!error && password && test_private_key(*wallet_out, password)) {
+        error = BTC_ERR_INVALID_DATA; /* the password itself can't be wrong */
+        free_wallet(*wallet_out);
+        *wallet_out = NULL;
     }
     if (error)
         remove(path); /* it has never contained anything useful */
@@ -790,13 +875,21 @@ btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format,
 btc_error btc_wallet_create(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out)
 {
     btc_hdnode master;
+    char* descriptor = NULL;
     if (!wallet_out)
         return BTC_ERR_INVALID_ARGUMENT;
     *wallet_out = NULL;
+    if (!chain)
+        return BTC_ERR_INVALID_ARGUMENT;
     btc_error error = btc_hdnode_generate(&master);
     if (!error)
-        error = btc_wallet_create_from_key(path, format, chain, &master, (uint64_t)time(NULL), password, wallet_out);
+        error = describe_master_key(&master, chain, &descriptor);
+    if (!error)
+        error = btc_wallet_create_from_descriptor(path, format, chain, descriptor, (uint64_t)time(NULL), password, wallet_out);
     btc_mem_zero(&master, sizeof(master));
+    if (descriptor)
+        btc_mem_zero(descriptor, strlen(descriptor));
+    btc_free(descriptor);
     return error;
 }
 
@@ -860,8 +953,8 @@ static btc_error describe_address(const btc_wallet* wallet, const wallet_key* ke
     address_out->index = key->index;
     address_out->type = BTC_ADDRESS_P2WPKH;
     address_out->given_out = key->index < wallet->branches[key->branch].next_index;
-    snprintf(address_out->path, sizeof(address_out->path), "%s/%" PRIu32 "/%" PRIu32, get_account_path(wallet->chain), key->branch, key->index);
-    return get_address(wallet, key, address_out->address, sizeof(address_out->address));
+    const btc_error error = btc_descriptor_get_key_path(wallet->descriptor, key->branch, key->index, address_out->path, sizeof(address_out->path));
+    return error ? error : get_address(wallet, key, address_out->address, sizeof(address_out->address));
 }
 
 btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addresses_out, size_t* count_out)
@@ -959,7 +1052,7 @@ uint32_t btc_wallet_get_scan_start_time(const btc_wallet* wallet)
 }
 
 /* If somebody pays to a key that we haven't given out, this file is older than another copy of it, or another program uses
-   the same master key. So don't give out the keys up to this one, and look further. A payment to one of the new keys can
+   the same descriptor. So don't give out the keys up to this one, and look further. A payment to one of the new keys can
    be in the same block, even before */
 static btc_error find_new_keys(btc_wallet* wallet, const vector* txs)
 {
@@ -980,7 +1073,7 @@ static btc_error find_new_keys(btc_wallet* wallet, const vector* txs)
         for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
             key_branch* branch = &wallet->branches[i];
             const uint32_t key_count = branch->key_count;
-            const btc_error error = derive_keys(branch, next_index[i]);
+            const btc_error error = derive_keys(wallet, i, next_index[i]);
             if (error)
                 return error;
             has_new_keys = has_new_keys || branch->key_count != key_count;

@@ -521,7 +521,7 @@ CHANGE_0 = h("00143e34985dca6fddc9fb369940e4c7d8e2873f529c")
 CHANGE_1 = h("00144227d834f1aae95273f0c87495f4ff0cb3665452")
 OPTION_KEYS, OPTION_RAW, OPTION_LENGTH = 1, 2, 4
 GENESIS_MAINNET = h("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")[::-1]
-ACCOUNT = b"xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+DESCRIPTOR = b"wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#qf45pmyh"
 END, DAMAGED = b"\xff", b"\xfe"
 
 
@@ -579,7 +579,7 @@ wallets = {
     "most-money": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(MAX_MONEY, KEY_0)], [(0, 0)]) + wallet_block(1)),
     "too-much-money": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(MAX_MONEY + 1, KEY_0)], [(0, 0)]) + wallet_block(1)),
     "unknown-type": wallet_input(record(7, b"new")),
-    "keys-again": wallet_input(record(2, b"\1\0xprv")),
+    "keys-again": wallet_input(record(2, b"\1\0wpkh(xprv")),
     "empty-commit": wallet_input(END),
     "cut": wallet_input(next_index(2) + END + PAYMENT, cut=1),
     "damaged": wallet_input(next_index(1) + END + DAMAGED + next_index(2) + END + next_index(2) + END),
@@ -598,8 +598,8 @@ wallets = {
     "tx-longer": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)], b"\0") + wallet_block(1)),
     "tx-again": wallet_input(next_index(2) + PAYMENT + wallet_tx(2, 1, None, [(5000, KEY_0), (7, P2PKH), (6000, KEY_1)], [(0, 0), (2, 1)]) + wallet_block(2)),
     "cut-first-commit": wallet_input(b"", cut=1),
-    "encrypted": wallet_input(record(1, GENESIS_MAINNET + struct.pack("<Q", 1700000000) + ACCOUNT) +
-                              record(2, b"\1\1" + bytes(16) + struct.pack("<III", 1 << 17, 8, 1) + bytes(127)) + END + next_index(2) + PAYMENT, OPTION_KEYS),
+    "encrypted": wallet_input(record(1, GENESIS_MAINNET + struct.pack("<Q", 1700000000) + DESCRIPTOR) +
+                              record(2, b"\1\1" + bytes(16) + struct.pack("<III", 1 << 17, 8, 1) + bytes(160)) + END + next_index(2) + PAYMENT, OPTION_KEYS),
     "raw": wallet_input(struct.pack("<II", 1, 5) + bytes(16) + b"\3\0\0\0\0", OPTION_RAW),
 }
 

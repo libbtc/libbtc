@@ -101,11 +101,11 @@ class Tests:
         self.wallet("create", stdin="\n") # no password, so the key is readable
         commits = logdb.read(os.path.join(self.directory, "wallet-regtest.db"))[0]
         kind, secret = commits[0][1]
-        self.check("the key isn't encrypted", (logdb.SECRET, bytes([logdb.SECRET_XPRV, logdb.ENCRYPTION_NONE])), (kind, secret[:2]))
-        master = secret[2:].decode()
+        self.check("the key isn't encrypted", (logdb.SECRET, bytes([logdb.SECRET_DESCRIPTOR, logdb.ENCRYPTION_NONE])), (kind, secret[:2]))
+        private = secret[2:].decode().split("#")[0]
         rpc("createwallet", "same", False, True)
         # the addresses, and those for change
-        self.descriptors = ["wpkh(%s/84h/1h/0h/%d/*)" % (master, branch) for branch in range(2)]
+        self.descriptors = [private.replace("<0;1>", str(branch)) for branch in range(2)]
         self.descriptors = [descriptor + "#" + rpc("getdescriptorinfo", descriptor)["checksum"] for descriptor in self.descriptors]
         imported = rpc("importdescriptors", [{"desc": descriptor, "timestamp": "now", "active": True, "internal": branch == 1, "range": 1000}
                                              for branch, descriptor in enumerate(self.descriptors)], wallet="same")
