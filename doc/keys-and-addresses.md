@@ -140,7 +140,7 @@ m/86h/0h/0h: xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky
 
 * Who knows the xpub can see all payments of the account. So it isn't a secret like a private key, but it isn't for everybody either.
 * **Never give away the private key of a single address if somebody has the xpub.** Both together are enough to calculate the private key of the account, and with it all others.
-* An xpub doesn't contain the type of the addresses. The BIPs for P2WPKH and P2SH-P2WPKH define other first letters for that, such as `zpub`, which libbtc doesn't support.
+* An xpub doesn't contain the type of the addresses. The BIPs for P2WPKH and P2SH-P2WPKH define other first letters for that, such as `zpub`, which libbtc doesn't support. A [descriptor](descriptors.md) has the xpub, the type and the path in one line.
 
 ## Seed words
 
@@ -219,7 +219,7 @@ passphrase Stove: bc1qw4hy9s73xahmglnlyc3dxpw2x0dmj6p4h7nxp6
 * **A wrong passphrase isn't an error.** The passphrase is an additional secret that isn't a part of the words. Each one leads to another valid wallet, as the example shows, and a capital letter or a space is enough for that. With a forgotten passphrase, the coins are lost, even with the right words. After the input, show an address that the user can compare.
 * **The checksum doesn't find every mistake.** With 12 words, 1 of 16 wrong words isn't noticed, with 24 words 1 of 256.
 * **Never use words that a person has chosen.** They have to come from `btc_mnemonic_generate`. The way from the words to the key is fast, so it doesn't protect words that can be guessed. The same is true for a short passphrase if somebody has the words.
-* **The words don't contain the path**, nor the type of the addresses. Another wallet has to look at the same paths, so note them next to the words, for example `m/84h/0h/0h`.
+* **The words don't contain the path**, nor the type of the addresses. Another wallet has to look at the same paths, so note them next to the words, for example `m/84h/0h/0h`. Better is the [descriptor](descriptors.md) of the account: it has the path, the type and a checksum, but no secret. For a wallet with several signers, it is a necessary part of the backup.
 * **The entropy isn't the seed.** Never pass the result of `btc_mnemonic_to_entropy` to `btc_hdnode_from_seed`. It works, but no other wallet finds the coins.
 * The passphrase can only have printable ASCII characters. BIP39 requires a Unicode normalization for all others, because the same letter can consist of different bytes. libbtc doesn't have it, and refuses them instead of creating a wallet that nobody else can open.
 * Only the English list is supported. BIP39 strongly advises against the others.

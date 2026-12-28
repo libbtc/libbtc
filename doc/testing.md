@@ -46,6 +46,14 @@ The 24 official vectors of BIP39 have gaps: there are only 12, 18 and 24 words, 
 
 Bitcoin Core doesn't know BIP39, so it can't be used for a comparison. The reference implementation of BIP39, [python-mnemonic](https://github.com/trezor/python-mnemonic), can. It got the same words and master keys for 100,000 random cases. That was done once by hand and isn't part of the tests, because it needs another package.
 
+## Test vectors for descriptors
+
+`test/make_descriptor_vectors.py` writes `test/descriptor_vectors.h`, with the vectors of BIP380 to BIP383, BIP385 to BIP387 and BIP389, and those of Bitcoin Core. It downloads them from fixed versions, and checks their SHA256. There are 145 valid descriptors, 10 with two paths, 96 with the text after the hardened steps are calculated, and 141 invalid ones. 17 more are valid, but libbtc refuses them because of its [limits](descriptors.md#what-is-supported), or because of an uncompressed private key.
+
+The script counts what it leaves out: descriptors with expressions that libbtc doesn't have, such as Miniscript. `tooltests.py` uses the same vectors for `bitcointool`, and calculates the checksums again with Python.
+
+The vectors have few long scripts and trees. So the unit tests also build all kinds of nesting, all numbers of keys and signatures, and trees up to the limit. For everything else, there is the comparison with random descriptors in the next section.
+
 ## Transactions with Bitcoin Core
 
 libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with P2TR, P2WPKH, P2SH-P2WPKH and P2PKH inputs together. It has to refuse 10 wrong ones.

@@ -20,9 +20,10 @@ from fixed commits and compared with the SHA256 hashes below:
   BIP371, BIP373
           signatures, script trees and keys in PSBTs
 
-libbtc can't read descriptors and PSBTs, so they are split into keys, leaves and
-signatures here. Descriptors with MuSig2 keys or with other scripts than in
-descriptor_leaf() are left out.
+libbtc can't read PSBTs, so they are split into keys, leaves and signatures here. So
+are the descriptors, because these vectors test the functions for script trees
+(descriptor.h has its own vectors, see make_descriptor_vectors.py). Descriptors with
+MuSig2 keys or with other scripts than in descriptor_leaf() are left out.
 
 Spends with a script would need a script interpreter. Instead, this program looks for
 the key and the position of OP_CODESEPARATOR that make a signature valid. That can't

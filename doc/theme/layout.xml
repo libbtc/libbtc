@@ -7,6 +7,7 @@
       <tab type="user" url="@ref doc/getting-started.md" title="Getting started"/>
       <tab type="user" url="@ref doc/building.md" title="Building"/>
       <tab type="user" url="@ref doc/keys-and-addresses.md" title="Keys and addresses"/>
+      <tab type="user" url="@ref doc/descriptors.md" title="Descriptors"/>
       <tab type="user" url="@ref doc/transactions.md" title="Transactions"/>
       <tab type="user" url="@ref doc/taproot.md" title="Taproot"/>
       <tab type="user" url="@ref doc/network.md" title="Network (experimental)"/>

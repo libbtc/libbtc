@@ -107,7 +107,7 @@ This is the example of BIP86. The `p2tr address` is the one to use with this pat
     ./bitcointool -command hddescriptor -type wpkh -account 0 -privkey xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
     > descriptor: wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#qf45pmyh
 
-A descriptor says exactly which addresses belong to a wallet. This one is the first account of BIP84, with the receiving addresses (`0`) and the change addresses (`1`).
+A descriptor says exactly which addresses belong to a wallet, see [Descriptors](descriptors.md). This one is the first account of BIP84, with the receiving addresses (`0`) and the change addresses (`1`).
 
 * `-type` is `pkh` (BIP44), `sh-wpkh` (BIP49), `wpkh` (BIP84) or `tr` (BIP86, Taproot). Without it, the type is `wpkh`.
 * `-privkey` has to be the master key. The tool refuses a key that was derived from one, because no other wallet would find the coins.

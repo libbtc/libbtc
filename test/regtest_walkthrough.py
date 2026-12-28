@@ -31,6 +31,9 @@ TYPES = (
     ("p2tr", 86, "tr(%s)"),
 )
 
+# the names of the types in bitcointool -c hddescriptor
+DESCRIPTOR_TYPES = {"p2pkh": "pkh", "p2sh-p2wpkh": "sh-wpkh", "p2wpkh": "wpkh", "p2tr": "tr"}
+
 # the names of script types: Bitcoin Core, libbtc
 SCRIPT_TYPES = {
     "pubkeyhash": "TX_PUBKEYHASH",
@@ -248,24 +251,32 @@ class Walkthrough:
                        "the hash of the public key", "a tweaked public key"))])
         self.explain("""
             Now the important part. The extended **public** key of the account (`m/84h/1h/0h`) can derive the same addresses, but no private
-            key. We give only this key to Bitcoin Core, in a descriptor. It is a wallet that can watch the coins, but not spend them.
+            key. A [descriptor](descriptors.md) is a line of text with this key, where it comes from, and the type of the addresses:
+            """)
+        self.account("p2wpkh", show=True)
+        self.explain("""
+            `<0;1>` stands for the addresses for receiving and those for change, and the end is a checksum. We give this text to
+            Bitcoin Core, once for each type. It is a wallet that can watch the coins, but not spend them.
             """)
         self.core("createwallet", "watch", True, True, show=lambda r: r)
-        for name, purpose, descriptor in TYPES:
-            xpub = field(self.derive(self.master, "m/%dh/1h/0h" % purpose), "extended pubkey")
-            imports = []
-            for change in (0, 1):
-                info = self.core("getdescriptorinfo", descriptor % ("%s/%d/*" % (xpub, change)))
-                imports.append({"desc": info["descriptor"], "timestamp": "now", "active": True, "internal": change == 1, "range": [0, 9]})
-                derived = self.core("deriveaddresses", info["descriptor"], [0, 2], show=(lambda r: r) if (name, change) == ("p2wpkh", 0) else None)
-                if change == 0:
-                    private = [self.address(name, purpose, i) for i in range(3)]
-                    public = [field(self.derive(xpub, "m/0/%d" % i), name + " address") for i in range(3)]
-                    self.check("%s: Core derives the same three addresses as libbtc" % name, derived, private)
-                    self.check("%s: libbtc gets the same from the public key" % name, public, private)
-            result = self.core("importdescriptors", imports, wallet="watch")
-            if not all(r["success"] for r in result):
-                raise CheckFailed("importdescriptors: %s" % result)
+        imports = []
+        for name, purpose, _ in TYPES:
+            descriptor = self.account(name)
+            show = name == "p2wpkh"
+            derived = self.core("deriveaddresses", descriptor, [0, 2], show=(lambda r: r) if show else None)
+            private = [[self.address(name, purpose, i, change) for i in range(3)] for change in (0, 1)]
+            self.check("%s: Core derives the same addresses as libbtc, three for receiving and three for change" % name, derived, private)
+            output = self.tool("bitcointool", "-c", "descriptoraddresses", "--regtest", "--range", "0-2", "--descriptor", descriptor, show=show)
+            self.check("%s: libbtc gets the same from the descriptor" % name, [line.split(": ")[1] for line in output.splitlines()], private[0] + private[1])
+            imports.append({"desc": descriptor, "timestamp": "now", "active": True, "range": [0, 9]})
+        self.core("importdescriptors", imports[2:3], wallet="watch", show=lambda r: r)
+        result = self.core("importdescriptors", imports[:2] + imports[3:], wallet="watch")
+        if not all(r["success"] for r in result):
+            raise CheckFailed("importdescriptors: %s" % result)
+
+    def account(self, name, show=False):
+        """The descriptor of the first account"""
+        return field(self.tool("bitcointool", "-c", "hddescriptor", "--regtest", "--type", DESCRIPTOR_TYPES[name], "-p", self.master, show=show), "descriptor")
 
     def address(self, name, purpose, index, change=0):
         return field(self.derive(self.master, "m/%dh/1h/0h/%d/%d" % (purpose, change, index)), name + " address")
@@ -291,7 +302,8 @@ class Walkthrough:
         output = self.tool("bitcointool", "-c", "pubfrompriv", "--regtest", "-p", wif)
         for name, _, descriptor in TYPES:
             descriptor = descriptor % wif
-            descriptor += "#" + self.core("getdescriptorinfo", descriptor)["checksum"]
+            info = self.tool("bitcointool", "-c", "descriptorinfo", "--regtest", "--descriptor", descriptor, show=False)
+            descriptor += field(info, "missing checksum").split(" ")[0]
             self.check("%s: Core reads the key and gets the same address" % name, self.core("deriveaddresses", descriptor), [field(output, name + " address")])
 
     def funding(self):

@@ -89,6 +89,7 @@ Features
 * Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking, script trees and control blocks for Taproot (BIP341)
 * BIP32 hierarchical deterministic keys
 * Seed words (BIP39): 12 to 24 English words as the backup of a master key, with an optional passphrase
+* Output descriptors (BIP380 to BIP383, BIP385 to BIP387 and BIP389): read them, write them, and get their scripts and addresses, also for multisig and for Taproot with scripts
 * Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. All types, including P2WSH and future versions of SegWit (Bech32 and Bech32m), from and to an output script
 * Transactions: create, parse, serialize, get the weight and the virtual size, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
@@ -109,7 +110,7 @@ A complete library for the same purpose would also have these parts. The list co
 | Script signing | Complete inputs for multisig, P2WSH, P2SH-P2WSH and P2SH with any redeem script. SegWit scripts need `btc_tx_sighash`, and the witness has to be assembled by the application |
 | ECDSA signing | A protocol against leaking keys through the nonce (anti-exfil) |
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
-| Descriptors | Output descriptors (BIP380 to BIP387), Miniscript (BIP379) |
+| Descriptors | Miniscript (BIP379), `combo` (BIP384), `musig` (BIP390), more than 16 keys, and finding out which descriptor a script belongs to |
 | Multiple signers | MuSig2 (BIP327) |
 | Keys and backups | Seed words in other languages, and passphrases for them that aren't ASCII (BIP39), derived entropy (BIP85), encrypted keys (BIP38), private keys with uncompressed public keys (refused on purpose) |
 | Signed messages | BIP322, which addresses other than P2PKH need |
@@ -132,7 +133,7 @@ Facts
 | Size | 1.42 MB of code and tables, or 178 KB with the `small` profile. A program that derives a key and signs a transaction needs 106 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 6.3 KB of stack and 0.9 KB of heap for SegWit, and 5.8 KB of stack and 0.7 KB of heap for Taproot | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 62 µs to sign, including the verification of the new signature, and 24 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
-| Tests | The unit tests execute 95% of the lines and 89% of the branches of the core. They include the official vectors of BIP32, BIP39, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST, RFC 4231, RFC 7914 and RFC 8439, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys, signed messages and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](doc/testing.md#test-vectors-for-taproot) | [test/](test/) |
+| Tests | The unit tests execute 95% of the lines and 89% of the branches of the core. They include the official vectors of BIP32, BIP39, BIP86, BIP143, BIP340, BIP341, BIP350, BIP380 to BIP383, BIP385 to BIP387, BIP389, NIST, RFC 4231, RFC 7914 and RFC 8439, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys, descriptors, signed messages and Taproot spends of Bitcoin Core's tests. See [Testing](doc/testing.md) | [test/](test/) |
 | Fuzzing | Ten targets for everything that reads foreign data in the core and from the P2P network, for the transaction builder, and for the file of the wallet | [doc/fuzzing.md](doc/fuzzing.md) |
 | Portability | C99 without compiler extensions. Linux, macOS, Windows (MinGW), the BSDs and WebAssembly, 32 and 64 bit, little and big endian | [doc/architecture.md](doc/architecture.md#platforms) |
 | CI | Linux (x86-64, arm64, 32 bit and big endian), Windows, FreeBSD and WebAssembly on every push, macOS once a day. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml), [macos.yml](.github/workflows/macos.yml) |
@@ -148,6 +149,7 @@ Use the library:
 
 * [Getting started](doc/getting-started.md): the first program, the rules for all functions, and a list of the examples
 * [Keys and addresses](doc/keys-and-addresses.md): single keys, HD wallets, seed words, and how to check an address
+* [Descriptors](doc/descriptors.md): all addresses of a wallet in one line of text, also for several signers
 * [Transactions](doc/transactions.md): create, read and sign them
 * [Taproot](doc/taproot.md): addresses, and how to spend with the key or with a script
 * [Network](doc/network.md): how to download blocks with `libbtc_net` (experimental)

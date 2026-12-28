@@ -219,6 +219,6 @@ All of them are complete programs. `cmake -S . -B build -DWITH_EXAMPLES=ON` buil
 
 ## Where to go from here
 
-* [Keys and addresses](keys-and-addresses.md), [Transactions](transactions.md) and [Taproot](taproot.md) explain the most important tasks.
+* [Keys and addresses](keys-and-addresses.md), [Descriptors](descriptors.md), [Transactions](transactions.md) and [Taproot](taproot.md) explain the most important tasks.
 * [Which functions to use](architecture.md#which-functions-to-use) explains the three levels of the API. Start with the functions for complete tasks.
 * The comments in the [headers](../include/btc) describe each function. The [website](https://libbtc.github.io/libbtc/) shows the same text with a search.

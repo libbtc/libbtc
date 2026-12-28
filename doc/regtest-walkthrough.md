@@ -22,7 +22,7 @@ $ bitcoin-cli -regtest createwallet core
 ```
 
 ```
-$ bitcoin-cli -regtest generatetoaddress 101 bcrt1qalqmxad92uqycr9ltn6gr6l5ku3vv6svq8kxne
+$ bitcoin-cli -regtest generatetoaddress 101 bcrt1q2nkef7qh3y4uq2w00m2m4ycnc2uy9rg4xg3qf2
 [ 101 block hashes ]
 ```
 
@@ -39,7 +39,7 @@ A wallet doesn't store thousands of keys. It stores one master key and derives a
 
 ```
 $ bitcointool -c hdgenmaster --regtest
-masterkey: tprv8ZgxMBicQKsPdiH9mX6sRQ2q51LrCyGjx8pyrdfMh5iroXo2sfkGLjFcTcpK3QVqR4yutPdDNQmNZDvUX1aDi9vyN2tju3zs7FuetdGG2wy
+masterkey: tprv8ZgxMBicQKsPdABQvLeSKYpy89ePo941FUrPh2VuZaofKkc5HRujDyGVbktggTFSFYVJpa2hKkFieNdrVPxtdopWJtg2EpyUjBJiRhumRDB
 ```
 
 The path says which key is derived. Wallets agree on `m / type / network / account / change / index`, so that another wallet finds the same coins with the same master key. The network is 1 for all test networks. The `h` marks a hardened step, which is only possible with the private key.
@@ -47,29 +47,36 @@ The path says which key is derived. Wallets agree on `m / type / network / accou
 This is the first key for P2WPKH (BIP84):
 
 ```
-$ bitcointool -c hdderive --regtest -m m/84h/1h/0h/0/0 -p tprv8ZgxMBicQKsPdiH9mX6sRQ2q51LrCyGjx8pyrdfMh5iroXo2sfkGLjFcTcpK3QVqR4yutPdDNQmNZDvUX1aDi9vyN2tju3zs7FuetdGG2wy
-ext key: tprv8kfo12pVRvsaHQhVo6K3vzrovPJsMe3tETzoeh2StwefsL2FEeZ5sYEw8nmuGciRQqhgFio94r97xxx6Yv9VVn2GhQ12t3edu8wng1uZd6K
-privatekey WIF: cP7ej9LWywciH7Za1D78yS786iSviYkaHQiPQa9wwcxwas8sbSMS
+$ bitcointool -c hdderive --regtest -m m/84h/1h/0h/0/0 -p tprv8ZgxMBicQKsPdABQvLeSKYpy89ePo941FUrPh2VuZaofKkc5HRujDyGVbktggTFSFYVJpa2hKkFieNdrVPxtdopWJtg2EpyUjBJiRhumRDB
+ext key: tprv8kMDHdjxZwMjCn2YeU4Yj79WWMAbki8GgSahMdkLrqyMHkoK2FAe15QgoYD4VjQE1CRBGSS938uMhHQK9gWzziqgmLEo9D751xxKcrBK5Dw
+privatekey WIF: cTvB7ZxT8oKJFDgT16m58NZfsLibA36tiS4bRBffjyx2NvW65WaE
 depth: 5
 child index: 0
-p2pkh address: murooKtGhFpdZvycCc47Rp1ejy7yoAJn38
-p2sh-p2wpkh address: 2N2rEqytyMHzx53T5bhUR8EcukWZonEE3gx
-p2wpkh address: bcrt1qn4f06x52ynnphlqyy3agd6v4t8a37gm20yglzx
-p2tr address: bcrt1p8aef64423tf5x83mkt26r3tun3nq9ef40wgjx3ckm8wxys9xsdlq6us200
-pubkey hex: 0262f8f7868c093704f2cca7b0f67861ee567052d2186996075b4ec3a326606570
-extended pubkey: tpubDHMq9SrjaJZFAsjHgjyeLQWvVQpoWyEnombawD4kKDT4hpH1s3Ng42roJv8EVr4DXGU31sarx6LaqVWg8aJukDTYzsAM2WKKJL9ttH1qnjQ
+p2pkh address: mvPsVcDVYHi9DMCrCTaAfqrPgASz4BJMN6
+p2sh-p2wpkh address: 2NA4WZHem5pcoJ9GXzG9QnC3yyRSH2xzcNz
+p2wpkh address: bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9
+p2tr address: bcrt1p5vqxtkseek6jgmc5mtygqmmv4fcp4ne0sztxscch84fgc0tvgckq0x55h6
+pubkey hex: 02267f3a1353e5248111991affa856b7c79df8f04f7708ac558f483180f8361d73
+extended pubkey: tpubDH3FS3nCiK3Q6F4LY7j98Wod5NgXv3KBFkBUe9neH7mk8F45edzEBa2Yye1eyktZrPJiy5kPzFdjsxYbtcbZ8SB9vpV1V3zLktfqoQHxnYX
 ```
 
 The tool prints all four types of addresses for each key. An address is a short form of the script that locks the coins. By convention, each type uses keys from its own path:
 
 | Type | Path | The output contains | First address |
 | --- | --- | --- | --- |
-| p2pkh | `m/44h/1h/0h/0/0` | the hash of the public key | `mr9YSdDe7UvhdEqUFC92CtYQThN4SACJJr` |
-| p2sh-p2wpkh | `m/49h/1h/0h/0/0` | the hash of a script, which contains the hash of the public key | `2N1Xs1hNnuYXrnAjREhLAz4Ziv6BNAznTiF` |
-| p2wpkh | `m/84h/1h/0h/0/0` | the hash of the public key | `bcrt1qn4f06x52ynnphlqyy3agd6v4t8a37gm20yglzx` |
-| p2tr | `m/86h/1h/0h/0/0` | a tweaked public key | `bcrt1p0jdrnk3zmrm67xqar0chp8jerdxl4u487vjhcajyyg3usy7j4wcqgwxk52` |
+| p2pkh | `m/44h/1h/0h/0/0` | the hash of the public key | `n3fX8xKos1ytKoGCgHP4MFhCRFE4C2GgjV` |
+| p2sh-p2wpkh | `m/49h/1h/0h/0/0` | the hash of a script, which contains the hash of the public key | `2NGWHWX7UWh8j22oG3LjNQLmPPsPH9SBs1U` |
+| p2wpkh | `m/84h/1h/0h/0/0` | the hash of the public key | `bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9` |
+| p2tr | `m/86h/1h/0h/0/0` | a tweaked public key | `bcrt1p58nkr6semq2t96zllwjasqq8mj56gp9y7n72leflnxs87qux3yzq3q6cxl` |
 
-Now the important part. The extended **public** key of the account (`m/84h/1h/0h`) can derive the same addresses, but no private key. We give only this key to Bitcoin Core, in a descriptor. It is a wallet that can watch the coins, but not spend them.
+Now the important part. The extended **public** key of the account (`m/84h/1h/0h`) can derive the same addresses, but no private key. A [descriptor](descriptors.md) is a line of text with this key, where it comes from, and the type of the addresses:
+
+```
+$ bitcointool -c hddescriptor --regtest --type wpkh -p tprv8ZgxMBicQKsPdABQvLeSKYpy89ePo941FUrPh2VuZaofKkc5HRujDyGVbktggTFSFYVJpa2hKkFieNdrVPxtdopWJtg2EpyUjBJiRhumRDB
+descriptor: wpkh([bd117e23/84h/1h/0h]tpubDDmAz1GhnmiNMLKNpVrDt5Rft3JhzxBxYiV2YbzENiyiFMqJUSAwCGGEuZLm21NvGUM1FrRaATABqCMhT94H2EzbRJ1jYgX8Dpp4RKwf5p4/<0;1>/*)#z67j5ax5
+```
+
+`<0;1>` stands for the addresses for receiving and those for change, and the end is a checksum. We give this text to Bitcoin Core, once for each type. It is a wallet that can watch the coins, but not spend them.
 
 ```
 $ bitcoin-cli -regtest createwallet watch true true
@@ -78,39 +85,65 @@ $ bitcoin-cli -regtest createwallet watch true true
 }
 ```
 
-✓ p2pkh: Core derives the same three addresses as libbtc
+✓ p2pkh: Core derives the same addresses as libbtc, three for receiving and three for change
 
-✓ p2pkh: libbtc gets the same from the public key
+✓ p2pkh: libbtc gets the same from the descriptor
 
-✓ p2sh-p2wpkh: Core derives the same three addresses as libbtc
+✓ p2sh-p2wpkh: Core derives the same addresses as libbtc, three for receiving and three for change
 
-✓ p2sh-p2wpkh: libbtc gets the same from the public key
+✓ p2sh-p2wpkh: libbtc gets the same from the descriptor
 
 ```
-$ bitcoin-cli -regtest deriveaddresses 'wpkh(tpubDC33MtXPndyXFyF9pGmggs2hh8UZnV8T3NWJS75ZSerd31MsEd2qGfz8Lz7RBwD6DztaEobP4qfEi8eZR6caqGpiKfKEBjU8QTpbzstfAsR/0/*)#tjdj2l96' '[0, 2]'
+$ bitcoin-cli -regtest deriveaddresses 'wpkh([bd117e23/84h/1h/0h]tpubDDmAz1GhnmiNMLKNpVrDt5Rft3JhzxBxYiV2YbzENiyiFMqJUSAwCGGEuZLm21NvGUM1FrRaATABqCMhT94H2EzbRJ1jYgX8Dpp4RKwf5p4/<0;1>/*)#z67j5ax5' '[0, 2]'
 [
-  "bcrt1qn4f06x52ynnphlqyy3agd6v4t8a37gm20yglzx",
-  "bcrt1qjn0g4yhxz7yttre206ns8vd57x23zjdtwtvhk7",
-  "bcrt1qwf06xvssrsrt39a4ayer33ap3ymzmkak948yjh"
+  [
+    "bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9",
+    "bcrt1q75f7thmke56lpl4mty6vsuvd8sprdnpkvvhd08",
+    "bcrt1q4f5zkgs7gzgl4s40ka64hr0g33nwf775lhggqx"
+  ],
+  [
+    "bcrt1qy7j0qsxykkjqhd26svwtw6h49mtypv6urtl02z",
+    "bcrt1qwhk2huwhtfexrd6vf6aazvpw3f8xq3w07hxlk8",
+    "bcrt1qmd8y3092xfu4vdhrdccw6m9yn9xxzsthjh5dfn"
+  ]
 ]
 ```
 
-✓ p2wpkh: Core derives the same three addresses as libbtc
+✓ p2wpkh: Core derives the same addresses as libbtc, three for receiving and three for change
 
-✓ p2wpkh: libbtc gets the same from the public key
+```
+$ bitcointool -c descriptoraddresses --regtest --range 0-2 --descriptor 'wpkh([bd117e23/84h/1h/0h]tpubDDmAz1GhnmiNMLKNpVrDt5Rft3JhzxBxYiV2YbzENiyiFMqJUSAwCGGEuZLm21NvGUM1FrRaATABqCMhT94H2EzbRJ1jYgX8Dpp4RKwf5p4/<0;1>/*)#z67j5ax5'
+receiving 0: bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9
+receiving 1: bcrt1q75f7thmke56lpl4mty6vsuvd8sprdnpkvvhd08
+receiving 2: bcrt1q4f5zkgs7gzgl4s40ka64hr0g33nwf775lhggqx
+change 0: bcrt1qy7j0qsxykkjqhd26svwtw6h49mtypv6urtl02z
+change 1: bcrt1qwhk2huwhtfexrd6vf6aazvpw3f8xq3w07hxlk8
+change 2: bcrt1qmd8y3092xfu4vdhrdccw6m9yn9xxzsthjh5dfn
+```
 
-✓ p2tr: Core derives the same three addresses as libbtc
+✓ p2wpkh: libbtc gets the same from the descriptor
 
-✓ p2tr: libbtc gets the same from the public key
+✓ p2tr: Core derives the same addresses as libbtc, three for receiving and three for change
+
+✓ p2tr: libbtc gets the same from the descriptor
+
+```
+$ bitcoin-cli -regtest -rpcwallet=watch importdescriptors '[{"desc": "wpkh([bd117e23/84h/1h/0h]tpubDDmAz1GhnmiNMLKNpVrDt5Rft3JhzxBxYiV2YbzENiyiFMqJUSAwCGGEuZLm21NvGUM1FrRaATABqCMhT94H2EzbRJ1jYgX8Dpp4RKwf5p4/<0;1>/*)#z67j5ax5", "timestamp": "now", "active": true, "range": [0, 9]}]'
+[
+  {
+    "success": true
+  }
+]
+```
 
 ## 3. The other direction
 
 libbtc can also read the keys of Bitcoin Core. Core tells the path of a new address:
 
 ```
-$ bitcoin-cli -regtest -rpcwallet=core getaddressinfo bcrt1qxsd80rr8wajm4zlqc935xzyzapkq2jdnudmke7
+$ bitcoin-cli -regtest -rpcwallet=core getaddressinfo bcrt1qkesq0uqzwud8k2v5ga8c5a92dmcslztapxgf56
 {
-  "address": "bcrt1qxsd80rr8wajm4zlqc935xzyzapkq2jdnudmke7",
+  "address": "bcrt1qkesq0uqzwud8k2v5ga8c5a92dmcslztapxgf56",
   "hdkeypath": "m/84h/1h/0h/0/1"
 }
 ```
@@ -118,17 +151,17 @@ $ bitcoin-cli -regtest -rpcwallet=core getaddressinfo bcrt1qxsd80rr8wajm4zlqc935
 With the master key of Core's wallet, libbtc gets to the same address:
 
 ```
-$ bitcointool -c hdderive --regtest -m m/84h/1h/0h/0/1 -p tprv8ZgxMBicQKsPeZxsJBN6mNBspgHRnBQrCW2MajZLpNDBVMGSShaQMwuq6nqc5kZcSaQ3chtEoFpivmpdUskBZGevMNCJNW6u5BC449XyL2R
-ext key: tprv8k7K68msiQ5pPUpdZH4G8Rv6oPdZ6jynr5EqpVjEdm69zdpXghtboXCuHjASF7Gr5TjQ1YRUQTWPTKyuNydnd9XSV7rE855GnQKxEUBL8XC
-privatekey WIF: cPzyDQXDgYeoGriDPKjiJGcqpGkYJWbEazWEBijK9GStc6rirCTC
+$ bitcointool -c hdderive --regtest -m m/84h/1h/0h/0/1 -p tprv8ZgxMBicQKsPdi3pVWNr6oJb6gPv1y4DKoDCFqkYSrNJvRoPsLoGhCV4sTwLNyeHkDSwL1vHEx9UJEdzXW6W4jtKf74ibPCac7dwJLg1i8r
+ext key: tprv8kFWwGzbAuanZfy3KeRfVyumaSKUT8E2P4G9ktufrGj3aLhwenf61xeobxksjgxbd4WvVyky1Sh1EyuNDKDh6LyKGSmgXxfHzvKfw5m8Bc9
+privatekey WIF: cNCQzyHDfkKap78zaDBKasd8WgRBTzp2qiJYoMzoNjnfWYSXCjbo
 depth: 5
 child index: 1
-p2pkh address: mkGT8zEfyb8XiAvR8Ci4W5FT8tSxd55vEB
-p2sh-p2wpkh address: 2MtLsGiou5WAWCRUTtKQ4XzGvvFDPH18hTV
-p2wpkh address: bcrt1qxsd80rr8wajm4zlqc935xzyzapkq2jdnudmke7
-p2tr address: bcrt1pvsn0x53yggnqv285zwqxwdcxns0e7d2cm2natk7g4w7uj6x554uszz7ddf
-pubkey hex: 02aecaf1e2934c1bd080fad5ffd920299721b9c2560d50e2c47cd49e3f81f3f16b
-extended pubkey: tpubDGoMEYp7rmmVGwrRSvirXqaDNR9VG5AhRNqd71mY42tYq85JK6iBz1pmTrtXqYExxHCX6NjDevimCfQ5WRYwopnLJW9N1HUEE2obddjSHY8
+p2pkh address: mx9GKKRSxc2gbx1tQXCnu2SX55Gbx1v7wN
+p2sh-p2wpkh address: 2NAduzWsxjEHT3eX2t8DbG43XtUkqNp2VRB
+p2wpkh address: bcrt1qkesq0uqzwud8k2v5ga8c5a92dmcslztapxgf56
+p2tr address: bcrt1pu3xah2pgvav9g5gmc7uxm2e82jv0mmjhfe64psrt5wac8n93v5vs7v4g6s
+pubkey hex: 029b8ebf8b5a20670beb7f09ff314b214ce97f614667b1f9c6b638a18d8a1645b9
+extended pubkey: tpubDGwZ5h2qKHGTT8zqDJ6FuPZt9TqQcTQvxMrw3QwyGYXSQpxiHBUgCTGfn6kBvCpCNMa66nGrksM326CjbZm9ew5Y5gXPrg8CGJjAuYBFkde
 ```
 
 ✓ The address of Core's wallet
@@ -137,17 +170,17 @@ Single keys without a master key are exchanged in the wallet import format (WIF)
 
 ```
 $ bitcointool -c genkey --regtest
-privatekey WIF: cTpRqEX5uGgac675ANUTj9tYp4ZShScqdy7ba1v2X4fuHRWLaGHt
-privatekey HEX: ba1612ee7d85b03ba6ab029027df43bd5fc99cb6e61d6e4439b71c1fb4ececfa
+privatekey WIF: cQVTgfBzX9KzQ33kZPDXJ7LYrwGHoD8GW52gxZNkkF8bxsdoULmD
+privatekey HEX: 56d0eee0972fa31519dbe9f437950e5e443aad7623975e3b068d0edb152caad2
 ```
 
 ```
-$ bitcointool -c pubfrompriv --regtest -p cTpRqEX5uGgac675ANUTj9tYp4ZShScqdy7ba1v2X4fuHRWLaGHt
-pubkey: 03ccb37da59b165a379deb1045408d4df7ebfccb5a548bff1b6bb67cb42a4ef3c4
-p2pkh address: n3yQukq91xNNLDyppcukcxJpJ551cjcmaP
-p2sh-p2wpkh address: 2NDHN51zB44Qx6Eoj8btsrujLHrBjfQNnHS
-p2wpkh address: bcrt1q7efue0ak45s65cwrtj5pnsc02p9zhd78n50mwr
-p2tr address: bcrt1p37s7ge4a4wp2z2dyrs6cljd6fmlcpmtzy984rfyvg7yk8d7wp5nsldftwj
+$ bitcointool -c pubfrompriv --regtest -p cQVTgfBzX9KzQ33kZPDXJ7LYrwGHoD8GW52gxZNkkF8bxsdoULmD
+pubkey: 03313682b19e9fd5b89f17d059023af57e5e842fc8dc1250eddd9c13a34262a25a
+p2pkh address: msff3GghmoTZJtJeGiwNA42arbQCmm8HDH
+p2sh-p2wpkh address: 2N9FyTJEQzQvkTfQGiPFNfN68Vnhr2Fm9p4
+p2wpkh address: bcrt1qs4rdju6lvy7wsn0gepm97vkcwycvrfp3ggqzl6
+p2tr address: bcrt1p98h2jqk93f90rk0t5xrj58zn70znxppmh2jh8wgyr0umaapnn3xsjp2wtn
 ```
 
 ✓ p2pkh: Core reads the key and gets the same address
@@ -163,19 +196,19 @@ p2tr address: bcrt1p37s7ge4a4wp2z2dyrs6cljd6fmlcpmtzy984rfyvg7yk8d7wp5nsldftwj
 Core sends 100,000 satoshis to three addresses of each type, all with one transaction. Then it mines a block.
 
 ```
-$ bitcoin-cli -regtest -rpcwallet=core sendmany '' '{"mr9YSdDe7UvhdEqUFC92CtYQThN4SACJJr": "0.00100000", "n4TJRoE9Qkcap5t28L9dNam3by3DPPM9wq": "0.00100000", "mivQk96TnXP4JgegFVCNcA6LYwsvfysLrR": "0.00100000", "2N1Xs1hNnuYXrnAjREhLAz4Ziv6BNAznTiF": "0.00100000", "2NF5JMGA5mzyfen7ZMgBY3HTWjGB1eZtc9f": "0.00100000", "2N7w5QQrhKkCw6Jit4Hh3HWodNML6sV3d6B": "0.00100000", "bcrt1qn4f06x52ynnphlqyy3agd6v4t8a37gm20yglzx": "0.00100000", "bcrt1qjn0g4yhxz7yttre206ns8vd57x23zjdtwtvhk7": "0.00100000", "bcrt1qwf06xvssrsrt39a4ayer33ap3ymzmkak948yjh": "0.00100000", "bcrt1p0jdrnk3zmrm67xqar0chp8jerdxl4u487vjhcajyyg3usy7j4wcqgwxk52": "0.00100000", "bcrt1pudyu49c22zen64dzr7c6yktn8maqky8pxaykm5shttayc7x3q5lsytdjes": "0.00100000", "bcrt1p9k4g5ferhcvlf2pth8aemqpwm9mt8qnjmunce0d4ugtytdght66qzq6jfl": "0.00100000"}'
-cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e
+$ bitcoin-cli -regtest -rpcwallet=core sendmany '' '{"n3fX8xKos1ytKoGCgHP4MFhCRFE4C2GgjV": "0.00100000", "mx9svWJznMvWpNsSmZaSyQKmNqEWPqW23Y": "0.00100000", "mwH7zkKaqiXHxAywKG8FEEMHf4R9KUQ5TQ": "0.00100000", "2NGWHWX7UWh8j22oG3LjNQLmPPsPH9SBs1U": "0.00100000", "2MtuKvUndkvG9c6q65RCkyCTNBK3vpZvvbY": "0.00100000", "2MzkuGwUKnQJh2LKJK9ishNpWcF3tKdnF4k": "0.00100000", "bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9": "0.00100000", "bcrt1q75f7thmke56lpl4mty6vsuvd8sprdnpkvvhd08": "0.00100000", "bcrt1q4f5zkgs7gzgl4s40ka64hr0g33nwf775lhggqx": "0.00100000", "bcrt1p58nkr6semq2t96zllwjasqq8mj56gp9y7n72leflnxs87qux3yzq3q6cxl": "0.00100000", "bcrt1puu5lkzv9nxwwsayevfasgdlz0n05vsmtv5du2f5rs24eumx3gmsqsx7h23": "0.00100000", "bcrt1pc3hkm5uhmvqe7xkgl0zlcg0jr3zqkccv8z3f2gppcrd8jc395krqvtrke8": "0.00100000"}'
+f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4
 ```
 
 To spend an output, a wallet has to know four things about it: the ID of the transaction, its index in there, the amount, and the script or address. Core can search the outputs that aren't spent yet:
 
 ```
-$ bitcoin-cli -regtest scantxoutset start '["addr(bcrt1qn4f06x52ynnphlqyy3agd6v4t8a37gm20yglzx)"]'
+$ bitcoin-cli -regtest scantxoutset start '["addr(bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9)"]'
 [
   {
-    "txid": "cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e",
-    "vout": 1,
-    "scriptPubKey": "00149d52fd1a8a24e61bfc04247a86e99559fb1f236a",
+    "txid": "f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4",
+    "vout": 8,
+    "scriptPubKey": "0014a332f7af9ab4aa63fe730bbe75cb35c6565066a4",
     "amount": 0.001
   }
 ]
@@ -192,37 +225,37 @@ A spend has three steps: create the transaction, sign each input, and send it. H
 **Create.** The input is the ID and the index of the coin. There is no field for the fee: it is what the outputs don't use. Here the miner gets 1,000 satoshis. If you forget the change output, the miner gets that as well.
 
 ```
-$ bitcointool -c createtx --regtest --inputs cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:1 --outputs bcrt1q5awxlwhgzk0vc0cue4zuhnwq9g7yrz5mfnndch:99000
-txid: 6f295a09e92a067e643f6cda7bc99329618fbe5d7faca5f1f255375357080ac5
+$ bitcointool -c createtx --regtest --inputs f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:8 --outputs bcrt1qenzf3p8774lzhafg7ru82x7sa0us7f63juld4m:99000
+txid: 990be4d402ad6ab6d567d1eaf8bd9d004074e472299b1e9b9a1e70d3c4619c63
 The txid changes with the signature of a P2PKH or P2SH input
-unsigned TX: 02000000013ef202479d2b92054568c2...3c418a9b00000000
+unsigned TX: 0200000001e49274ba7d765b089eb07f...f90f275100000000
 ```
 
 **Sign.** The tool needs the amount and the address of the coin, because they are not in the transaction. `--prevouts` has them for all inputs, in the same order.
 
 ```
-$ bitcointool -c sign --regtest -x 02000000013ef202479d2b92054568c2...3c418a9b00000000 --prevouts 100000:bcrt1qn4f06x52ynnphlqyy3agd6v4t8a37gm20yglzx -i 0 -p cP7ej9LWywciH7Za1D78yS786iSviYkaHQiPQa9wwcxwas8sbSMS
-script: 00149d52fd1a8a24e61bfc04247a86e99559fb1f236a
+$ bitcointool -c sign --regtest -x 0200000001e49274ba7d765b089eb07f...f90f275100000000 --prevouts 100000:bcrt1q5ve00tu6kj4x8lnnpwl8tje4cet9qe4y6zcrv9 -i 0 -p cTvB7ZxT8oKJFDgT16m58NZfsLibA36tiS4bRBffjyx2NvW65WaE
+script: 0014a332f7af9ab4aa63fe730bbe75cb35c6565066a4
 script-type: TX_WITNESS_V0_PUBKEYHASH
 inputindex: 0
 sighashtype: 1
-hash: bd48258358a2aac8c46062d8e8663ec4272c0c753dd1befa58e19527c77ff81f
+hash: 264a4c6226ab457447f80eb93739def8f5c3550c19c0ab211b409c474508c183
 
 Signature created:
-signed TX: 020000000001013ef202479d2b920545...2660657000000000
+signed TX: 02000000000101e49274ba7d765b089e...f8361d7300000000
 ```
 
 **Look at it.** The signature is in the witness now, and the ID is still the same as before:
 
 ```
-$ bitcointool -c decodetx -x 020000000001013ef202479d2b920545...2660657000000000
-txid: 6f295a09e92a067e643f6cda7bc99329618fbe5d7faca5f1f255375357080ac5
+$ bitcointool -c decodetx -x 02000000000101e49274ba7d765b089e...f8361d7300000000
+txid: 990be4d402ad6ab6d567d1eaf8bd9d004074e472299b1e9b9a1e70d3c4619c63
 version: 2
 locktime: 0
-input 0 txid: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e
-input 0: index 1, sequence 4294967295, scriptSig 0 bytes, witness 2 items
+input 0 txid: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4
+input 0: index 8, sequence 4294967295, scriptSig 0 bytes, witness 2 items
 output 0: 99000 satoshis, TX_WITNESS_V0_PUBKEYHASH
-output 0 script: 0014a75c6fbae8159ecc3f1ccd45cbcdc02a3c418a9b
+output 0 script: 0014ccc49884fef57e2bf528f0f8751bd0ebf90f2751
 ```
 
 ✓ p2wpkh: `decodetx` and Core's `decoderawtransaction` read the same
@@ -255,10 +288,10 @@ Miners are paid by virtual size, where a byte in the witness only counts as a qu
 Bitcoin nodes don't push transactions to each other. A node announces the ID (`inv`), the other one asks for it if it doesn't have it yet (`getdata`), and only then the transaction is sent (`tx`). `bitcoin-send-tx` does this with libbtc's own network code. On the main network, it finds nodes by itself, here it gets the address of ours:
 
 ```
-$ bitcoin-send-tx --regtest -i 127.0.0.1:54982 02000000013ef202479d2b92054568c2...7a40a15500000000
-Start broadcasting transaction: 9c38547b9f6a108f3c6ae199096b7f76733f7b4e8c8c367237f83c8b44627640 with timeout 15 seconds
+$ bitcoin-send-tx --regtest -i 127.0.0.1:51093 0200000001e49274ba7d765b089eb07f...a478a0f100000000
+Start broadcasting transaction: 511c90871c5f17c0f7e048b460acd92cc941da5560492adab3ac3edd0a203ba5 with timeout 15 seconds
 Trying to connect to nodes...
-Successfully connected to peer 1 (127.0.0.1:54982)
+Successfully connected to peer 1 (127.0.0.1:51093)
 tx successfully sent to node 1
 
 
@@ -292,41 +325,41 @@ A transaction can spend coins of different types together. Each input is signed 
 This transaction has three outputs: a payment to Core, the change back to a new Taproot address of libbtc, and an `OP_RETURN` output. The last one holds a few bytes of data and can never be spent. The change goes to the path `/1/0`, where wallets keep their change addresses.
 
 ```
-$ bitcointool -c createtx --regtest --inputs cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:10,cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:4,cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:8,cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:12 --outputs bcrt1pytu4gyr8hay5e4rrgf223g9mcvngkzmv5fj9p8jcql06y6ltmvdqcamgf6:250000,bcrt1p0t0fcdx9qp7fz70xv0z6mdgkmy66de8msax9qph7q2q4lmpacesqrhhe0n:148000,data:6c6962627463
-txid: da0f6a5ec0767d1b84416c947166c63ab2f527c2cacd20bb6e2670a81afdebaf
+$ bitcointool -c createtx --regtest --inputs f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:6,f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:10,f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:4,f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:9 --outputs bcrt1p8h9xzp8nvzqxrt8xkxt79nlt7l8pmzlyjardl0zy5rucckhe0dqqktveaw:250000,bcrt1p4gd8nd2pauc2d6dunxqxxcvvujrv96n0dujulz9l3h2ewguqjrqqqtzx2c:148000,data:6c6962627463
+txid: cd86828ad1bc052ec1c5991caa95277eee92b5a156ca7ec6a2a84feb97088047
 The txid changes with the signature of a P2PKH or P2SH input
-unsigned TX: 02000000043ef202479d2b92054568c2...6262746300000000
+unsigned TX: 0200000004e49274ba7d765b089eb07f...6262746300000000
 ```
 
 ```
-$ bitcointool -c sign --regtest -x 02000000043ef202479d2b92054568c2...6262746300000000 --prevouts 100000:n4TJRoE9Qkcap5t28L9dNam3by3DPPM9wq,100000:2NF5JMGA5mzyfen7ZMgBY3HTWjGB1eZtc9f,100000:bcrt1qjn0g4yhxz7yttre206ns8vd57x23zjdtwtvhk7,100000:bcrt1pudyu49c22zen64dzr7c6yktn8maqky8pxaykm5shttayc7x3q5lsytdjes -i 0 -p cVeCKb19T68MMJQDeLzsdgDDYTcS8sQaxHpCUPPAnPRnB2QQ727q
-script: 76a914fb9a0929955cc1da1c2d763eb996266a965328fa88ac
+$ bitcointool -c sign --regtest -x 0200000004e49274ba7d765b089eb07f...6262746300000000 --prevouts 100000:mx9svWJznMvWpNsSmZaSyQKmNqEWPqW23Y,100000:2MtuKvUndkvG9c6q65RCkyCTNBK3vpZvvbY,100000:bcrt1q75f7thmke56lpl4mty6vsuvd8sprdnpkvvhd08,100000:bcrt1puu5lkzv9nxwwsayevfasgdlz0n05vsmtv5du2f5rs24eumx3gmsqsx7h23 -i 0 -p cUfFiBJUd5i5Q2HzaBMZx7j6wxzEkWMnWuciKxZAQpUPAnEArdR9
+script: 76a914b67dc1042c171e62fadc3dc0b384be8af340e1d888ac
 script-type: TX_PUBKEYHASH
 inputindex: 0
 sighashtype: 1
-hash: 37ded9a00feeb35dc5adb1b36656eabd56365abacae3287918a95e5a5a098613
+hash: ec438462ac800d2250a81f05d8f1a0003c486370f469d3988fab851d781cdc1a
 
 Signature created:
-signed TX: 02000000043ef202479d2b92054568c2...6262746300000000
+signed TX: 0200000004e49274ba7d765b089eb07f...6262746300000000
 ```
 
 ```
-$ bitcointool -c decodetx -x 020000000001043ef202479d2b920545...24ea480b00000000
-txid: b519fff3ded80868243f4153757c759542f8ac43447e02f429d468ce097d3074
+$ bitcointool -c decodetx -x 02000000000104e49274ba7d765b089e...4620296000000000
+txid: e2047f6b3a06519d7cf021fe99f5a2705c20b515b4c1a6dda4b37feb90b79267
 version: 2
 locktime: 0
-input 0 txid: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e
-input 0: index 10, sequence 4294967295, scriptSig 107 bytes, witness 0 items
-input 1 txid: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e
-input 1: index 4, sequence 4294967295, scriptSig 23 bytes, witness 2 items
-input 2 txid: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e
-input 2: index 8, sequence 4294967295, scriptSig 0 bytes, witness 2 items
-input 3 txid: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e
-input 3: index 12, sequence 4294967295, scriptSig 0 bytes, witness 1 items
+input 0 txid: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4
+input 0: index 6, sequence 4294967295, scriptSig 106 bytes, witness 0 items
+input 1 txid: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4
+input 1: index 10, sequence 4294967295, scriptSig 23 bytes, witness 2 items
+input 2 txid: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4
+input 2: index 4, sequence 4294967295, scriptSig 0 bytes, witness 2 items
+input 3 txid: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4
+input 3: index 9, sequence 4294967295, scriptSig 0 bytes, witness 1 items
 output 0: 250000 satoshis, TX_WITNESS_V1_TAPROOT
-output 0 script: 512022f9541067bf494cd4634254a8a0bbc3268b0b6ca264509e5807dfa26bebdb1a
+output 0 script: 51203dca6104f3608061ace6b197e2cfebf7ce1d8be49746dfbc44a0f98c5af97b40
 output 1: 148000 satoshis, TX_WITNESS_V1_TAPROOT
-output 1 script: 51207ade9c34c5007c9179e663c5adb516d935a6e4fb874c5006fe02815fec3dc660
+output 1 script: 5120aa1a79b541ef30a6e9bc998063618ce486c2ea6f6f25cf88bf8dd597238090c0
 output 2: 0 satoshis, TX_NULL_DATA
 output 2 script: 6a066c6962627463
 ```
@@ -396,12 +429,12 @@ The old signatures don't cover the amount of the coin, so a wallet doesn't notic
 **The key belongs to another address.** This never gets to a node, because libbtc already refuses to sign:
 
 ```
-$ bitcointool -c sign --regtest -x 02000000013ef202479d2b92054568c2...7ef8877d00000000 --prevouts 100000:bcrt1p9k4g5ferhcvlf2pth8aemqpwm9mt8qnjmunce0d4ugtytdght66qzq6jfl -p cNhwPF9RJvDegSiJGYtRtRg4w15Wwf7ok8pBpf3o2Gw44wrNbhh6
-script: 51202daa8a2723be19f4a82bb9fb9d802ed976b38272df278cbdb5e21645b5175eb4
+$ bitcointool -c sign --regtest -x 0200000001e49274ba7d765b089eb07f...406468db00000000 --prevouts 100000:bcrt1pc3hkm5uhmvqe7xkgl0zlcg0jr3zqkccv8z3f2gppcrd8jc395krqvtrke8 -p cVzJM3Bfd5o2qBfGXpK1BTW5FbH9fNeq5qo5yntPw69TU4CgGXhp
+script: 5120c46f6dd397db019f1ac8fbc5fc21f21c440b630c38a2952021c0da796225a586
 script-type: TX_WITNESS_V1_TAPROOT
 inputindex: 0
 sighashtype: 0
-hash: 6d1e3586bb310110abe94fa3b7b62f6e14faa2059325f6b285620c2643d9e015
+hash: cc78103dcaba371a8fdcb0e5aa55c687671d8007990b737cd5653f87579a469d
 !!!Sign error:NO_KEY_MATCH
 Error: No signature created
 ```
@@ -413,16 +446,16 @@ Error: No signature created
 `bitcoin-spv` gets the chain over the P2P network. It first downloads the headers of the blocks, which are only 80 bytes each. When it gets to the blocks of the last two hours, it continues with complete blocks. All of ours are that new.
 
 ```
-$ bitcoin-spv --regtest -f 0 -i 127.0.0.1:54982 scan
+$ bitcoin-spv --regtest -f 0 -i 127.0.0.1:51093 scan
 Discover peers...
 Connecting to the p2p network...
 New headers tip height 0
-Downloaded new block with size 212 at height 1 (2026-12-24 01:30:12 UTC, transactions: 1)
-Downloaded new block with size 212 at height 2 (2026-12-24 01:30:13 UTC, transactions: 1)
-Downloaded new block with size 212 at height 3 (2026-12-24 01:30:13 UTC, transactions: 1)
+Downloaded new block with size 212 at height 1 (2026-12-28 02:21:43 UTC, transactions: 1)
+Downloaded new block with size 212 at height 2 (2026-12-28 02:21:44 UTC, transactions: 1)
+Downloaded new block with size 212 at height 3 (2026-12-28 02:21:44 UTC, transactions: 1)
 ...
-Downloaded new block with size 619 at height 104 (2026-12-24 01:30:42 UTC, transactions: 2)
-Downloaded new block with size 294 at height 105 (2026-12-24 01:30:45 UTC, transactions: 2)
+Downloaded new block with size 618 at height 104 (2026-12-28 02:22:18 UTC, transactions: 2)
+Downloaded new block with size 294 at height 105 (2026-12-28 02:22:22 UTC, transactions: 2)
 Sync completed, at height 105
 ```
 
@@ -447,33 +480,33 @@ The headers are in `headers.db` now, so the next run only gets what is new. We m
 `getblock` downloads a single block, by its height or by its hash, and prints it with all its transactions. The hash of the block proves that the node has sent the right one. With a txid, it only prints this transaction:
 
 ```
-$ bitcoin-spv --regtest -i 127.0.0.1:54982 getblock 104 b519fff3ded80868243f4153757c759542f8ac43447e02f429d468ce097d3074
+$ bitcoin-spv --regtest -i 127.0.0.1:51093 getblock 104 e2047f6b3a06519d7cf021fe99f5a2705c20b515b4c1a6dda4b37feb90b79267
 transaction 1
-  txid: b519fff3ded80868243f4153757c759542f8ac43447e02f429d468ce097d3074
-  hash with witness: a581a41322ddc607568750319652b93c71cce340df10a65bc17a6ff9cd2d9fb9
+  txid: e2047f6b3a06519d7cf021fe99f5a2705c20b515b4c1a6dda4b37feb90b79267
+  hash with witness: a5f90f44258e5517a6970f434d4a2da7d998a0d0971b98cba46ceca5a23de5d9
   version: 2
   locktime: 0
-  size: 692 bytes, 479 vbytes
-  input 0: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:10, sequence 4294967295
-    script: 483045022100e43b0ea13a5a5acf0553...ab5cc55e3aff0447
-  input 1: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:4, sequence 4294967295
-    script: 160014f68b132cf45e8a39bb0740854f8ced629c8f96f9
-    witness: 3045022100af66e3456c1660ffe0750d...515c8f4f7bb2bc01
-    witness: 03393d4801d3a3cf9f9df95aed9faaf9da6cbc3e828564f3f3bcbfe19551a4c3d0
-  input 2: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:8, sequence 4294967295
-    witness: 304502210094d6a69e32718793af8fde...be641423d64dca01
-    witness: 038c838e45f1d0b4b0ef136653f60ad8b546a8346d33921481430dd9a25b8d6632
-  input 3: cc1325725c0ac72426b27852854a2fe1a611a9537ac2684505922b9d4702f23e:12, sequence 4294967295
-    witness: 578b2e08b38d9c95b298c498d3734349...de5065cf24ea480b
+  size: 689 bytes, 477 vbytes
+  input 0: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:6, sequence 4294967295
+    script: 47304402207442df66d2f33eaeda315b...c77542df31c07aae
+  input 1: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:10, sequence 4294967295
+    script: 160014e2f3e93e71a5e6ed9ae809778e1b9debb33f217c
+    witness: 30440220410e1f69cb54f77c9de8df9b...a2f53ce4a443e501
+    witness: 035d9818bee396d9538ea0013e67d8a5c15828d3ba276d15ab3a73dd0136d14438
+  input 2: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:4, sequence 4294967295
+    witness: 3044022028e8970c9237d8a40126dab9...55a69e3c9d4ed701
+    witness: 03706bf07a2d89edec28b5f05a825801b0f316a985acadbfd13811b114dce77518
+  input 3: f05f7ccaba46dc9fd7a10f915e929e843e1ab0f8877fb09e085b767dba7492e4:9, sequence 4294967295
+    witness: 915595261de35c55a19440c4901ea75a...b4bdf36e46202960
   output 0: 0.00250000 BTC, TX_WITNESS_V1_TAPROOT
-    address: bcrt1pytu4gyr8hay5e4rrgf223g9mcvngkzmv5fj9p8jcql06y6ltmvdqcamgf6
-    script: 512022f9541067bf494cd4634254a8a0bbc3268b0b6ca264509e5807dfa26bebdb1a
+    address: bcrt1p8h9xzp8nvzqxrt8xkxt79nlt7l8pmzlyjardl0zy5rucckhe0dqqktveaw
+    script: 51203dca6104f3608061ace6b197e2cfebf7ce1d8be49746dfbc44a0f98c5af97b40
   output 1: 0.00148000 BTC, TX_WITNESS_V1_TAPROOT
-    address: bcrt1p0t0fcdx9qp7fz70xv0z6mdgkmy66de8msax9qph7q2q4lmpacesqrhhe0n
-    script: 51207ade9c34c5007c9179e663c5adb516d935a6e4fb874c5006fe02815fec3dc660
+    address: bcrt1p4gd8nd2pauc2d6dunxqxxcvvujrv96n0dujulz9l3h2ewguqjrqqqtzx2c
+    script: 5120aa1a79b541ef30a6e9bc998063618ce486c2ea6f6f25cf88bf8dd597238090c0
   output 2: 0.00000000 BTC, TX_NULL_DATA
     script: 6a066c6962627463
-  raw: 020000000001043ef202479d2b920545...24ea480b00000000
+  raw: 02000000000104e49274ba7d765b089e...4620296000000000
 ```
 
 ✓ The transaction is the same as in Core
