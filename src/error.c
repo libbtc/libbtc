@@ -65,7 +65,9 @@ const char* btc_error_to_str(btc_error error)
     case BTC_ERR_UNKNOWN_WORD:
         return "a word is not in the list";
     case BTC_ERR_WRONG_CHECKSUM:
-        return "the checksum is wrong, check all words and their order";
+        return "the checksum is wrong, check for typing errors and the order";
+    case BTC_ERR_MISSING_CHECKSUM:
+        return "the checksum is missing";
     }
     return "unknown error";
 }

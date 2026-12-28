@@ -48,7 +48,8 @@ typedef enum btc_error_ {
     BTC_ERR_UNSUPPORTED_FORMAT, //!< the file needs SQLite, but libbtc was built without it
     BTC_ERR_DUST,               //!< an output with so little that nodes don't relay the transaction
     BTC_ERR_UNKNOWN_WORD,       //!< a seed word isn't in the list
-    BTC_ERR_WRONG_CHECKSUM,     //!< all seed words are in the list, but at least one is wrong, or the order
+    BTC_ERR_WRONG_CHECKSUM,     //!< of seed words or of a descriptor: at least one word or character is wrong, or the order
+    BTC_ERR_MISSING_CHECKSUM,   //!< a descriptor has none, see btc_descriptor_add_checksum()
 } btc_error;
 
 //! Get a short description in English, without a capital letter and a full stop. Never `NULL`.

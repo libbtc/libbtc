@@ -7,14 +7,43 @@
 //! @file
 //! @ingroup tasks
 //! Output descriptors (BIP380): a line of text that says exactly which scripts belong to a wallet.
+//!
+//! For example, this is an account with P2WPKH addresses (shortened):
+//!
+//!     wpkh([d34db33f/84h/0h/0h]xpub6.../<0;1>/*)#checksum
+//!
+//! It has the public key of the account, and where that key comes from: the fingerprint of the master key and the path.
+//! `<0;1>` stands for two paths, 0 for receiving and 1 for change, and `/*` for one address per index.
+//!
+//! Supported expressions: `pk`, `pkh`, `wpkh`, `sh`, `wsh`, `tr` without scripts, `addr` and `raw`. Everything else is
+//! BTC_ERR_UNSUPPORTED_SCRIPT, for example Miniscript. Uncompressed private keys are refused like everywhere in libbtc.
+//!
+//! The limits below are lower than those of Bitcoin, to need little memory also for a descriptor that somebody else has
+//! made. Above them, the result is BTC_ERR_UNSUPPORTED_SCRIPT too.
+//!
+//! **The origin of a key is only a claim.** Nobody can check the part in `[]` without the private key.
 
 #ifndef __LIBBTC_DESCRIPTOR_H__
 #define __LIBBTC_DESCRIPTOR_H__
 
 #include "btc.h"
+#include "chainparams.h"
+#include "cstr.h"
 #include "error.h"
 
 LIBBTC_BEGIN_DECL
+
+//! The limit for the keys in a descriptor
+#define BTC_DESCRIPTOR_MAX_KEYS 16
+//! The limit for the steps from the master key to a key, those of the origin and `/*` included
+#define BTC_DESCRIPTOR_MAX_STEPS 8
+//! The limit for the values in `<0;1>`
+#define BTC_DESCRIPTOR_MAX_PATHS 2
+//! The limit for the script in `raw`, in bytes
+#define BTC_DESCRIPTOR_MAX_RAW_SIZE 520
+
+//! A descriptor that was read. It can contain private keys. Several threads can use it at the same time
+typedef struct btc_descriptor_ btc_descriptor;
 
 //! Append the checksum to a descriptor that has none, for example because somebody has typed it.
 //!
@@ -24,6 +53,53 @@ LIBBTC_BEGIN_DECL
 //! @param text_out free it with btc_free(), `NULL` after an error. Erase it before, if it contains private keys
 //! @return BTC_ERR_INVALID_DATA: the text is empty, already has a checksum, or a character that no descriptor can have
 LIBBTC_API btc_error btc_descriptor_add_checksum(const char* text, char** text_out);
+
+//! Read a descriptor. Nothing is corrected, not even a space or a capital letter.
+//!
+//! Private keys need btc_ecc_start(), and so do the addresses and scripts of an xpub or xprv.
+//!
+//! @param text with its checksum
+//! @param chain the network of all keys and addresses. It isn't copied, so it has to stay valid
+//! @param descriptor_out free it with btc_descriptor_free(), `NULL` after an error
+//! @param position_out where the mistake is, 0 for the first character. Can be `NULL`. 0 if there is no error
+//! @return
+//! - BTC_ERR_MISSING_CHECKSUM, BTC_ERR_WRONG_CHECKSUM
+//! - BTC_ERR_INVALID_DATA: a typing error, or an expression where it isn't allowed
+//! - BTC_ERR_UNSUPPORTED_SCRIPT: an unknown expression, or more than one of the limits above
+//! - BTC_ERR_INVALID_KEY: also for an uncompressed key where only compressed ones are allowed
+//! - BTC_ERR_INVALID_ADDRESS
+//! - BTC_ERR_WRONG_NETWORK: a key or an address of another network
+LIBBTC_API btc_error btc_descriptor_from_text(const char* text, const btc_chainparams* chain, btc_descriptor** descriptor_out, size_t* position_out);
+
+//! Free a descriptor and erase its private keys. `NULL` is allowed.
+LIBBTC_API void btc_descriptor_free(btc_descriptor* descriptor);
+
+//! Does it have one script for each index (`/*`), and not only a single one?
+LIBBTC_API bool btc_descriptor_is_range(const btc_descriptor* descriptor);
+
+//! Get the number of paths: 2 if there is `<0;1>`, otherwise 1.
+LIBBTC_API size_t btc_descriptor_get_path_count(const btc_descriptor* descriptor);
+
+//! Does it contain at least one private key?
+LIBBTC_API bool btc_descriptor_has_private_key(const btc_descriptor* descriptor);
+
+//! Get an address.
+//!
+//! @param path which value of `<0;1>`: 0 for receiving, 1 for change. Has to be 0 if there is only one path
+//! @param index 0 to 0x7fffffff, for `/*`. Has to be 0 if the descriptor isn't a range. Otherwise, an application that
+//!   counts up would get the same address again and again
+//! @param address_out BTC_ADDRESS_MAX_SIZE is always enough. Empty after an error
+//! @return
+//! - BTC_ERR_INVALID_ARGUMENT: also if the path or the index isn't possible
+//! - BTC_ERR_UNSUPPORTED_SCRIPT: this script has no address, for example `pk`
+//! - BTC_ERR_NO_KEY: a hardened step, but there is only the public key
+//! - BTC_ERR_INVALID_KEY: this index has no key (try the next one, it practically never happens), or the path is too long
+LIBBTC_API btc_error btc_descriptor_get_address(const btc_descriptor* descriptor, size_t path, uint32_t index, char* address_out, size_t address_size);
+
+//! The same as btc_descriptor_get_address(), but with the script of the output (scriptPubKey).
+//!
+//! @param script_out gets replaced, empty after an error
+LIBBTC_API btc_error btc_descriptor_get_script(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out);
 
 LIBBTC_END_DECL
 

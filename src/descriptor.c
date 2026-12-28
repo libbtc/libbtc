@@ -8,9 +8,85 @@
 
 #include <string.h>
 
+#include <btc/address.h>
+#include <btc/bip32.h>
+#include <btc/ecc.h>
+#include <btc/ecc_key.h>
+#include <btc/hash.h>
 #include <btc/memory.h>
+#include <btc/script.h>
+#include <btc/taproot.h>
+#include <btc/utils.h>
 
 #define CHECKSUM_LENGTH 8
+
+#define HARDENED 0x80000000
+#define NO_CHOICE 0xff
+
+/* the length of the text of an extended key, private keys and addresses are shorter */
+#define EXTENDED_KEY_LENGTH 111
+
+enum key_type {
+    KEY_HEX,      /* a public key */
+    KEY_XONLY,    /* only for Taproot. Stored with an even Y */
+    KEY_WIF,      /* a private key. The node only has the two keys */
+    KEY_EXTENDED, /* xpub or xprv */
+};
+
+typedef struct {
+    uint8_t type;
+    bool has_origin;
+    bool is_range; /* ends with a star */
+    bool is_range_hardened;
+    uint8_t origin_step_count;
+    uint8_t step_count;    /* those of the origin included, they come first. The star isn't */
+    uint8_t choice;        /* the step that has a second value, or NO_CHOICE */
+    uint32_t second_value; /* of this step, for path 1 */
+    uint32_t steps[BTC_DESCRIPTOR_MAX_STEPS];
+    uint8_t fingerprint[4]; /* in the origin */
+    union {
+        btc_pubkey pubkey;
+        btc_hdnode node;
+    } u;
+} descriptor_key;
+
+enum script_type {
+    SCRIPT_PK,
+    SCRIPT_PKH,
+    SCRIPT_WPKH,
+};
+
+typedef struct {
+    uint8_t type;
+    uint8_t first_key;
+} descriptor_script;
+
+/* From the outside to the inside: sh, wsh, script. Or an output that is described in another way */
+enum output_type {
+    OUTPUT_SCRIPT,
+    OUTPUT_TAPROOT, /* the first key is the internal key */
+    OUTPUT_ADDRESS,
+    OUTPUT_RAW,
+};
+
+struct btc_descriptor_ {
+    const btc_chainparams* chain;
+    uint8_t type;
+    bool in_sh;
+    bool in_wsh;
+    bool is_range;
+    uint8_t path_count;
+    uint8_t key_count;
+    uint8_t key_capacity;
+    descriptor_script script;
+    cstring* raw; /* the script of the output, for OUTPUT_ADDRESS and OUTPUT_RAW */
+    descriptor_key keys[];
+};
+
+static size_t descriptor_size(size_t key_capacity)
+{
+    return sizeof(btc_descriptor) + key_capacity * sizeof(descriptor_key);
+}
 
 /* One step of the checksum in BIP380, a BCH code with 5 bits per symbol */
 static uint64_t checksum_add(uint64_t checksum, unsigned int symbol)
@@ -78,4 +154,497 @@ btc_error btc_descriptor_add_checksum(const char* text, char** text_out)
     result[len + 1 + CHECKSUM_LENGTH] = 0;
     *text_out = result;
     return BTC_OK;
+}
+
+/* The text ends with the checksum. No function below reads over the '#' before it, because nothing that they
+   accept contains one */
+typedef struct {
+    const char* position;
+    btc_descriptor* descriptor;
+} parser;
+
+static bool starts_with(const parser* p, const char* text)
+{
+    return strncmp(p->position, text, strlen(text)) == 0;
+}
+
+static bool accept(parser* p, const char* text)
+{
+    if (!starts_with(p, text))
+        return false;
+    p->position += strlen(text);
+    return true;
+}
+
+static btc_error expect(parser* p, const char* text)
+{
+    return accept(p, text) ? BTC_OK : BTC_ERR_INVALID_DATA;
+}
+
+/* a number below 2^31 */
+static btc_error parse_number(parser* p, uint32_t* number_out)
+{
+    const char* c = p->position;
+    uint32_t number = 0;
+    if (*c < '0' || *c > '9')
+        return BTC_ERR_INVALID_DATA;
+    for (; *c >= '0' && *c <= '9'; c++) {
+        const uint32_t digit = (uint32_t)(*c - '0');
+        if (number > (HARDENED - 1 - digit) / 10)
+            return BTC_ERR_INVALID_DATA;
+        number = number * 10 + digit;
+    }
+    p->position = c;
+    *number_out = number;
+    return BTC_OK;
+}
+
+static bool accept_hardened(parser* p)
+{
+    return accept(p, "h") || accept(p, "'");
+}
+
+static btc_error parse_step(parser* p, uint32_t* step_out)
+{
+    const btc_error error = parse_number(p, step_out);
+    if (!error && accept_hardened(p))
+        *step_out |= HARDENED;
+    return error;
+}
+
+/* the fingerprint and the path in [] */
+static btc_error parse_origin(parser* p, descriptor_key* key)
+{
+    int len;
+    btc_error error;
+    utils_hex_to_bin(p->position, key->fingerprint, 2 * sizeof(key->fingerprint), &len);
+    if (len != sizeof(key->fingerprint))
+        return BTC_ERR_INVALID_DATA;
+    p->position += 2 * sizeof(key->fingerprint);
+    while (accept(p, "/")) {
+        if (key->step_count == BTC_DESCRIPTOR_MAX_STEPS)
+            return BTC_ERR_UNSUPPORTED_SCRIPT;
+        if ((error = parse_step(p, &key->steps[key->step_count])))
+            return error;
+        key->step_count++;
+    }
+    key->origin_step_count = key->step_count;
+    key->has_origin = true;
+    return expect(p, "]");
+}
+
+/* the two values in <> */
+static btc_error parse_choice(parser* p, descriptor_key* key)
+{
+    btc_error error;
+    if (key->choice != NO_CHOICE)
+        return BTC_ERR_INVALID_DATA;
+    if ((error = parse_step(p, &key->steps[key->step_count])) || (error = expect(p, ";")))
+        return error;
+    const char* second = p->position;
+    if ((error = parse_step(p, &key->second_value)))
+        return error;
+    if (key->second_value == key->steps[key->step_count]) {
+        p->position = second;
+        return BTC_ERR_INVALID_DATA;
+    }
+    if (starts_with(p, ";"))
+        return BTC_ERR_UNSUPPORTED_SCRIPT;
+    key->choice = key->step_count;
+    p->descriptor->path_count = BTC_DESCRIPTOR_MAX_PATHS;
+    return expect(p, ">");
+}
+
+/* the path behind an extended key */
+static btc_error parse_path(parser* p, descriptor_key* key)
+{
+    while (accept(p, "/")) {
+        btc_error error;
+        if (key->step_count == BTC_DESCRIPTOR_MAX_STEPS)
+            return BTC_ERR_UNSUPPORTED_SCRIPT;
+        if (accept(p, "*")) {
+            key->is_range = p->descriptor->is_range = true;
+            key->is_range_hardened = accept_hardened(p);
+            return BTC_OK;
+        }
+        if ((error = accept(p, "<") ? parse_choice(p, key) : parse_step(p, &key->steps[key->step_count])))
+            return error;
+        key->step_count++;
+    }
+    return BTC_OK;
+}
+
+static bool decode_base58_key(const char* text, const btc_chainparams* chain, descriptor_key* key)
+{
+    btc_key private_key;
+    memset(&key->u, 0, sizeof(key->u));
+    if (btc_privkey_decode_wif(text, chain, &private_key)) {
+        key->type = KEY_WIF;
+        memcpy(key->u.node.private_key, private_key.privkey, sizeof(private_key.privkey));
+        btc_privkey_cleanse(&private_key);
+        return btc_hdnode_fill_public_key(&key->u.node);
+    }
+    key->type = KEY_EXTENDED;
+    return btc_hdnode_deserialize(text, chain, &key->u.node);
+}
+
+static btc_error parse_base58_key(const char* text, size_t len, const btc_chainparams* chain, descriptor_key* key)
+{
+    static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    char copy[EXTENDED_KEY_LENGTH + 1];
+    btc_error error = BTC_OK;
+    if (len > EXTENDED_KEY_LENGTH)
+        return BTC_ERR_INVALID_KEY;
+    memcpy(copy, text, len);
+    copy[len] = 0;
+    if (!decode_base58_key(copy, chain, key)) {
+        error = BTC_ERR_INVALID_KEY;
+        for (size_t i = 0; i < sizeof(chains) / sizeof(chains[0]); i++)
+            if (decode_base58_key(copy, chains[i], key))
+                error = BTC_ERR_WRONG_NETWORK;
+    }
+    btc_mem_zero(copy, sizeof(copy));
+    return error;
+}
+
+/* returns false if it isn't a public key, or not one that is allowed here */
+static bool parse_hex_key(const char* text, size_t len, bool allow_uncompressed, bool is_taproot, descriptor_key* key)
+{
+    btc_pubkey* pubkey = &key->u.pubkey;
+    uint8_t data[BTC_ECKEY_UNCOMPRESSED_LENGTH];
+    int data_len;
+    if (len > 2 * sizeof(data))
+        return false;
+    utils_hex_to_bin(text, data, (int)len, &data_len);
+    if (data_len == BTC_ECKEY_COMPRESSED_LENGTH - 1 && is_taproot) {
+        key->type = KEY_XONLY;
+        pubkey->compressed = true;
+        pubkey->pubkey[0] = 2;
+        memcpy(pubkey->pubkey + 1, data, (size_t)data_len);
+    } else if ((data_len == BTC_ECKEY_COMPRESSED_LENGTH && (data[0] == 2 || data[0] == 3)) ||
+               (data_len == BTC_ECKEY_UNCOMPRESSED_LENGTH && data[0] == 4 && allow_uncompressed)) {
+        key->type = KEY_HEX;
+        pubkey->compressed = data_len == BTC_ECKEY_COMPRESSED_LENGTH;
+        memcpy(pubkey->pubkey, data, (size_t)data_len);
+    } else {
+        return false;
+    }
+    return btc_pubkey_is_valid(pubkey);
+}
+
+static btc_error parse_key(parser* p, bool allow_uncompressed)
+{
+    btc_descriptor* descriptor = p->descriptor;
+    btc_error error;
+    /* The capacity is only lower than the limit if the text can't have more keys, see descriptor_new() */
+    if (descriptor->key_count == descriptor->key_capacity || starts_with(p, "musig("))
+        return BTC_ERR_UNSUPPORTED_SCRIPT;
+    descriptor_key* key = &descriptor->keys[descriptor->key_count];
+    key->choice = NO_CHOICE;
+    if (accept(p, "[") && (error = parse_origin(p, key)))
+        return error;
+
+    const size_t len = strcspn(p->position, "/,(){}[]#");
+    if (len == 0)
+        return BTC_ERR_INVALID_DATA;
+    if (!parse_hex_key(p->position, len, allow_uncompressed, descriptor->type == OUTPUT_TAPROOT, key) &&
+        (error = parse_base58_key(p->position, len, descriptor->chain, key)))
+        return error;
+    p->position += len;
+    if (key->type == KEY_EXTENDED && (error = parse_path(p, key)))
+        return error;
+    descriptor->key_count++;
+    return BTC_OK;
+}
+
+/* the reason why there is no script at this position */
+static btc_error unknown_expression(const parser* p)
+{
+    static const char known[][6] = {"pk(", "pkh(", "wpkh(", "sh(", "wsh(", "tr(", "addr(", "raw("};
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+        if (starts_with(p, known[i]))
+            return BTC_ERR_INVALID_DATA; /* only at another place */
+    const size_t len = strspn(p->position, "abcdefghijklmnopqrstuvwxyz0123456789_:");
+    return len > 0 && p->position[len] == '(' ? BTC_ERR_UNSUPPORTED_SCRIPT : BTC_ERR_INVALID_DATA;
+}
+
+static btc_error parse_script(parser* p, descriptor_script* script)
+{
+    const btc_descriptor* descriptor = p->descriptor;
+    bool allow_uncompressed = descriptor->type == OUTPUT_SCRIPT && !descriptor->in_wsh;
+    script->first_key = descriptor->key_count;
+    if (accept(p, "pk(")) {
+        script->type = SCRIPT_PK;
+    } else if (accept(p, "pkh(")) {
+        script->type = SCRIPT_PKH;
+    } else if (!descriptor->in_wsh && accept(p, "wpkh(")) {
+        script->type = SCRIPT_WPKH;
+        allow_uncompressed = false;
+    } else {
+        return unknown_expression(p);
+    }
+    const btc_error error = parse_key(p, allow_uncompressed);
+    return error ? error : expect(p, ")");
+}
+
+static btc_error parse_address(parser* p)
+{
+    char address[BTC_ADDRESS_MAX_SIZE];
+    const size_t len = strcspn(p->position, ")#");
+    if (len >= sizeof(address))
+        return BTC_ERR_INVALID_ADDRESS;
+    memcpy(address, p->position, len);
+    address[len] = 0;
+    const btc_error error = btc_address_to_script(address, p->descriptor->chain, p->descriptor->raw);
+    if (!error)
+        p->position += len;
+    return error;
+}
+
+static btc_error parse_raw(parser* p)
+{
+    cstring* script = p->descriptor->raw;
+    const size_t len = strspn(p->position, "0123456789abcdefABCDEF");
+    int script_len;
+    if (len > 2 * BTC_DESCRIPTOR_MAX_RAW_SIZE)
+        return BTC_ERR_UNSUPPORTED_SCRIPT;
+    if (len == 0 || len % 2 != 0)
+        return BTC_ERR_INVALID_DATA;
+    cstr_resize(script, len / 2);
+    utils_hex_to_bin(p->position, (unsigned char*)script->str, (int)len, &script_len);
+    p->position += len;
+    return BTC_OK;
+}
+
+static btc_error parse_descriptor(parser* p)
+{
+    btc_descriptor* descriptor = p->descriptor;
+    btc_error error;
+    if (accept(p, "tr(")) {
+        descriptor->type = OUTPUT_TAPROOT;
+        error = parse_key(p, false);
+        if (!error && starts_with(p, ","))
+            error = BTC_ERR_UNSUPPORTED_SCRIPT;
+    } else if (accept(p, "addr(")) {
+        descriptor->type = OUTPUT_ADDRESS;
+        error = parse_address(p);
+    } else if (accept(p, "raw(")) {
+        descriptor->type = OUTPUT_RAW;
+        error = parse_raw(p);
+    } else {
+        descriptor->type = OUTPUT_SCRIPT;
+        descriptor->in_sh = accept(p, "sh(");
+        descriptor->in_wsh = accept(p, "wsh(");
+        error = parse_script(p, &descriptor->script);
+        if (!error && descriptor->in_sh && descriptor->in_wsh)
+            error = expect(p, ")");
+        if (error || (!descriptor->in_sh && !descriptor->in_wsh))
+            goto out;
+    }
+    if (!error)
+        error = expect(p, ")");
+out:
+    return !error && *p->position != '#' ? BTC_ERR_INVALID_DATA : error;
+}
+
+/* the text ends at the '#' */
+static btc_descriptor* descriptor_new(const char* text, const btc_chainparams* chain)
+{
+    /* There is a comma before each key, except for the first one */
+    size_t key_capacity = 1;
+    for (; *text != '#' && key_capacity < BTC_DESCRIPTOR_MAX_KEYS; text++)
+        if (*text == ',')
+            key_capacity++;
+    btc_descriptor* descriptor = btc_calloc(1, descriptor_size(key_capacity));
+    descriptor->chain = chain;
+    descriptor->path_count = 1;
+    descriptor->key_capacity = (uint8_t)key_capacity;
+    descriptor->raw = cstr_new_sz(0);
+    return descriptor;
+}
+
+void btc_descriptor_free(btc_descriptor* descriptor)
+{
+    if (!descriptor)
+        return;
+    cstr_free(descriptor->raw, true);
+    btc_mem_zero(descriptor, descriptor_size(descriptor->key_capacity));
+    btc_free(descriptor);
+}
+
+static btc_error verify_checksum(const char* text, size_t* position_out)
+{
+    char checksum[CHECKSUM_LENGTH];
+    const size_t len = strcspn(text, "#");
+    const size_t used = calculate_checksum(text, len, checksum);
+    *position_out = used;
+    if (used != len)
+        return BTC_ERR_INVALID_DATA;
+    if (!text[len])
+        return BTC_ERR_MISSING_CHECKSUM;
+    *position_out = len + 1;
+    if (strlen(text + len + 1) != CHECKSUM_LENGTH || memcmp(text + len + 1, checksum, CHECKSUM_LENGTH) != 0)
+        return BTC_ERR_WRONG_CHECKSUM;
+    *position_out = 0;
+    return BTC_OK;
+}
+
+btc_error btc_descriptor_from_text(const char* text, const btc_chainparams* chain, btc_descriptor** descriptor_out, size_t* position_out)
+{
+    size_t position = 0;
+    if (position_out)
+        *position_out = 0;
+    if (!descriptor_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    *descriptor_out = NULL;
+    if (!text || !chain)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    btc_error error = verify_checksum(text, &position);
+    if (!error) {
+        parser p = {text, descriptor_new(text, chain)};
+        error = parse_descriptor(&p);
+        if (error) {
+            position = (size_t)(p.position - text);
+            btc_descriptor_free(p.descriptor);
+        } else {
+            *descriptor_out = p.descriptor;
+        }
+    }
+    if (position_out)
+        *position_out = position;
+    return error;
+}
+
+bool btc_descriptor_is_range(const btc_descriptor* descriptor)
+{
+    return descriptor && descriptor->is_range;
+}
+
+size_t btc_descriptor_get_path_count(const btc_descriptor* descriptor)
+{
+    return descriptor ? descriptor->path_count : 0;
+}
+
+static bool key_is_private(const descriptor_key* key)
+{
+    return key->type == KEY_WIF || (key->type == KEY_EXTENDED && btc_hdnode_has_privkey(&key->u.node));
+}
+
+bool btc_descriptor_has_private_key(const btc_descriptor* descriptor)
+{
+    for (size_t i = 0; descriptor && i < descriptor->key_count; i++)
+        if (key_is_private(&descriptor->keys[i]))
+            return true;
+    return false;
+}
+
+static btc_error derive_step(btc_hdnode* node, uint32_t step)
+{
+    if (btc_hdnode_has_privkey(node))
+        return btc_hdnode_private_ckd(node, step) ? BTC_OK : BTC_ERR_INVALID_KEY;
+    if (step & HARDENED)
+        return BTC_ERR_NO_KEY;
+    return btc_hdnode_public_ckd(node, step) ? BTC_OK : BTC_ERR_INVALID_KEY;
+}
+
+static btc_error derive_key(const descriptor_key* key, size_t path, uint32_t index, btc_pubkey* pubkey_out)
+{
+    btc_error error = BTC_OK;
+    if (key->type == KEY_HEX || key->type == KEY_XONLY) {
+        *pubkey_out = key->u.pubkey;
+        return BTC_OK;
+    }
+    btc_hdnode node = key->u.node;
+    for (size_t i = key->origin_step_count; !error && i < key->step_count; i++)
+        error = derive_step(&node, i == key->choice && path == 1 ? key->second_value : key->steps[i]);
+    if (!error && key->is_range)
+        error = derive_step(&node, key->is_range_hardened ? index | HARDENED : index);
+    btc_pubkey_init(pubkey_out);
+    if (!error) {
+        pubkey_out->compressed = true;
+        memcpy(pubkey_out->pubkey, node.public_key, sizeof(node.public_key));
+    }
+    btc_mem_zero(&node, sizeof(node));
+    return error;
+}
+
+/* the innermost script, what is in sh() and wsh() */
+static btc_error build_script(const btc_descriptor* descriptor, const descriptor_script* script, size_t path, uint32_t index, cstring* script_out)
+{
+    btc_pubkey pubkey;
+    uint160 hash;
+    const btc_error error = derive_key(&descriptor->keys[script->first_key], path, index, &pubkey);
+    if (error)
+        return error;
+    if (script->type == SCRIPT_PK) {
+        cstr_resize(script_out, 0);
+        btc_script_append_pushdata(script_out, pubkey.pubkey, btc_pubkey_get_length(pubkey.pubkey[0]));
+        btc_script_append_op(script_out, OP_CHECKSIG);
+    } else {
+        btc_pubkey_get_hash160(&pubkey, hash);
+        if (script->type == SCRIPT_PKH)
+            btc_script_build_p2pkh(script_out, hash);
+        else
+            btc_script_build_p2wpkh(script_out, hash);
+    }
+    return BTC_OK;
+}
+
+static btc_error build_taproot_output(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out)
+{
+    btc_pubkey internal_key;
+    uint8_t output_key[32];
+    const btc_error error = derive_key(&descriptor->keys[0], path, index, &internal_key);
+    if (error)
+        return error;
+    /* the first byte is the parity of Y, which Taproot doesn't use */
+    if (!btc_taproot_tweak_pubkey(internal_key.pubkey + 1, NULL, output_key, NULL))
+        return BTC_ERR_INVALID_KEY;
+    btc_script_build_witnessprogram(script_out, 1, output_key, sizeof(output_key));
+    return BTC_OK;
+}
+
+btc_error btc_descriptor_get_script(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out)
+{
+    btc_error error = BTC_OK;
+    if (!script_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    cstr_resize(script_out, 0);
+    if (!descriptor || path >= descriptor->path_count || index >= HARDENED || (index != 0 && !descriptor->is_range))
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    if (descriptor->type == OUTPUT_TAPROOT) {
+        error = build_taproot_output(descriptor, path, index, script_out);
+    } else if (descriptor->type == OUTPUT_SCRIPT) {
+        error = build_script(descriptor, &descriptor->script, path, index, script_out);
+        if (!error && descriptor->in_wsh) {
+            uint256 hash;
+            btc_hash_sngl_sha256((const unsigned char*)script_out->str, script_out->len, hash);
+            btc_script_build_witnessprogram(script_out, 0, hash, sizeof(hash));
+        }
+        if (!error && descriptor->in_sh) {
+            uint160 hash;
+            btc_script_get_scripthash(script_out, hash);
+            btc_script_build_p2sh(script_out, hash);
+        }
+    } else {
+        cstr_append_cstr(script_out, descriptor->raw);
+    }
+    if (error)
+        cstr_resize(script_out, 0);
+    return error;
+}
+
+btc_error btc_descriptor_get_address(const btc_descriptor* descriptor, size_t path, uint32_t index, char* address_out, size_t address_size)
+{
+    if (!address_out || address_size == 0)
+        return BTC_ERR_INVALID_ARGUMENT;
+    address_out[0] = 0;
+    cstring* script = cstr_new_sz(64);
+    btc_error error = btc_descriptor_get_script(descriptor, path, index, script);
+    if (!error)
+        error = btc_address_from_script(script, descriptor->chain, address_out, address_size);
+    cstr_free(script, true);
+    return error;
 }
