@@ -15,7 +15,10 @@
 #include <btc/cstr.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
+#include <btc/hash.h>
 #include <btc/memory.h>
+#include <btc/ripemd160.h>
+#include <btc/script.h>
 
 #include "alloc_count.h"
 #include "descriptor_vectors.h"
@@ -205,7 +208,7 @@ static bool check_scripts(const struct descriptor_vector* v, const char* text)
 
 static bool is_supported(const char* text)
 {
-    return !strstr(text, "multi") && !(strstr(text, "tr(") && strchr(text, ','));
+    return !(strstr(text, "tr(") && strchr(text, ','));
 }
 
 void test_descriptor_vectors(void)
@@ -385,6 +388,27 @@ void test_descriptor_position(void)
         {"raw(ab", " cd)", BTC_ERR_INVALID_DATA},
         {"raw(ab", "xy)", BTC_ERR_INVALID_DATA},
         {"wsh(", "raw(ab))", BTC_ERR_INVALID_DATA},
+        /* several keys */
+        {"multi(", ")", BTC_ERR_INVALID_DATA},
+        {"multi(", XPUB ")", BTC_ERR_INVALID_DATA},
+        {"multi(", "0," PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"multi(", "2," PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"multi(", "257," PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"multi(", "4294967297," PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"multi(", "1)", BTC_ERR_INVALID_DATA},
+        {"multi(1", "h," PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"multi(1,", ")", BTC_ERR_INVALID_DATA},
+        {"multi(1,", " " PUBKEY ")", BTC_ERR_INVALID_KEY},
+        {"multi(1," PUBKEY ",", ")", BTC_ERR_INVALID_DATA},
+        {"multi(1," PUBKEY, "", BTC_ERR_INVALID_DATA},
+        {"multi(1," PUBKEY "," PUBKEY "," PUBKEY ",", PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"sortedmulti(1," PUBKEY "," PUBKEY "," PUBKEY ",", PUBKEY ")", BTC_ERR_INVALID_DATA},
+        {"wsh(multi(1," PUBKEY ")", "", BTC_ERR_INVALID_DATA},
+        {"wsh(multi(1," PUBKEY ",", UNCOMPRESSED "))", BTC_ERR_INVALID_KEY},
+        {"wsh(", "multi_a(1," PUBKEY "))", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"tr(", "multi(1," PUBKEY "))", BTC_ERR_INVALID_KEY},
+        {"wsh(multi(1," XPUB "/<0;1>/*,", "musig(" PUBKEY ")))", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"wsh(", "thresh", BTC_ERR_INVALID_DATA},
     };
     for (size_t i = 0; i < ARRAYLEN(vectors); i++) {
         char text[1000];
@@ -690,4 +714,227 @@ void test_descriptor_secrets(void)
     u_assert_int_eq(public_error, BTC_OK);
     u_assert_int_eq(private_error, BTC_ERR_INVALID_KEY);
     u_assert_int_eq(is_empty, true);
+}
+
+/* the keys 1 * G, 2 * G and so on, as a list with a comma before each of them */
+static void append_keys(cstring* text, size_t count, bool compressed)
+{
+    for (size_t i = 1; i <= count; i++) {
+        uint8_t private_key[32] = {0}, pubkey[65];
+        char hex[131];
+        size_t len = compressed ? 33 : 65;
+        private_key[31] = (uint8_t)i;
+        btc_ecc_get_pubkey(private_key, pubkey, &len, compressed);
+        utils_bin_to_hex(pubkey, len, hex);
+        cstr_append_c(text, ',');
+        cstr_append_buf(text, hex, 2 * len);
+    }
+}
+
+/* Reads multi with this number of keys, and all of the texts around it */
+static btc_descriptor* parse_multi(const char* before, size_t threshold, size_t keys, bool compressed, const char* after, btc_error* error_out)
+{
+    char number[24];
+    cstring* text = cstr_new(before);
+    snprintf(number, sizeof(number), "%d", (int)threshold);
+    cstr_append_buf(text, number, strlen(number));
+    append_keys(text, keys, compressed);
+    cstr_append_buf(text, after, strlen(after));
+    btc_descriptor* descriptor = parse(text->str, error_out);
+    cstr_free(text, true);
+    return descriptor;
+}
+
+void test_descriptor_multi(void)
+{
+    static const struct {
+        const char* before;
+        const char* after;
+        size_t max_keys, max_uncompressed;
+        btc_error above; /* the error if there is one key more */
+    } types[] = {
+        {"multi(", ")", 3, 3, BTC_ERR_INVALID_DATA},
+        {"sortedmulti(", ")", 3, 3, BTC_ERR_INVALID_DATA},
+        {"sh(multi(", "))", 15, 7, BTC_ERR_INVALID_DATA},
+        {"sh(sortedmulti(", "))", 15, 7, BTC_ERR_INVALID_DATA},
+        {"wsh(multi(", "))", 16, 0, BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"wsh(sortedmulti(", "))", 16, 0, BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"sh(wsh(multi(", ")))", 16, 0, BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"sh(wsh(sortedmulti(", ")))", 16, 0, BTC_ERR_UNSUPPORTED_SCRIPT},
+    };
+    cstring *script = cstr_new_sz(0), *redeem = cstr_new_sz(0), *witness = cstr_new_sz(0);
+    btc_error error;
+    for (size_t t = 0; t < ARRAYLEN(types); t++) {
+        for (size_t keys = 1; keys <= 18; keys++) {
+            for (size_t threshold = 0; threshold <= keys + 1; threshold++) {
+                btc_descriptor* descriptor = parse_multi(types[t].before, threshold, keys, true, types[t].after, &error);
+                const bool valid = threshold >= 1 && threshold <= keys && keys <= types[t].max_keys;
+                u_assert_int_eq(error, valid ? BTC_OK : keys > types[t].max_keys ? types[t].above :
+                                                                                   BTC_ERR_INVALID_DATA);
+                u_assert_int_eq(descriptor != NULL, valid);
+                if (!valid)
+                    continue;
+                u_assert_int_eq(btc_descriptor_get_script(descriptor, 0, 0, script), BTC_OK);
+                u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, redeem, witness), BTC_OK);
+                /* the numbers in the innermost script */
+                const cstring* inner = strstr(types[t].before, "wsh(") ? witness : strstr(types[t].before, "sh(") ? redeem :
+                                                                                                                    script;
+                u_assert_int_eq(inner->len, 3 + 34 * keys);
+                u_assert_int_eq((unsigned char)inner->str[0], 0x50 + threshold);
+                u_assert_int_eq((unsigned char)inner->str[inner->len - 2], 0x50 + keys);
+                u_assert_int_eq((unsigned char)inner->str[inner->len - 1], OP_CHECKMULTISIG);
+                btc_descriptor_free(descriptor);
+            }
+            btc_descriptor* descriptor = parse_multi(types[t].before, 1, keys, false, types[t].after, &error);
+            u_assert_int_eq(error, keys <= types[t].max_uncompressed ? BTC_OK : types[t].max_uncompressed ? BTC_ERR_INVALID_DATA :
+                                                                                                            BTC_ERR_INVALID_KEY);
+            btc_descriptor_free(descriptor);
+        }
+    }
+
+    /* sortedmulti: every order of three keys gives the same script, and multi six different ones */
+    static const char* const keys[3] = {XPUB "/0/*", "xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y/<0;1>/*", XPUB "/1/*"};
+    static const int orders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    unsigned int found_orders = 0;
+    for (uint32_t index = 0; index < 40; index++) {
+        char* first = NULL;
+        char* multi[6];
+        for (int i = 0; i < 6; i++) {
+            char text[500];
+            snprintf(text, sizeof(text), "sortedmulti(2,%s,%s,%s)", keys[orders[i][0]], keys[orders[i][1]], keys[orders[i][2]]);
+            btc_descriptor* sorted = parse(text, &error);
+            u_assert_int_eq(error, BTC_OK);
+            btc_descriptor* unsorted = parse(text + strlen("sorted"), &error);
+            u_assert_int_eq(error, BTC_OK);
+            char* hex = script_hex(sorted, index % 2, index, &error);
+            multi[i] = script_hex(unsorted, index % 2, index, &error);
+            btc_descriptor_free(sorted);
+            btc_descriptor_free(unsorted);
+            if (!first) {
+                first = hex;
+                /* the keys really are in the right order */
+                u_assert_int_eq(strlen(first), 2 * (3 + 3 * 34));
+                u_assert_int_eq(strncmp(first + 4, first + 4 + 68, 66) < 0 && strncmp(first + 4 + 68, first + 4 + 2 * 68, 66) < 0, true);
+            } else {
+                u_assert_str_eq(hex, first);
+                btc_free(hex);
+            }
+        }
+        int equal = 0;
+        for (int i = 0; i < 6; i++) {
+            if (strcmp(multi[i], first) == 0) {
+                equal++;
+                found_orders |= 1u << i;
+            }
+            btc_free(multi[i]);
+        }
+        u_assert_int_eq(equal, 1);
+        btc_free(first);
+    }
+    /* so the keys were sorted for each index, and not once for the descriptor */
+    u_assert_int_eq(found_orders, 0x3f);
+
+    /* two keys that start with the same four bytes */
+    static const char* const similar[] = {
+        "sortedmulti(1,021e6f903a0a534fbfc8c741c1ffc5e6d69c56b08fc2779c369f48759cf04dca03,021e6f90087063cf45a6c5736b3809a7c7090e1dff9e0f33bddd73cb9ae73f59e1)",
+        "sortedmulti(1,021e6f90087063cf45a6c5736b3809a7c7090e1dff9e0f33bddd73cb9ae73f59e1,021e6f903a0a534fbfc8c741c1ffc5e6d69c56b08fc2779c369f48759cf04dca03)",
+    };
+    for (size_t i = 0; i < ARRAYLEN(similar); i++) {
+        btc_descriptor* descriptor = parse(similar[i], &error);
+        char* hex = script_hex(descriptor, 0, 0, &error);
+        u_assert_str_eq(hex, "5121021e6f90087063cf45a6c5736b3809a7c7090e1dff9e0f33bddd73cb9ae73f59e121021e6f903a0a534fbfc8c741c1ffc5e6d69c56b08fc2779c369f48759cf04dca0352ae");
+        btc_free(hex);
+        btc_descriptor_free(descriptor);
+    }
+
+    /* the same key twice */
+    u_assert_int_eq(parse_error("wsh(multi(2," PUBKEY "," PUBKEY "))"), BTC_OK);
+    u_assert_int_eq(parse_error("wsh(sortedmulti(2," PUBKEY "," PUBKEY "))"), BTC_OK);
+    cstr_free(script, true);
+    cstr_free(redeem, true);
+    cstr_free(witness, true);
+}
+
+/* every combination of an expression in two others, with the ones that are allowed */
+void test_descriptor_nesting(void)
+{
+    static const char* const outer[] = {"%s", "sh(%s)", "wsh(%s)", "sh(wsh(%s))", "wsh(sh(%s))", "sh(sh(%s))", "wsh(wsh(%s))", "tr(%s)", "pk(%s)", "multi(1,%s)", "addr(%s)", "raw(%s)"};
+    static const struct {
+        const char* text;
+        const char* allowed; /* one letter for each entry in outer */
+    } inner[] = {
+        {"pk(" PUBKEY ")", "yyyynnnnnnnn"},
+        {"pkh(" PUBKEY ")", "yyyynnnnnnnn"},
+        {"wpkh(" PUBKEY ")", "yynnnnnnnnnn"},
+        {"multi(1," PUBKEY ")", "yyyynnnnnnnn"},
+        {"sortedmulti(1," PUBKEY ")", "yyyynnnnnnnn"},
+        {"tr(" XONLY ")", "ynnnnnnnnnnn"},
+        {"addr(1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2)", "ynnnnnnnnnnn"},
+        {"raw(6a)", "ynnnnnnnnnnn"},
+        {PUBKEY, "nnnnnnnyyyny"},
+    };
+    cstring *script = cstr_new_sz(0), *redeem = cstr_new("old"), *witness = cstr_new("old");
+    for (size_t i = 0; i < ARRAYLEN(inner); i++) {
+        for (size_t o = 0; o < ARRAYLEN(outer); o++) {
+            char text[300];
+            btc_error error;
+            snprintf(text, sizeof(text), outer[o], inner[i].text);
+            btc_descriptor* descriptor = parse(text, &error);
+            u_assert_int_eq(descriptor != NULL, inner[i].allowed[o] == 'y');
+            if (!descriptor)
+                continue;
+
+            /* the output has the hash of the redeem script, and that one the hash of the witness script */
+            uint8_t hash[32], expected[34];
+            u_assert_int_eq(btc_descriptor_get_script(descriptor, 0, 0, script), BTC_OK);
+            u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, redeem, witness), BTC_OK);
+            u_assert_int_eq(redeem->len > 0, strncmp(text, "sh(", 3) == 0);
+            u_assert_int_eq(witness->len > 0, strstr(text, "wsh(") != NULL);
+            if (witness->len > 0) {
+                const cstring* program = redeem->len > 0 ? redeem : script;
+                btc_hash_sngl_sha256((const unsigned char*)witness->str, witness->len, hash);
+                expected[0] = 0;
+                expected[1] = 32;
+                memcpy(expected + 2, hash, 32);
+                u_assert_int_eq(program->len, 34);
+                u_assert_mem_eq(program->str, expected, 34);
+            }
+            if (redeem->len > 0) {
+                btc_hash_sngl_sha256((const unsigned char*)redeem->str, redeem->len, hash);
+                expected[0] = OP_HASH160;
+                expected[1] = 20;
+                btc_ripemd160(hash, 32, expected + 2);
+                expected[22] = OP_EQUAL;
+                u_assert_int_eq(script->len, 23);
+                u_assert_mem_eq(script->str, expected, 23);
+            }
+
+            /* one of the two is enough */
+            const size_t redeem_len = redeem->len, witness_len = witness->len;
+            u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, NULL, NULL), BTC_OK);
+            u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, redeem, NULL), BTC_OK);
+            u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, NULL, witness), BTC_OK);
+            u_assert_int_eq(redeem->len, redeem_len);
+            u_assert_int_eq(witness->len, witness_len);
+            u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 1, redeem, witness), BTC_ERR_INVALID_ARGUMENT);
+            u_assert_int_eq(redeem->len + witness->len, 0);
+            btc_descriptor_free(descriptor);
+        }
+    }
+
+    /* no part of the result if one of the keys fails */
+    btc_error error;
+    btc_descriptor* descriptor = parse("sh(wsh(multi(1," PUBKEY "," XPUB "/*h)))", &error);
+    u_assert_int_eq(error, BTC_OK);
+    cstr_append_c(redeem, 'x');
+    cstr_append_c(witness, 'x');
+    u_assert_int_eq(btc_descriptor_get_inner_scripts(descriptor, 0, 0, redeem, witness), BTC_ERR_NO_KEY);
+    u_assert_int_eq(redeem->len + witness->len, 0);
+    u_assert_int_eq(btc_descriptor_get_script(descriptor, 0, 0, script), BTC_ERR_NO_KEY);
+    u_assert_int_eq(script->len, 0);
+    btc_descriptor_free(descriptor);
+    u_assert_int_eq(btc_descriptor_get_inner_scripts(NULL, 0, 0, redeem, witness), BTC_ERR_INVALID_ARGUMENT);
+    cstr_free(script, true);
+    cstr_free(redeem, true);
+    cstr_free(witness, true);
 }

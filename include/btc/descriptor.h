@@ -15,11 +15,15 @@
 //! It has the public key of the account, and where that key comes from: the fingerprint of the master key and the path.
 //! `<0;1>` stands for two paths, 0 for receiving and 1 for change, and `/*` for one address per index.
 //!
-//! Supported expressions: `pk`, `pkh`, `wpkh`, `sh`, `wsh`, `tr` without scripts, `addr` and `raw`. Everything else is
-//! BTC_ERR_UNSUPPORTED_SCRIPT, for example Miniscript. Uncompressed private keys are refused like everywhere in libbtc.
+//! Supported expressions: `pk`, `pkh`, `wpkh`, `sh`, `wsh`, `multi`, `sortedmulti`, `tr` without scripts, `addr` and
+//! `raw`. Everything else is BTC_ERR_UNSUPPORTED_SCRIPT, for example Miniscript. Uncompressed private keys are refused
+//! like everywhere in libbtc.
 //!
 //! The limits below are lower than those of Bitcoin, to need little memory also for a descriptor that somebody else has
 //! made. Above them, the result is BTC_ERR_UNSUPPORTED_SCRIPT too.
+//!
+//! `multi` can have up to 3 keys if it isn't in `sh` or `wsh`, and 15 compressed keys in `sh`. **The same key twice is
+//! allowed, and then one person has two signatures.**
 //!
 //! **The origin of a key is only a claim.** Nobody can check the part in `[]` without the private key.
 
@@ -100,6 +104,16 @@ LIBBTC_API btc_error btc_descriptor_get_address(const btc_descriptor* descriptor
 //!
 //! @param script_out gets replaced, empty after an error
 LIBBTC_API btc_error btc_descriptor_get_script(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out);
+
+//! Get the scripts that aren't in the output, but only their hash. Without them, nobody can spend it.
+//!
+//! The arguments and errors are those of btc_descriptor_get_address(). Both scripts can be `NULL`. They get replaced, and
+//! are empty after an error.
+//!
+//! @param redeem_script_out the script in `sh`, otherwise empty. For `sh(wpkh(...))` and `sh(wsh(...))`, it is a witness
+//!   program
+//! @param witness_script_out the script in `wsh`, otherwise empty
+LIBBTC_API btc_error btc_descriptor_get_inner_scripts(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* redeem_script_out, cstring* witness_script_out);
 
 LIBBTC_END_DECL
 
