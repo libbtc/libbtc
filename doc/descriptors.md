@@ -19,7 +19,7 @@ wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZi...PW6V/<0;1>/*)#qf45pmyh
 
 What they are for:
 
-* **Watch a wallet** without its private keys, for example in Bitcoin Core.
+* **Watch a wallet** without its private keys, for example in Bitcoin Core, or with [the wallet of libbtc](wallet.md#use-the-keys-of-another-wallet).
 * **Complete a backup.** Seed words don't contain the paths and the types of the addresses, a descriptor does.
 * **Wallets with several signers.** To find the coins, everybody needs all public keys, not only their own. The descriptor has them, with the number of signatures.
 
@@ -164,6 +164,10 @@ libbtc is made for small devices, so a descriptor from somebody else must not ne
 | Size of the script in `raw` | 520 bytes | |
 
 Not supported are Miniscript (BIP379), `combo` (BIP384), `musig` (BIP390), `sp` (BIP392), `rawtr` and `unused`. The error is the same.
+
+## The wallet of libbtc
+
+Each file of [the experimental wallet](wallet.md) has one descriptor, and `bitcoin-wallet import` makes a file from one. It accepts less than `descriptor.h`: only P2WPKH, with two paths and `/*`, like the example at the top. With an xpub, the wallet is watch-only.
 
 ## Bitcoin Core
 

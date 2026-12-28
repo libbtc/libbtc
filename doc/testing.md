@@ -72,7 +72,7 @@ BITCOIND=bitcoin-32.1/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.p
 
 `regtest_descriptor.py` compares descriptors (`btc/descriptor.h`). For 2,000 random ones, libbtc and Bitcoin Core have to calculate the same checksums and addresses, and Bitcoin Core has to read what libbtc writes. Then each descriptor is damaged, and both have to accept it or both refuse it. A wallet of Bitcoin Core has to write the same public texts, create the same four accounts for its master key, and find payments to addresses of libbtc. More descriptors are possible as an option, see the top of the file. The largest run so far had 100,000 descriptors with 327,000 addresses, and no difference.
 
-`regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core, and print the same type, path and received amount for each address.
+`regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core, and print the same type, path and received amount for each address. It also watches a wallet that Bitcoin Core has created, with its public descriptor.
 
 The first three take a few seconds, the last one about a minute. They aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
 

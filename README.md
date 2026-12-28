@@ -14,8 +14,8 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 |---|---|---|
 | `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
 | `libbtc_net`, P2P and SPV client | **Experimental.** It checks the proof of work and the transactions of every block. [What is missing](SECURITY_REVIEW.md#08-the-network-client) | [libevent](https://github.com/libevent/libevent) |
-| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive. The master key can be encrypted with a password. See [doc/wallet.md](doc/wallet.md) | none, or [SQLite](https://sqlite.org) if you want its format too |
-| `bitcoin-wallet`, an app | **Experimental, not for real funds.** Receives bitcoins, and finds them in the blocks of the P2P network. Its key can have a password. See [doc/wallet.md](doc/wallet.md) | libevent |
+| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive. Its keys come from a [descriptor](doc/descriptors.md): with an xpub it is watch-only, and a private key can be encrypted with a password. See [doc/wallet.md](doc/wallet.md) | none, or [SQLite](https://sqlite.org) if you want its format too |
+| `bitcoin-wallet`, an app | **Experimental, not for real funds.** Receives bitcoins, or watches the addresses of another wallet, and finds the payments in the blocks of the P2P network. See [doc/wallet.md](doc/wallet.md) | libevent |
 | `bitcointool` and other tools | Examples | |
 
 The experimental parts are off by default, and each of them has its own directory: `net/`, `wallet/` and `apps/`. Everything else is the core. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.

@@ -4,7 +4,7 @@ Complete programs that connect several parts of libbtc:
 
 | Directory | Program | What it does |
 |---|---|---|
-| `spv-wallet/` | `bitcoin-wallet` | A wallet for receiving bitcoins, with its own connection to the Bitcoin network. **Experimental, not for real funds.** [doc/wallet.md](../doc/wallet.md) explains it |
+| `spv-wallet/` | `bitcoin-wallet` | A wallet for receiving bitcoins or for watching another wallet, with its own connection to the Bitcoin network. **Experimental, not for real funds.** [doc/wallet.md](../doc/wallet.md) explains it |
 
 ```
 cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
