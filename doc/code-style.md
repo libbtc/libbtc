@@ -210,3 +210,13 @@ In the guide, a comment says where the next code block comes from. `contrib/docs
     ```
 
 Without the name at the end, it is the complete file, for example the output of a program in `examples/create_tx.txt`.
+
+## Merge a pull request
+
+For maintainers, [contrib/merge_pr.py](../contrib/merge_pr.py) does the same as "Create a merge commit" on GitHub, but on your computer:
+
+```
+contrib/merge_pr.py 209
+```
+
+It shows the commits, the changed files and the result of CI, and asks before it merges and before it pushes. In between, you can build and test the result.
