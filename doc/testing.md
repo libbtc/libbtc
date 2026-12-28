@@ -22,7 +22,7 @@ The unit tests use the official vectors for all parts of Taproot that libbtc has
 
 BIP342 has no vectors of its own, but many of the spends of Bitcoin Core use its rules.
 
-All spends of `script_assets_test.json` together are 6.7 MB of C code. The repository only has the smallest ones of each kind (237 spends, without two kinds that are too large), and CI also runs the tests with all of them. To do that yourself:
+All spends of `script_assets_test.json` together are 6.7 MB of C code. The repository only has the smallest ones of each kind (237 spends, without two kinds that are too large), and CI also runs the tests with all of them. CI keeps the generated file in a cache, and only downloads the vectors again if the script has changed or the cache is gone. To do that yourself:
 
 ```
 python3 test/make_taproot_vectors.py --all all_vectors.h

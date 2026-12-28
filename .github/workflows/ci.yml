@@ -187,8 +187,18 @@ jobs:
             mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-sqlite3
 
-      - name: Get all Taproot vectors
+      # The script downloads fixed versions, so its result only changes with the script itself.
+      # GitHub deletes a cache that isn't used for some days, then the next run makes a new one.
+      - name: Cache all Taproot vectors
+        id: vectors
         if: ${{ matrix.all_vectors }}
+        uses: actions/cache@v6
+        with:
+          path: all_vectors.h
+          key: taproot-vectors-${{ hashFiles('test/make_taproot_vectors.py') }}
+
+      - name: Get all Taproot vectors
+        if: ${{ matrix.all_vectors && steps.vectors.outputs.cache-hit != 'true' }}
         run: python3 test/make_taproot_vectors.py --all all_vectors.h
 
       # Ubuntu only has it for the CPU of the runner
