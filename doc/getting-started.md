@@ -108,6 +108,8 @@ If a function fails, its outputs have a safe value, for example zeros, `NULL` or
 
 The memory of private keys has to be erased after use, because it can end up in a crash report or in another part of the program. Use `btc_privkey_cleanse` for a `btc_key`, and `btc_mem_zero` for everything else, such as a `btc_hdnode` or a seed. A `memset` isn't enough: the compiler can leave it out if nobody reads the memory afterwards.
 
+On Linux, link a program that uses the static library with `-Wl,-z,now`. Otherwise the dynamic linker looks up a function when it is called for the first time, and saves the registers of the CPU on the stack. They can contain a part of a secret, and nobody erases this copy. The shared library and the programs of libbtc are already linked this way.
+
 ### Amounts and hashes
 
 * Amounts are in satoshis, 100,000,000 of them are one bitcoin.
