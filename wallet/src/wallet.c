@@ -1081,6 +1081,8 @@ btc_error btc_wallet_follow_chain(btc_wallet* wallet, uint32_t tip_height, btc_w
     }
     if (found && (common == last || common == tip_height))
         return BTC_OK; /* the chain is longer, or it ends before our last block */
+    if (!found && tip_height < first)
+        return BTC_OK; /* it ends before the oldest block that is kept, so nothing is known about our blocks */
     if (undone_out)
         *undone_out = found ? last - common : last - first + 1;
     return remove_blocks(wallet, found ? common + 1 : 0);

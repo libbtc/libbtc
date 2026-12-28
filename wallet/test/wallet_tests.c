@@ -1979,6 +1979,55 @@ void test_wallet_reorg_everything(void)
     remove_files();
 }
 
+/* A node that is far behind has a chain that ends before the oldest block the wallet has kept. This tells nothing
+   about the blocks of the wallet, so they stay */
+void test_wallet_chain_ends_before_kept_blocks(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(2000, free_block);
+    test_block* block = new_block(NULL);
+    pay_to_key(vector_idx(block->txs, 0), 0, 5);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, BTC_WALLET_MAX_REORG + 20), true);
+    u_assert_int_eq(available(wallet) == 5, true);
+    u_assert_int_eq(count_txs(wallet), 1);
+
+    /* the oldest block that is still there has the height 20: one block more is enough, and one block less isn't */
+    uint32_t undone = 99;
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 20, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+    u_assert_int_eq(last_height(wallet), BTC_WALLET_MAX_REORG + 20);
+    undone = 99;
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 19, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+    u_assert_int_eq(last_height(wallet), BTC_WALLET_MAX_REORG + 20);
+    u_assert_int_eq(available(wallet) == 5, true);
+    u_assert_int_eq(count_txs(wallet), 1);
+    undone = 99;
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 0, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+    u_assert_int_eq(last_height(wallet), BTC_WALLET_MAX_REORG + 20);
+
+    /* it is also true after the file was read again */
+    u_assert_int_eq(reopen(&wallet), true);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 19, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+    u_assert_int_eq(last_height(wallet), BTC_WALLET_MAX_REORG + 20);
+    u_assert_int_eq(available(wallet) == 5, true);
+
+    /* a chain that reaches the kept blocks and has another one there is still a reorganization */
+    vector_resize(chain, 20);
+    vector_add(chain, new_block(vector_idx(chain, 19)));
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 20, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, BTC_WALLET_MAX_REORG + 1);
+    u_assert_int_eq(last_height(wallet), -1);
+    u_assert_int_eq(count_txs(wallet), 0);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
 void test_wallet_forget_blocks(void)
 {
     btc_wallet* wallet = create_wallet();

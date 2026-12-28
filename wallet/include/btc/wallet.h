@@ -210,7 +210,8 @@ typedef bool (*btc_wallet_get_hash_cb)(void* ctx, uint32_t height, uint256 hash_
 //!
 //! Their transactions are removed, and what they have spent is unspent again. Then continue with the block after
 //! btc_wallet_get_last_block(). If all known blocks are different, the wallet starts from the beginning. If the chain only
-//! ends earlier, nothing changes.
+//! ends earlier, nothing changes. This is also true if it ends before all known blocks: nothing can be compared then, and
+//! a node that is far behind must not look like a reorganization.
 //!
 //! @param tip_height the last block of the best chain
 //! @param ctx for the callback
