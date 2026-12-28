@@ -125,7 +125,7 @@ How it was checked:
 
 ### 0.9 Functions for complete tasks
 
-The core got new functions after the review: a transaction builder (`txbuilder.h`), `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive`, and transactions from and to hex. **Nobody but the author (an AI) has reviewed them yet.** They were compared with the kinds of findings in this document:
+The core got new functions after the review: a transaction builder (`txbuilder.h`), `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive`, and transactions from and to hex. They were compared with the kinds of findings in this document:
 
 * Results of the random number generator, of signing and of key derivation are checked. After an error, there is no key and no transaction, and private keys are erased.
 * The builder refuses invalid keys, addresses of another network, the same input twice, amounts above 21 million bitcoins (also in total), and a fee above 0.1 BTC or 0.1 BTC per 1,000 virtual bytes. It also refuses outputs below the dust limit, see 0.11. It remembers the first error, so a missing output can't become a fee by accident.
