@@ -66,6 +66,7 @@ extern void test_wallet_random(void);
 /* BTC_WALLET_FORMAT_LOGDB */
 extern void test_wallet_records(void);
 extern void test_wallet_damaged_records(void);
+extern void test_wallet_damaged_descriptor(void);
 extern void test_wallet_damaged_secret_record(void);
 extern void test_wallet_bound_records(void);
 extern void test_wallet_damaged_last_commit(void);
@@ -154,6 +155,7 @@ int main(void)
     set_wallet_test_format(BTC_WALLET_FORMAT_LOGDB);
     u_run_test(test_wallet_records);
     u_run_test(test_wallet_damaged_records);
+    u_run_test(test_wallet_damaged_descriptor);
     u_run_test(test_wallet_damaged_secret_record);
     u_run_test(test_wallet_bound_records);
     u_run_test(test_wallet_damaged_last_commit);

@@ -707,6 +707,8 @@ void test_wallet_damaged_secret(void)
         {"UPDATE meta SET value = '" OTHER_MASTER_DESCRIPTOR "' WHERE key = 'descriptor'", BTC_ERR_INVALID_DATA, BTC_OK},
         /* the whole wallet was replaced by one without a password */
         {"UPDATE secrets SET value = '" OTHER_MASTER_DESCRIPTOR "', salt = NULL; UPDATE meta SET value = '" OTHER_PUBLIC_DESCRIPTOR "' WHERE key = 'descriptor'", BTC_OK, BTC_ERR_NOT_ENCRYPTED},
+        {"UPDATE meta SET value = hex(zeroblob(1500)) WHERE key = 'descriptor'", BTC_ERR_INVALID_DATA, BTC_OK}, /* too long */
+        {"UPDATE secrets SET value = '" PUBLIC_DESCRIPTOR "', salt = NULL", BTC_ERR_INVALID_DATA, BTC_OK},      /* not private */
         /* old payments wouldn't be found */
         {"UPDATE meta SET value = 1700000001 WHERE key = 'birthday'", BTC_OK, BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = 0 WHERE key = 'birthday'", BTC_OK, BTC_ERR_INVALID_DATA},
@@ -1203,6 +1205,54 @@ void test_wallet_damaged_records(void)
     }
     vector_free(records, true);
     vector_free(chain, true);
+    remove_files();
+}
+
+/* opens a watch-only wallet with this public descriptor in its file. A text without a # gets its checksum */
+static btc_error descriptor_record_error(const char* descriptor)
+{
+    char* complete = NULL;
+    if (!strchr(descriptor, '#') && btc_descriptor_add_checksum(descriptor, &complete) != BTC_OK)
+        return BTC_ERR_INVALID_ARGUMENT;
+    vector* records = vector_new(2, free_record);
+    cstring* record = cstr_new("\x01");
+    ser_bytes(record, btc_chainparams_main.genesisblockhash, 32);
+    ser_u64(record, BIRTHDAY);
+    cstr_append_buf(record, complete ? complete : descriptor, strlen(complete ? complete : descriptor));
+    vector_add(records, record);
+    vector_add(records, cstr_new_buf("\x02\x00\x00", 3));
+    write_records(WALLET_FILE, records, 2);
+    vector_free(records, true);
+    btc_free(complete);
+    return open_error(&btc_chainparams_main);
+}
+
+/* Without a private key, nothing else shows that the public descriptor can't be right */
+void test_wallet_damaged_descriptor(void)
+{
+    u_assert_int_eq(descriptor_record_error(PUBLIC_DESCRIPTOR), BTC_OK);
+    u_assert_int_eq(descriptor_record_error("wpkh(" PUBLIC_KEY "/<0;1>/*)"), BTC_OK);
+    u_assert_int_eq(descriptor_record_error("wpkh(" PUBLIC_KEY "/<0;1>/*)#"), BTC_ERR_INVALID_DATA);
+    u_assert_int_eq(descriptor_record_error("pkh(" PUBLIC_KEY "/<0;1>/*)"), BTC_ERR_INVALID_DATA);
+    u_assert_int_eq(descriptor_record_error("wpkh(" PUBLIC_KEY "/0/*)"), BTC_ERR_INVALID_DATA);
+    u_assert_int_eq(descriptor_record_error("wpkh(" PUBLIC_KEY "/<0;1>)"), BTC_ERR_INVALID_DATA);
+    u_assert_int_eq(descriptor_record_error(TEST_PUBLIC_DESCRIPTOR), BTC_ERR_INVALID_DATA);
+    u_assert_int_eq(descriptor_record_error(MASTER_DESCRIPTOR), BTC_ERR_INVALID_DATA);
+    /* longer than all the memory for the keys */
+    char text[3001];
+    memset(text, '#', sizeof(text) - 1);
+    text[sizeof(text) - 1] = 0;
+    u_assert_int_eq(descriptor_record_error(text), BTC_ERR_INVALID_DATA);
+
+    /* the public descriptor instead of the private one */
+    btc_wallet_close(create_wallet());
+    vector* records = read_records(WALLET_FILE);
+    cstring* secret = vector_idx(records, 1);
+    cstr_resize(secret, 3);
+    ser_bytes(secret, PUBLIC_DESCRIPTOR, strlen(PUBLIC_DESCRIPTOR));
+    write_records(WALLET_FILE, records, 2);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_INVALID_DATA);
+    vector_free(records, true);
     remove_files();
 }
 
