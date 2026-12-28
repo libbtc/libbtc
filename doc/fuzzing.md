@@ -27,6 +27,9 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_txbuilder` | A list of calls of the transaction builder: inputs, outputs, change, keys and limits | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
 | `fuzz_net` | What two peers send to an SPV client: P2P messages, one after the other | `WITH_NET` |
+| `fuzz_block` | A block with its witnesses, as a peer sends it | `WITH_NET` |
+| `fuzz_scan` | What the peers of a block scanner do, as a list of steps: connect, answer a request, send something else, stay silent, leave | `WITH_NET` |
+| `fuzz_fetch` | The same for the download of a single block, by its hash or by its height | `WITH_NET` |
 | `fuzz_wallet` | The file of a wallet, as a list of records. Then the wallet adds a block and opens the file again | `WITH_WALLET` |
 
 If the configure step says `Fuzzing engine: none, only for replaying inputs`, your compiler doesn't have libFuzzer. See [Without libFuzzer](#without-libfuzzer).
@@ -52,7 +55,7 @@ What is the right result for an input nobody has seen before? There are three wa
 |---|---|
 | **Round trip:** convert there and back | A parsed transaction has to be serialized to exactly the same bytes. A decoded address has to be encoded to the same text |
 | **Two ways to the same result** | A child key derived from the private key and one derived from the public key have to fit together. A public key recovered from a signature has to verify it |
-| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_taproot` calculates the Merkle root from the root to the leaves, the library does it from the leaves to the root. `fuzz_script` contains the classification of scripts again, as a comparison of bytes. `fuzz_key` reads seed words again, with one byte for each bit. `fuzz_descriptor` contains the rules of the BIPs again, as a recursive parser that writes the scripts directly from the input. `fuzz_txbuilder` adds up the amounts and measures the signed transaction |
+| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_taproot` calculates the Merkle root from the root to the leaves, the library does it from the leaves to the root. `fuzz_script` contains the classification of scripts again, as a comparison of bytes. `fuzz_key` reads seed words again, with one byte for each bit. `fuzz_descriptor` contains the rules of the BIPs again, as a recursive parser that writes the scripts directly from the input. `fuzz_txbuilder` adds up the amounts and measures the signed transaction. `fuzz_block` contains the rules for a block again: the merkle tree from the root to the leaves, the commitment to the witnesses (BIP141) and the height (BIP34) |
 
 The second implementations are slower or simpler than the ones in the library, and share no code with them where it matters. They will be most useful when the library gets faster versions of these functions: the fuzzers compare the new code with them for millions of transactions.
 
@@ -65,6 +68,12 @@ A descriptor has a checksum of its own, and the keys in it have one too, or are 
 `fuzz_p2p` ignores the checksum in the message header for the same reason.
 
 A block chain is the extreme case: a block contains the hash of the one before it, the merkle root of its transactions, and needs a proof of work. `fuzz_net` therefore corrects the input before the client gets it. A field that is 0 is replaced by the right value, for example the merkle root, and a hash can be written as "the block before the last one". The fuzzer can then change transactions, move blocks and build forks, and still gets a chain that a real client would accept. Everything that isn't 0 stays wrong if it is wrong.
+
+`fuzz_block` does the same for a single block: a merkle root of 0 and a witness commitment of 0 are replaced by the right values. The library then has to accept the block if it follows the rules of the target, and refuse it otherwise.
+
+The download of blocks goes one step further (`blockscan.c` and the second half of `netblock.c`). The library asks a peer for a block by its hash, and sends a ping with a random number after each request: the answer to the ping without the block means "I don't have it". No input can contain such answers. So the input of `fuzz_scan` and `fuzz_fetch` is not what the peers send, but what they do, as a list of steps with 4 bytes each: a peer connects, completes the handshake, answers one of its requests, sends a block or headers that nobody has asked for, stays silent for some seconds, or leaves. A block or the headers can be right, without witnesses, different in one bit, cut, or from another chain. The chain behind it is always the same: 40 blocks with and without witnesses, some of them from before SegWit.
+
+After the last step, honest peers connect and the others stay silent. Now the download has to come to an end. Before that, the two targets check after every step: Has the application got each block once, in the right order, with exactly the transactions and witnesses of the chain? Is everything that the library sends a valid request for something that is still missing, to a peer that has completed the handshake? Did three peers say "I don't have it" if that is the result? Is a silent peer replaced after two minutes, and not too early? And for a single block: Is the hash of the block at a height only used after the headers have reached the next checkpoint? Could a peer that wasn't asked change anything?
 
 The file of a wallet has a checksum for every commit. `fuzz_wallet` gets the records only, and writes the file around them. A transaction can spend "the transaction before the last one", because nobody can guess its hash either. Two types that don't exist in a real file damage a commit or end it.
 
@@ -81,18 +90,18 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 755 files with 128 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 969 files with 161 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 755 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 969 unusual inputs.
 
 Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 
 ## In CI
 
 * The job with ASan and UBSan runs the regression tests.
-* Ten jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
+* Thirteen jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
 
 If a job fails, the input is attached to it as an artifact.
 
@@ -184,6 +193,40 @@ The tests for seed words in `fuzz_key` were checked with 64 mistakes in `bip39.c
 
 Three more were left out, because they have no effect that the target could see. In two cases, a later check refuses the same file.
 
+`fuzz_block`, `fuzz_scan` and `fuzz_fetch` got the same test, with 46 mistakes in `netblock.c` and `blockscan.c`. Here libFuzzer only started with the plain seeds of a target, which show the format and no special case: `four-transactions` and `witnesses`, `honest`, `by-hash` and `by-height`. It ran three times for up to 60 seconds (Linux x86_64, clang 18, two of these runs at the same time on two cores):
+
+| Target | Mistake | Replay | libFuzzer |
+|---|---|---|---|
+| `block` | The merkle root isn't compared with the header. The witnesses aren't compared with the commitment. A new block is accepted without its witnesses. Bytes after the last transaction are accepted | yes | 0.1 to 0.4 s |
+| `block` | Witnesses without a commitment are accepted | yes | 0.2 to 0.8 s |
+| `block` | The height of a block with version 1 is read | yes | 0.9 to 1.2 s |
+| `block` | Equal neighbours in the merkle tree are accepted | yes | 0.4 to 9.4 s |
+| `block` | A negative height is accepted | yes | 0.5 to 13.5 s |
+| `block` | A second coinbase is accepted | yes | 12.2 to 26.8 s |
+| `block` | A commitment in a longer script isn't seen | yes | 14.0 to 27.3 s |
+| `block` | The first commitment counts instead of the last one. The value in the witness of the coinbase may be longer. The witness of the coinbase may have more values. A block with the smallest transactions is refused. A height may have 5 bytes. The opcode for 16 isn't read as a height | yes | **not found** |
+| `scan` | A block that has to wait doesn't end its request. A peer that doesn't answer is never replaced. The scan ends one block too early. The requests to a peer that has left are never repeated. One peer without the block is enough for "not found". A pong with any content counts as "not found". A peer is asked before its handshake | yes | 0.1 to 0.2 s |
+| `scan` | A peer is replaced for the others before the time for it has passed | yes | 0.1 to 0.4 s |
+| `scan` | The scan goes on after the application has stopped it | yes | 0.3 to 2.1 s |
+| `scan` | A peer has one minute for an answer instead of two | yes | 0.7 to 3.3 s |
+| `scan` | A block that is already waiting for its turn is taken again | yes | 0.3 to 7.3 s |
+| `scan` | The window is one block too long | yes | 1.2 to 11.0 s |
+| `scan` | The "not found" answers for a block also count for a later one | yes | **not found** |
+| `scan` | A peer is also replaced for the others if nobody else can take its block | **no** | **not found** |
+| `fetch` | A pong with any content counts as "not found". A peer that doesn't answer is never replaced. The next peer continues after the headers of the peer before. A peer without the block counts twice. A height after the second checkpoint is accepted. The hash of the block after the wanted one is taken. A peer is asked before its handshake. A peer that completes its handshake isn't asked | yes | 0.1 s |
+| `fetch` | A peer has one minute for an answer instead of two | yes | 0.2 to 0.6 s |
+| `fetch` | The messages of a peer that wasn't asked are used | yes | 3.1 to 9.3 s |
+| `fetch` | The witnesses of a block aren't compared with the commitment | yes | 2.2 to 10.9 s |
+| `fetch` | The last header isn't compared with the second checkpoint | yes | 7.4 to 19.0 s |
+| `fetch` | A peer is replaced one second too early | yes | 4.8 to 30.4 s |
+| `fetch` | A block is accepted before the headers have reached the second checkpoint | yes | 7.2 to 39.5 s |
+| `fetch` | A header doesn't have to follow the one before it | yes | 22.5 to 40.8 s |
+| `fetch` | Headers are also accepted after the second checkpoint was reached | yes | 7.9 to 47.4 s |
+
+The corpus finds 45 of them, and libFuzzer 38 in each of its runs. The first version of the seeds missed seven in a replay. Six of them got a seed: five need something at the right moment, for example a block between two messages with headers, and one needs the other side of a limit. The seventh had a seed, a block with a byte behind it. But the target only corrected the merkle root of a block with nothing behind it, so the library refused the seed for another reason. What libFuzzer doesn't find in a minute are special forms of the coinbase transaction, and "not found" answers at the right places.
+
+The first version of `fuzz_scan` didn't know how long a peer may be silent, and missed the one minute. Now it checks the limits that don't depend on the other peers. The last row of `scan` is still missed: the scanner replaces a slow peer earlier if the others wait for its block, and the target doesn't know which peer could take another block.
+
 ### What was found in libbtc
 
 | Where | Runs | Findings |
@@ -201,6 +244,10 @@ Three more were left out, because they have no effect that the target could see.
 | macOS arm64, `fuzz_descriptor`, libFuzzer with ASan and UBSan, 8 processes for 55 seconds | 3.7 million | none |
 | macOS arm64, `fuzz_wallet`, libFuzzer with ASan and UBSan, 6 processes for 500 seconds | 0.2 million | see below |
 | Linux x86_64, `fuzz_wallet` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 10,000 | none |
+| Linux x86_64, `fuzz_block`, libFuzzer of clang 18 with ASan and UBSan for 600 seconds | 8.6 million | none |
+| The same, `fuzz_scan` | 0.23 million | none |
+| The same, `fuzz_fetch` | 0.8 million | none |
+| Linux x86_64, these three targets with GCC 13, ASan, UBSan and LeakSanitizer, standalone driver | 2.7 million | none |
 
 In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
 
@@ -208,11 +255,13 @@ In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it i
 
 `fuzz_wallet` is slow, because each input derives several hundred keys and waits for the disk. The first inputs showed that the wallet accepted a file with a payment to an address that wasn't given out, and would then have given it out as a new one. The wallet never writes such a file. Now it refuses it.
 
+`fuzz_scan` is slow as well, about 400 inputs per second: each one creates an event loop and its connections. Every check that failed in the first runs of the three targets for blocks was a mistake of the target. Most of them were about the time. The targets tell the library a later time, and then a peer that got its request a moment ago looks late too.
+
 Nothing else was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
 ### Coverage
 
-Lines that were executed by the first 432 inputs. The last three rows were measured later, with all inputs for the core or the wallet:
+Lines that were executed by the first 432 inputs. The rows from `txbuilder.c` on were measured later, with all inputs for the core or the wallet, and `netblock.c` and `blockscan.c` with those of their three targets:
 
 | File | Lines | File | Lines |
 |---|---|---|---|
@@ -225,7 +274,8 @@ Lines that were executed by the first 432 inputs. The last three rows were measu
 | `headersdb_file.c` | 55% | `net.c` | 42% |
 | `txbuilder.c` | 91% | `address.c` | 90% |
 | `logdb.c` | 75% | `store_logdb.c` | 76% |
-| `wallet.c` | 72% | | |
+| `wallet.c` | 72% | `netblock.c` | 92% |
+| `blockscan.c` | 94% | | |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 
@@ -243,7 +293,8 @@ llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c src/tx_sigha
 ## What is not covered
 
 * **Sockets, timers and DNS** in `net.c`, and the file of the headers database. `fuzz_net` uses neither of them, the unit tests do. A message with 2,000 headers is also too long for a fuzzer.
-* **Downloading single blocks or many of them** (`netblock.c`, `blockscan.c`). They use the same functions as the SPV client for messages, headers, transactions and the merkle root. Only the unit tests check the code around them.
+* **The event loops of the block scanner and of the block fetcher**, `btc_block_scanner_run` and `btc_block_fetcher_run`, and the search for the checkpoints around a height. The unit tests check them.
+* **When the block scanner replaces a peer for the others.** A peer has two minutes for a block, but only 15 seconds or more if all others wait for it. `fuzz_scan` executes this rule, and checks its limits: nobody is replaced in the first 15 seconds, and a peer with other blocks has the two minutes. It doesn't check whether the others really wait. The scanner also reads the clock itself. The target tells it a later time, so a wait of exactly the length of a limit can go both ways if a second begins during the run.
 * **A wallet in a SQLite file.** SQLite parses it, and is fuzzed by its own developers. Behind that, the wallet uses the same code for both formats.
 * **Blocks for the wallet.** `fuzz_wallet` only adds a simple one. The network client has already parsed and checked those from the network.
 * **libsecp256k1.** It has its own tests and is only used through its public functions.
