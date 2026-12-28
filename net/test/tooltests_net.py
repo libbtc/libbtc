@@ -70,6 +70,12 @@ def test_send_tx():
         print("ERROR: the peer didn't receive the transaction (got %s)" % received)
         sys.exit(1)
 
+    # bytes after the transaction would be left out, so it isn't sent at all
+    result = run(tool_command("bitcoin-send-tx") + ["-i", "127.0.0.1:1", "-s", "5", tx + "00"], stdout=PIPE, stderr=STDOUT, timeout=120)
+    if result.returncode != 1 or "Transaction is invalid" not in result.stdout.decode():
+        print("ERROR: bitcoin-send-tx accepts bytes after the transaction\n%s" % result.stdout.decode())
+        sys.exit(1)
+
 def double_sha256(data):
     return hashlib.sha256(hashlib.sha256(data).digest()).digest()
 
