@@ -207,6 +207,7 @@ All of them are complete programs. `cmake -S . -B build -DWITH_EXAMPLES=ON` buil
 | [keys_addresses.c](../examples/keys_addresses.c) | From a private key to all types of addresses, and from an address to a script |
 | [hd_wallet.c](../examples/hd_wallet.c) | One master key for all keys, and addresses from a public key |
 | [seed_words.c](../examples/seed_words.c) | Seed words as the backup of a wallet, and what is wrong with typed ones |
+| [descriptor.c](../examples/descriptor.c) | The descriptor of an account, its addresses, and an address that needs 2 of 3 keys |
 | [create_tx.c](../examples/create_tx.c) | Create and sign a transaction |
 | [decode_tx.c](../examples/decode_tx.c) | Read a transaction |
 | [sign_inputs.c](../examples/sign_inputs.c) | Sign inputs of several types without the builder |

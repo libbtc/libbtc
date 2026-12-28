@@ -32,6 +32,7 @@ The P2P and SPV client, `libbtc_net`. It is only built with `WITH_NET`, and its 
 /** @example keys_addresses.c */
 /** @example hd_wallet.c */
 /** @example seed_words.c */
+/** @example descriptor.c */
 /** @example create_tx.c */
 /** @example decode_tx.c */
 /** @example sign_inputs.c */

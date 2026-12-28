@@ -491,7 +491,7 @@ ENDIF()
 # ---- examples ----
 
 IF(WITH_EXAMPLES)
-    FOREACH(EXAMPLE create_tx custom_system decode_tx encrypt first_program hd_wallet keys_addresses seed_words sign_inputs sign_message sign_verify
+    FOREACH(EXAMPLE create_tx custom_system decode_tx descriptor encrypt first_program hd_wallet keys_addresses seed_words sign_inputs sign_message sign_verify
             taproot_scripts)
         ADD_EXECUTABLE(example_${EXAMPLE} examples/${EXAMPLE}.c)
         TARGET_LINK_LIBRARIES(example_${EXAMPLE} PRIVATE btc)
