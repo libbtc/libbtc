@@ -90,10 +90,18 @@ jobs:
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_EXAMPLES=ON -DWITH_FUZZ=ON
             tests: 17 # with the 10 fuzz targets, only the inputs in the repository
 
-          - name: Linux, valgrind
+          # two jobs, because all of it at the same time takes more than 25 minutes
+          - name: Linux, valgrind, unit tests
             os: ubuntu-latest
             cc: gcc
-            valgrind: true
+            valgrind: unit
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON
+            tests: 6
+
+          - name: Linux, valgrind, tools
+            os: ubuntu-latest
+            cc: gcc
+            valgrind: tools
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON
             tests: 6
 
@@ -236,18 +244,23 @@ jobs:
             echo "$name: exit code $result after $SECONDS seconds"
             echo "$result" > "$name.result"
           }
-          for name in tests tests_net tests_wallet; do
-            check $name valgrind --leak-check=full --track-origins=yes --error-exitcode=99 ./$name &
-          done
-          export VALGRIND_OPTS=--quiet # only errors, because tooltests_wallet.py compares stderr
-          check tooltests python3 ../tooltests.py &
-          check tooltests_net python3 ../net/test/tooltests_net.py &
-          for format in logdb sqlite; do
-            check tooltests_wallet_$format python3 ../apps/spv-wallet/test/tooltests_wallet.py $format &
-          done
+          if [ ${{ matrix.valgrind }} = unit ]; then
+            names="tests tests_net tests_wallet"
+            for name in $names; do
+              check $name valgrind --leak-check=full --track-origins=yes --error-exitcode=99 ./$name &
+            done
+          else
+            names="tooltests tooltests_net tooltests_wallet_logdb tooltests_wallet_sqlite"
+            export VALGRIND_OPTS=--quiet # only errors, because tooltests_wallet.py compares stderr
+            check tooltests python3 ../tooltests.py &
+            check tooltests_net python3 ../net/test/tooltests_net.py &
+            for format in logdb sqlite; do
+              check tooltests_wallet_$format python3 ../apps/spv-wallet/test/tooltests_wallet.py $format &
+            done
+          fi
           wait
           failed=0
-          for name in tests tests_net tests_wallet tooltests tooltests_net tooltests_wallet_logdb tooltests_wallet_sqlite; do
+          for name in $names; do
             echo "::group::$name"
             cat $name.log
             echo "::endgroup::"
@@ -274,7 +287,7 @@ jobs:
 
       - name: Tests
         run: |
-          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 11
+          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 12
           ctest --test-dir build -V -j 2 --timeout 600
 
       # the commands of doc/getting-started.md

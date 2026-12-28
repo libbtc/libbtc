@@ -1550,7 +1550,7 @@ void test_descriptor_account(void)
     btc_hdnode master, node;
     btc_descriptor* descriptor;
     u_assert_int_eq(btc_hdnode_from_mnemonic("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", NULL, &master), BTC_OK);
-    static const struct {
+    const struct {
         btc_address_type type;
         const btc_chainparams* chain;
         const char* addresses[3]; /* receiving 0 and 1, change 0. NULL if it isn't in the BIP */
@@ -1573,7 +1573,7 @@ void test_descriptor_account(void)
     }
 
     /* all types, networks and some accounts, compared with the functions for keys and addresses */
-    static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
     static const struct {
         btc_address_type type;
         int purpose;
