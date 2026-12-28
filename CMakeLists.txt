@@ -314,6 +314,7 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/chacha20poly1305.h
         include/btc/chainparams.h
         include/btc/cstr.h
+        include/btc/descriptor.h
         include/btc/ecc_key.h
         include/btc/ecc.h
         include/btc/error.h
@@ -344,6 +345,7 @@ LIBBTC_ADD_LIBRARY(btc
         src/chacha20poly1305.c
         src/chainparams.c
         src/cstr.c
+        src/descriptor.c
         src/ecc_key.c
         src/ecc_libsecp256k1.c
         src/error.c
@@ -539,6 +541,7 @@ IF(USE_TESTS)
         test/chacha20poly1305_tests.c
         test/crypto_tests.c
         test/cstr_tests.c
+        test/descriptor_tests.c
         test/ecc_fault_tests.c
         test/ecc_tests.c
         test/eckey_tests.c
