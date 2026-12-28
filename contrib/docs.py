@@ -21,7 +21,8 @@ DOXYGEN_VERSION = "1.18.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTPUT = "build/docs"
 GITHUB = "https://github.com/libbtc/libbtc/"
-HEADERS = ("include/btc", "net/include/btc", "wallet/include/btc")
+# with the name on the website
+HEADERS = {"core": "include/btc", "net": "net/include/btc", "wallet": "wallet/include/btc"}
 
 # only at the start of a line, so that an indented block can explain it
 SNIPPET = re.compile(r"(^<!-- snippet: (\S+)(?: (\S+))? -->\n```\w*\n)(.*?)(^```$)", re.DOTALL | re.MULTILINE)
@@ -52,7 +53,7 @@ def pages():
 
 
 def headers():
-    return [file for directory in HEADERS for file in find(directory + "/*.h")]
+    return [file for directory in HEADERS.values() for file in find(directory + "/*.h")]
 
 
 def is_external(link):
@@ -235,6 +236,33 @@ def build(doxygen):
         errors.append("Doxygen failed, the reference and the website weren't checked")
 
 
+def name_directories():
+    """Doxygen only shows the last part of a path, and that is "btc" for all directories with headers"""
+    names = {os.path.basename(file): name for name, directory in HEADERS.items() for file in find(directory + "/*.h")}
+    # in the list of all headers, the headers of a directory follow after it
+    index = read(OUTPUT + "/html/files.html")
+    directories = {page: names.get(header) for page, header in
+                   re.findall(r'href="(dir_\w+\.html)"[^>]*>btc</a>.*?>(\w+\.h)</a>', index, re.DOTALL)}
+    if sorted(directories.values(), key=str) != sorted(HEADERS):
+        error("contrib/docs.py", "name_directories() doesn't understand files.html of this version of Doxygen")
+        return
+    for file in glob.glob(OUTPUT + "/html/*.html") + [OUTPUT + "/html/files_dup.js"]:
+        text = new_text = read(file)
+        for page, name in directories.items():
+            new_text = re.sub(r'(href="%s"[^>]*>)btc<' % page, r"\g<1>%s<" % name, new_text)
+            new_text = new_text.replace('"btc", "%s"' % page, '"%s", "%s"' % (name, page))
+        # the path at the bottom of the page of a header
+        new_text = re.sub(r'<b>btc</b>(</li><li class="navelem"><a [^>]*>(\w+\.h)</a>)',
+                          lambda match: "<b>%s</b>%s" % (names[match[2]], match[1]), new_text)
+        name = directories.get(os.path.basename(file))
+        if name:
+            new_text = new_text.replace("btc Directory Reference", name + " Directory Reference")
+            new_text = new_text.replace("<b>btc</b>", "<b>%s</b>" % name)
+        if new_text != text:
+            with open(file, "w", encoding="utf-8", newline="") as f:
+                f.write(new_text)
+
+
 def check_reference():
     """Doxygen ignores a header without @file, and everything in it, without a warning"""
     found = {} # the names in each header
@@ -314,6 +342,7 @@ def main(check):
     check_lists()
     build(doxygen)
     if os.path.exists(OUTPUT + "/libbtc.tag"):
+        name_directories()
         check_reference()
         check_website()
 
