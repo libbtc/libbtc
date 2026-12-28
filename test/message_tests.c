@@ -15,8 +15,9 @@
 
 #include "utest.h"
 
-static const btc_chainparams* const mainnet = &btc_chainparams_main;
-static const btc_chainparams* const testnet = &btc_chainparams_test;
+/* not constants, because the address of a variable in a DLL is only known when the program starts */
+#define mainnet (&btc_chainparams_main)
+#define testnet (&btc_chainparams_test)
 
 /* message_sign in util_tests.cpp of Bitcoin Core */
 static const char* core_key = "d97f5108f11cda6eeebaaa420fef0726b1f898060b98489fa3098463c0032866";
