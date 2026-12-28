@@ -102,6 +102,40 @@ These are the words of BIP39, which most wallets use as the backup of the master
 
 This is the example of BIP86. The `p2tr address` is the one to use with this path, the next addresses have the paths `m/86h/0h/0h/0/1`, `m/86h/0h/0h/0/2` and so on.
 
+### Get the descriptor of an account
+
+    ./bitcointool -command hddescriptor -type wpkh -account 0 -privkey xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
+    > descriptor: wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#qf45pmyh
+
+A descriptor says exactly which addresses belong to a wallet. This one is the first account of BIP84, with the receiving addresses (`0`) and the change addresses (`1`).
+
+* `-type` is `pkh` (BIP44), `sh-wpkh` (BIP49), `wpkh` (BIP84) or `tr` (BIP86, Taproot). Without it, the type is `wpkh`.
+* `-privkey` has to be the master key. The tool refuses a key that was derived from one, because no other wallet would find the coins.
+* The result only has the public key of the account. Bitcoin Core can import it (`importdescriptors`) and watch the coins, but not spend them. **Whoever has it sees all addresses of the account.**
+
+### Check a descriptor
+
+    ./bitcointool -command descriptorinfo -descriptor "wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)"
+    > descriptor: wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#qf45pmyh
+    > private keys: no
+    > addresses: for receiving and for change, one for each index
+    > missing checksum: #qf45pmyh (at the end of your text)
+
+* If the checksum (`#...`) is missing, the tool shows it. **It can't know if the rest is right**, so compare the text with its source before you add the checksum.
+* If there is a mistake, the tool prints an error and the place, and the exit code is 1.
+* The first line never has a private key. If there is one in your text, you get the public key instead.
+
+### Get the addresses of a descriptor
+
+    ./bitcointool -command descriptoraddresses -range 0-1 -descriptor "wpkh([73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/<0;1>/*)#qf45pmyh"
+    > receiving 0: bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
+    > receiving 1: bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g
+    > change 0: bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el
+    > change 1: bc1qggnasd834t54yulsep6fta8lpjekv4zj6gv5rf
+
+* The descriptor needs its checksum. Without a valid one, there are no addresses.
+* `-range` has the first and the last index. Without it, you get the first five.
+
 ### Create a transaction
 
     ./bitcointool -command createtx -inputs 201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201:0 -outputs bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:99000

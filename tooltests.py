@@ -221,6 +221,167 @@ def test_mnemonic():
     for wrong in ("\t", "\n", "a\n", "\x7f", "\u00e9"):
         check_error("bitcointool", derive(eleven + "about", "--passphrase", wrong), "The passphrase can only have printable ASCII characters")
 
+# BIP380 again, only with Python
+def descriptor_checksum(text):
+    chars = "0123456789()[],'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#\"\\ "
+    positions = [chars.index(c) for c in text]
+    symbols = []
+    for i in range(0, len(positions), 3):
+        group = positions[i:i + 3]
+        symbols += [p & 31 for p in group] + [sum((p >> 5) * 3 ** (len(group) - 1 - j) for j, p in enumerate(group))]
+    value = 1
+    for symbol in symbols + [0] * 8:
+        top = value >> 35
+        value = (value & 0x7ffffffff) << 5 ^ symbol
+        for i, generator in enumerate((0xf5dee51989, 0xa9fdca3312, 0x1bab10e32d, 0x3706b1677a, 0x644d626ffd)):
+            value ^= generator if top >> i & 1 else 0
+    return "#" + "".join("qpzry9x8gf2tvdw0s3jn54khce6mua7l"[(value ^ 1) >> 5 * (7 - i) & 31] for i in range(8))
+
+def test_descriptors():
+    def info(text, *options):
+        return ["-c", "descriptorinfo", "--descriptor", text] + list(options)
+
+    def addresses(text, *options):
+        return ["-c", "descriptoraddresses", "--descriptor", text] + list(options)
+
+    def output(args, code=0):
+        result = run(tool_command("bitcointool") + args, stdout=PIPE, universal_newlines=True)
+        if result.returncode != code:
+            print("ERROR during bitcointool %s: exit code %d, expected %d: %s" % (args, result.returncode, code, result.stdout))
+            sys.exit(1)
+        return result.stdout
+
+    def check(ok, what):
+        if not ok:
+            print("ERROR in the descriptor commands: " + what)
+            sys.exit(1)
+
+    # the vectors of the unit tests. Not all of them if every start of the tool takes a second
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test", "descriptor_vectors.h")) as f:
+        tables = dict(re.findall(r"^static const struct \w+ (\w+)\[\] = \{\n(.*?)^\};", f.read(), re.M | re.S))
+    def vectors(name, row):
+        found = [tuple(re.sub(r"\\(.)", r"\1", s) for s in groups) for groups in re.findall(r"^    \{" + row, tables[name], re.M)]
+        check(len(found) >= 8 and len(found) == tables[name].count("\n"), "the vectors were not found")
+        return found[::len(found) // 8] if valgrind else found
+    string = r'"((?:[^"\\]|\\.)*)"'
+    def network(text):
+        return ["--testnet"] if re.search("tpub|tprv", text) else []
+
+    for text, public_text in vectors("descriptor_public_vectors", string + ", " + string):
+        body = text.split("#")[0]
+        expected = public_text.split("#")[0].replace("'", "h")
+        has_private_key = re.search(r"[xt]prv|\b[KLc]\w{51}\b", text) is not None
+        lines = output(info(body, *network(text))).splitlines()
+        check(lines[0] == "descriptor: " + expected + descriptor_checksum(expected), "%s: %s" % (text, lines))
+        check(lines[1] == "private keys: " + ("yes, the line above only has the public keys" if has_private_key else "no"), "%s: %s" % (text, lines))
+        check(lines[2].startswith("addresses: ") and lines[3:] == ["missing checksum: %s (at the end of your text)" % descriptor_checksum(body)], "%s: %s" % (text, lines))
+        check(output(info(body + descriptor_checksum(body), *network(text))).splitlines() == lines[:3], "different with a checksum: " + text)
+    for _, text in vectors("descriptor_invalid_vectors", string + ", " + string):
+        if text.isascii():
+            result = output(info(text, *network(text)), code=1)
+            check(result.startswith("Error: ") and "descriptor: " not in result, "%s: %s" % (text, result))
+
+    # the accounts of BIP44, 49, 84 and 86 for the words "abandon ... about", with the addresses of the BIPs
+    master = "xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu"
+    account = "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+    wpkh = "wpkh([73c5da0a/84h/0h/0h]%s/<0;1>/*)" % account
+    wpkh += descriptor_checksum(wpkh)
+    receiving, change = ["bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"], "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el"
+    check_output("bitcointool", ["-c", "hddescriptor", "-p", master], ["descriptor: " + wpkh])
+    check(output(addresses(wpkh, "--range", "0-1")).splitlines()[:3] == ["receiving 0: " + receiving[0], "receiving 1: " + receiving[1], "change 0: " + change], "BIP84")
+    test_master = output(["-c", "bip32maintotest", "-p", master]).split()[1]
+    for name, purpose, first in (("pkh", 44, "p2pkh"), ("sh-wpkh", 49, "p2sh-p2wpkh"), ("wpkh", 84, "p2wpkh"), ("tr", 86, "p2tr")):
+        for key, options, coin in ((master, [], 0), (test_master, ["--testnet"], 1), (test_master, ["--regtest"], 1)):
+            for number in (0, 1, 2147483647):
+                text = output(["-c", "hddescriptor", "-p", key, "--type", name, "--account", str(number)] + options).split()[1]
+                path = "%dh/%dh/%dh" % (purpose, coin, number)
+                check("[73c5da0a/%s]" % path in text and "prv" not in text, text)
+                lines = output(addresses(text, "--range", "3", *options)).splitlines()
+                for branch, line in enumerate(lines):
+                    derived = output(["-c", "hdderive", "-p", key, "-m", "m/%s/%d/3" % (path, branch)] + options)
+                    address = re.search("^%s address: (.*)$" % first, derived, re.M).group(1)
+                    check(line == ("receiving", "change")[branch] + " 3: " + address, "%s: %s" % (text, line))
+                check(len(lines) == 2, text)
+    new_account = ["-c", "hddescriptor", "-p"]
+    check_error("bitcointool", new_account[:2], "Missing master key")
+    check_error("bitcointool", new_account + [master, "--testnet"], "Invalid extended key, or a key of another network")
+    check_error("bitcointool", new_account + [master[:-1] + "v"], "Invalid extended key")
+    check_error("bitcointool", new_account + [account], "This is a public key")
+    check_error("bitcointool", new_account + ["xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L"], "This key was derived from a master key")
+    for wrong in ("", "WPKH", "p2wpkh", "wpkh ", "multi"):
+        check_error("bitcointool", new_account + [master, "--type", wrong], "Invalid type")
+    for wrong in ("", "-1", "x", "0h", "2147483648"):
+        check_error("bitcointool", new_account + [master, "--account", wrong], "Invalid account")
+
+    # the range
+    check(output(addresses(wpkh)) == output(addresses(wpkh, "--range", "0-4")), "the default range")
+    check(len(output(addresses(wpkh)).splitlines()) == 10, "the default range")
+    lines = output(addresses(wpkh, "--range", "2147483646-2147483647")).splitlines()
+    check([line.split(":")[0] for line in lines] == ["receiving 2147483646", "receiving 2147483647", "change 2147483646", "change 2147483647"], "the last indexes: %s" % lines)
+    check(output(addresses(wpkh, "--range", "2147483647")).splitlines() == lines[1::2], "only the last index")
+    for wrong in ("", "-", "-1", "1-", "2-1", "0-2147483648", "2147483648", "x", "0-1x", "0-1-2", "0,1", "4294967296"):
+        check_error("bitcointool", addresses(wpkh, "--range", wrong), "Invalid range")
+
+    def with_checksum(text):
+        return text + descriptor_checksum(text)
+    one_path = output(addresses(with_checksum("wpkh(%s/1/*)" % account), "--range", "0")).splitlines()
+    check(one_path == ["address 0: " + change], "one path: %s" % one_path)
+    for text, expected in (("wpkh(%s/0/1)" % account, ["address: " + receiving[1]]), ("wpkh(%s/<0;1>/0)" % account, ["receiving: " + receiving[0], "change: " + change])):
+        check(output(addresses(with_checksum(text))).splitlines() == expected, text)
+        check_error("bitcointool", addresses(with_checksum(text), "--range", "0"), "This descriptor has no index")
+
+    # what descriptorinfo says about the addresses
+    pubkey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    for text, expected in (("wpkh(%s/0/*)" % account, "one for each index"), ("wpkh(%s/0)" % account, "one"),
+                           ("wpkh(%s/<0;1>/*)" % account, "for receiving and for change, one for each index"),
+                           ("wpkh(%s/<0;1>)" % account, "one for receiving and one for change"),
+                           ("pk(%s)" % pubkey, "none, this type of script has no address"),
+                           ("wpkh(%s/0/*h)" % account, "unknown, a hardened step (h) after a public key needs the private key")):
+        check_output("bitcointool", info(text), ["addresses: " + expected, "descriptor: " + with_checksum(text)])
+    check_error("bitcointool", addresses(with_checksum("pk(%s)" % pubkey)), "This type of script has no address")
+    check_error("bitcointool", addresses(with_checksum("wpkh(%s/0/*h)" % account)), "A hardened step (h) after a public key needs the private key")
+    check_error("bitcointool", info("wpkh(%s/<0h;1h>/*)" % master), "There is no public form")
+
+    # a private key gives the addresses, but is never shown
+    private_text = "wpkh(%s/84h/0h/0h/<0;1>/*)" % master
+    check(output(info(private_text)).splitlines()[:2] == ["descriptor: " + wpkh, "private keys: yes, the line above only has the public keys"], "xprv")
+    check(output(addresses(with_checksum(private_text))) == output(addresses(wpkh)), "xprv")
+
+    # no addresses without the right checksum
+    for command in (info, addresses):
+        check_error("bitcointool", command(wpkh)[:2], "Missing descriptor")
+        check_error("bitcointool", command(""), "Missing descriptor")
+        for wrong in (wpkh[:-1], wpkh + "q", wpkh[:-8], wpkh.replace("84h", "85h"), wpkh.replace("84h", "84'"), wpkh.upper()):
+            result = output(command(wrong), code=1)
+            check(result == "Error: The checksum is wrong, so there is a mistake somewhere in the descriptor\n", "%s: %s" % (wrong, result))
+    check_error("bitcointool", addresses(wpkh[:-9]), "The descriptor has no checksum")
+
+    # the place of the mistake, but not next to a private key
+    wif = "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
+    def place(text, error, position, *options):
+        result = output(info(text, *options), code=1).splitlines()
+        check(len(result) == 4 and result[0].startswith("Error: " + error) and result[1] == "At character %d:" % position, "%s: %s" % (text, result))
+        column = result[3].index("^")
+        start = position - 1 - (column - 2)
+        shown = "".join(c if " " <= c <= "~" else "?" for c in text)
+        check(result[3].strip() == "^" and result[2] == "  " + shown[start:start + 60] and max(map(len, result)) <= 80, "%s: %s" % (text, result))
+    place("wpkh(%s/0/*" % account, "Invalid descriptor", 121)
+    place("wpkh(%s/0/*))" % account, "Invalid descriptor", 122)
+    place("wpkh(%s/0//*)" % account, "Invalid descriptor", 120)
+    place(" wpkh(%s)" % pubkey, "Invalid descriptor", 1)
+    place("combo(%s)" % pubkey, "Unknown expression", 1)
+    place("wpkh(\t%s)" % pubkey, "Invalid descriptor", 6)
+    place("wpkh(%s)" % pubkey[:-1], "Invalid", 6)
+    place("wpkh(%s)" % pubkey[:-1].upper(), "Invalid", 6)
+    place("addr(%s)" % receiving[0][:-1], "Invalid address", 6)
+    place("addr(%s)" % receiving[0], "A key or an address of another network", 6, "--testnet")
+    place("wpkh(%s)" % account, "A key or an address of another network", 6, "--regtest")
+    for secret in (wif, wif[:-1], wif[1:], wif[:20] + "0" + wif[21:], wif.swapcase(), master, master[:-1], master[1:], "x" + master, test_master, "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ"):
+        for text in ("wpkh(%s" % secret, "combo(%s)" % secret, "wsh(multi(1,%s,%s)" % (account, secret)):
+            for body in (text, with_checksum(text)):
+                result = output(info(body), code=1)
+                check("(the text isn't shown, because it may have a private key)" in result and secret[:8] not in result and len(result.splitlines()) == 2, "%s: %s" % (body, result))
+
 # the transaction of BIP341, with Taproot and other inputs
 def test_sign_taproot():
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test", "taproot_vectors.h")) as f:
@@ -432,6 +593,7 @@ def main():
     test_sign_taproot()
     test_messages()
     test_mnemonic()
+    test_descriptors()
 
 if __name__ == "__main__":
     main()

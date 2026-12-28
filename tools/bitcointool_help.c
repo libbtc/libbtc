@@ -31,6 +31,8 @@ typedef struct {
 #define SIGNATURE "HztqeJXlPiQHbUKh1ShJuzEnM3wtQi2VlEJs6vQgv7GCONQX8hjp+h0fx/HgmK7dqPIAkI2XNObKFIBv2d1Efsw="
 #define XPRV "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
 #define MNEMONIC "abandon abandon abandon abandon abandon abandon \\\n    abandon abandon abandon abandon abandon about"
+#define XPUB "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ"
+#define DESCRIPTOR "tr([73c5da0a/86h/0h/0h]" XPUB "/<0;1>/*)"
 #define TXID "201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201"
 #define TX "02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000ffffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000"
 
@@ -81,6 +83,30 @@ static const help_entry entries[] = {
     {"bip32maintotest", "Convert an extended key of the main network to testnet", "-p EXTKEY",
      "  -p, --privkey EXTKEY   the extended private or public key (xprv or xpub)\n",
      "bitcointool -c bip32maintotest -p " XPRV},
+
+    {NULL, "Output descriptors", NULL, NULL, NULL},
+    {"hddescriptor", "Get the descriptor of an account", "-p MASTERKEY",
+     "  -p, --privkey EXTKEY   the private master key (xprv or tprv)\n"
+     "  --type TYPE            pkh (BIP44), sh-wpkh (BIP49), wpkh (BIP84, default) or\n"
+     "                         tr (BIP86, Taproot)\n"
+     "  --account N            default: 0, the first account\n"
+     "\n"
+     "Who has the descriptor sees all addresses of the account, but can't spend\n"
+     "anything. Bitcoin Core can import it (importdescriptors) and watch the coins.\n",
+     "bitcointool -c hddescriptor --type tr \\\n    -p " XPRV},
+    {"descriptorinfo", "Check a descriptor, and show it without private keys", "--descriptor TEXT",
+     "  --descriptor TEXT      in quotes. If the checksum (#...) is missing, it is\n"
+     "                         shown\n"
+     "\n"
+     "Without a checksum, nobody can know if there is a mistake, for example in a\n"
+     "path. Compare the text with its source before you add one.\n",
+     "bitcointool -c descriptorinfo \\\n    --descriptor \"" DESCRIPTOR "\""},
+    {"descriptoraddresses", "Show the addresses of a descriptor", "--descriptor TEXT",
+     "  --descriptor TEXT      in quotes, with its checksum\n"
+     "  --range FROM-TO        the indexes, default: 0-4\n"
+     "\n"
+     "<0;1> in the descriptor stands for two paths: 0 for receiving, 1 for change.\n",
+     "bitcointool -c descriptoraddresses --range 0-2 \\\n    --descriptor \"" DESCRIPTOR "#xf07c0qd\""},
 
     {NULL, "Transactions", NULL, NULL, NULL},
     {"createtx", "Create an unsigned transaction", "--inputs LIST --outputs LIST",
@@ -170,7 +196,7 @@ void help_print_overview(void)
            "  bitcointool -h COMMAND           options and an example of one command\n");
     for (size_t i = 0; i < ENTRIES; i++) {
         if (entries[i].name)
-            printf("  %-16s %s\n", entries[i].name, entries[i].summary);
+            printf("  %-20s %s\n", entries[i].name, entries[i].summary);
         else
             print_title(entries[i].summary);
     }

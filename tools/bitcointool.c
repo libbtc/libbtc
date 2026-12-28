@@ -30,6 +30,7 @@
 #include <btc/bip32.h>
 #include <btc/bip39.h>
 #include <btc/chainparams.h>
+#include <btc/descriptor.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
 #include <btc/memory.h>
@@ -39,6 +40,7 @@
 #include <btc/tx.h>
 #include <btc/utils.h>
 
+#include <ctype.h>
 #include <errno.h>
 #include <getopt.h>
 #include <limits.h>
@@ -58,6 +60,10 @@ enum {
     OPT_MNEMONIC,
     OPT_PASSPHRASE,
     OPT_WORDS,
+    OPT_DESCRIPTOR,
+    OPT_RANGE,
+    OPT_TYPE,
+    OPT_ACCOUNT,
     OPT_HELP
 };
 
@@ -86,6 +92,10 @@ static struct option long_options[] =
         {"mnemonic", required_argument, NULL, OPT_MNEMONIC},
         {"passphrase", required_argument, NULL, OPT_PASSPHRASE},
         {"words", required_argument, NULL, OPT_WORDS},
+        {"descriptor", required_argument, NULL, OPT_DESCRIPTOR},
+        {"range", required_argument, NULL, OPT_RANGE},
+        {"type", required_argument, NULL, OPT_TYPE},
+        {"account", required_argument, NULL, OPT_ACCOUNT},
         {"help", no_argument, NULL, OPT_HELP},
         {NULL, 0, NULL, 0}};
 
@@ -692,6 +702,209 @@ static const char* verifymessage_command(const btc_chainparams* chain, const cha
     return NULL;
 }
 
+static const char* descriptor_error_to_str(btc_error error)
+{
+    switch (error) {
+    case BTC_ERR_MISSING_CHECKSUM:
+        return "The descriptor has no checksum (descriptorinfo shows it)";
+    case BTC_ERR_WRONG_CHECKSUM:
+        return "The checksum is wrong, so there is a mistake somewhere in the descriptor";
+    case BTC_ERR_UNSUPPORTED_SCRIPT:
+        return "Unknown expression, or larger than the limits of libbtc";
+    case BTC_ERR_INVALID_KEY:
+        return "Invalid key, or an uncompressed one where it isn't allowed";
+    case BTC_ERR_INVALID_ADDRESS:
+        return "Invalid address";
+    case BTC_ERR_WRONG_NETWORK:
+        return "A key or an address of another network (see --testnet and --regtest)";
+    default:
+        return "Invalid descriptor";
+    }
+}
+
+/* Also if there is a mistake in the key. So this is true for everything that is longer than a Base58 address, except
+   for hex, Bech32 and extended public keys */
+static bool may_have_private_key(const char* text)
+{
+    while (*text) {
+        size_t len = 0;
+        bool is_hex = true, has_capital = false;
+        for (; isalnum((unsigned char)text[len]); len++) {
+            is_hex = is_hex && isxdigit((unsigned char)text[len]);
+            has_capital = has_capital || isupper((unsigned char)text[len]);
+        }
+        const bool is_public = strncmp(text, "xpub", 4) == 0 || strncmp(text, "tpub", 4) == 0;
+        if (len > 35 && !is_hex && has_capital && !is_public)
+            return true;
+        text += len > 0 ? len : 1;
+    }
+    return false;
+}
+
+/* shows the place of the mistake, with the characters around it */
+static void show_descriptor_error(const char* text, btc_error error, size_t position)
+{
+    const size_t before = 30, len = strlen(text);
+    const size_t start = position > before ? position - before : 0;
+    showError(descriptor_error_to_str(error));
+    /* a checksum doesn't say where the mistake is */
+    if (error == BTC_ERR_MISSING_CHECKSUM || error == BTC_ERR_WRONG_CHECKSUM)
+        return;
+    printf("At character %u", (unsigned int)position + 1);
+    if (may_have_private_key(text)) {
+        printf(" (the text isn't shown, because it may have a private key)\n");
+        return;
+    }
+    printf(":\n  ");
+    for (size_t i = start; i < len && i < start + 2 * before; i++)
+        putchar(isprint((unsigned char)text[i]) ? text[i] : '?');
+    printf("\n  %*s^\n", (int)(position - start), "");
+}
+
+/* what descriptoraddresses can show, or NULL after an unexpected error */
+static const char* describe_addresses(const btc_descriptor* descriptor)
+{
+    char address[BTC_ADDRESS_MAX_SIZE];
+    const bool is_range = btc_descriptor_is_range(descriptor);
+    switch (btc_descriptor_get_address(descriptor, 0, 0, address, sizeof(address))) {
+    case BTC_OK:
+        if (btc_descriptor_get_path_count(descriptor) > 1)
+            return is_range ? "for receiving and for change, one for each index" : "one for receiving and one for change";
+        return is_range ? "one for each index" : "one";
+    case BTC_ERR_UNSUPPORTED_SCRIPT:
+        return "none, this type of script has no address";
+    case BTC_ERR_NO_KEY:
+        return "unknown, a hardened step (h) after a public key needs the private key";
+    default:
+        return NULL;
+    }
+}
+
+/* returns false after an error, which is already printed */
+static bool descriptorinfo_command(const btc_chainparams* chain, char* text)
+{
+    btc_descriptor* descriptor;
+    char *with_checksum, *public_text = NULL;
+    size_t position;
+    btc_descriptor_add_checksum(text, &with_checksum); /* NULL if there is one, or a wrong character, which is found below */
+    btc_error error = btc_descriptor_from_text(with_checksum ? with_checksum : text, chain, &descriptor, &position);
+    if (error) {
+        show_descriptor_error(text, error, position);
+    } else {
+        const char* addresses = describe_addresses(descriptor);
+        error = btc_descriptor_to_text(descriptor, &public_text);
+        if (error == BTC_ERR_UNSUPPORTED_SCRIPT) {
+            showError("There is no public form with a hardened step (h) in <;> or behind it. Use a descriptor for each path");
+        } else if (error || !addresses) {
+            showError("Deriving the keys failed");
+            error = BTC_ERR_INVALID_KEY;
+        } else {
+            printf("descriptor: %s\n", public_text);
+            printf("private keys: %s\n", btc_descriptor_has_private_key(descriptor) ? "yes, the line above only has the public keys" : "no");
+            printf("addresses: %s\n", addresses);
+            if (with_checksum)
+                printf("missing checksum: %s (at the end of your text)\n", strchr(with_checksum, '#'));
+        }
+    }
+    if (with_checksum)
+        btc_mem_zero(with_checksum, strlen(with_checksum));
+    btc_free(with_checksum);
+    btc_free(public_text);
+    btc_descriptor_free(descriptor);
+    btc_mem_zero(text, strlen(text)); /* see pubfrompriv_command */
+    return !error;
+}
+
+/* N or FROM-TO */
+static bool parse_range(const char* str, int64_t* from, int64_t* to)
+{
+    char number[16];
+    const size_t len = strcspn(str, "-");
+    if (!copy_part(number, sizeof(number), str, len) || !parse_number(number, 0, INT32_MAX, from))
+        return false;
+    *to = *from;
+    return !str[len] || parse_number(str + len + 1, *from, INT32_MAX, to);
+}
+
+/* range is NULL if there is no such option. returns an error, or NULL */
+static const char* print_descriptor_addresses(const btc_descriptor* descriptor, const char* range)
+{
+    static const char* const names[2] = {"receiving", "change"};
+    int64_t from = 0, to = 0;
+    const bool is_range = btc_descriptor_is_range(descriptor);
+    const size_t path_count = btc_descriptor_get_path_count(descriptor);
+    if (range && !is_range)
+        return "This descriptor has no index (/*), so it can't have a range";
+    if (is_range && !parse_range(range ? range : "0-4", &from, &to))
+        return "Invalid range (use FROM-TO, from 0 to 2147483647)";
+    for (size_t path = 0; path < path_count; path++) {
+        for (int64_t i = from; i <= to; i++) {
+            char address[BTC_ADDRESS_MAX_SIZE];
+            const btc_error error = btc_descriptor_get_address(descriptor, path, (uint32_t)i, address, sizeof(address));
+            if (error == BTC_ERR_UNSUPPORTED_SCRIPT)
+                return "This type of script has no address";
+            if (error == BTC_ERR_NO_KEY)
+                return "A hardened step (h) after a public key needs the private key";
+            if (error)
+                return "Deriving a key failed";
+            printf("%s", path_count > 1 ? names[path] : "address");
+            if (is_range)
+                printf(" %u", (unsigned int)i);
+            printf(": %s\n", address);
+        }
+    }
+    return NULL;
+}
+
+/* returns false after an error, which is already printed */
+static bool descriptoraddresses_command(const btc_chainparams* chain, char* text, const char* range)
+{
+    btc_descriptor* descriptor;
+    size_t position;
+    const btc_error error = btc_descriptor_from_text(text, chain, &descriptor, &position);
+    const char* message = NULL;
+    if (error)
+        show_descriptor_error(text, error, position);
+    else if ((message = print_descriptor_addresses(descriptor, range)))
+        showError(message);
+    btc_descriptor_free(descriptor);
+    btc_mem_zero(text, strlen(text)); /* see pubfrompriv_command */
+    return !error && !message;
+}
+
+/* returns an error, or NULL */
+static const char* hddescriptor_command(const btc_chainparams* chain, char* extkey, const char* type_name, uint32_t account)
+{
+    static const char* const type_names[4] = {"pkh", "sh-wpkh", "wpkh", "tr"}; /* one for each btc_address_type */
+    btc_hdnode master;
+    btc_descriptor* descriptor = NULL;
+    char* text = NULL;
+    int type = BTC_ADDRESS_P2PKH;
+    while (type <= BTC_ADDRESS_P2TR && strcmp(type_name, type_names[type]) != 0)
+        type++;
+    const bool key_ok = btc_hdnode_deserialize(extkey, chain, &master);
+    btc_mem_zero(extkey, strlen(extkey)); /* see pubfrompriv_command */
+    btc_error error = BTC_ERR_INVALID_ARGUMENT;
+    if (key_ok && type <= BTC_ADDRESS_P2TR) {
+        error = btc_descriptor_from_master_key(&master, (btc_address_type)type, account, chain, &descriptor);
+        if (!error && !(error = btc_descriptor_to_text(descriptor, &text)))
+            printf("descriptor: %s\n", text);
+    }
+    btc_mem_zero(&master, sizeof(master));
+    btc_descriptor_free(descriptor);
+    btc_free(text);
+
+    if (!key_ok)
+        return "Invalid extended key, or a key of another network";
+    if (type > BTC_ADDRESS_P2TR)
+        return "Invalid type (use pkh, sh-wpkh, wpkh or tr)";
+    if (error == BTC_ERR_NO_KEY)
+        return "This is a public key, but only the private master key can derive an account";
+    if (error == BTC_ERR_INVALID_KEY)
+        return "This key was derived from a master key. Use the master key itself";
+    return error ? "Deriving the account failed" : NULL;
+}
+
 int main(int argc, char* argv[])
 {
     int long_index = 0;
@@ -716,6 +929,10 @@ int main(int argc, char* argv[])
     char* mnemonic = 0;
     char* passphrase = 0;
     size_t word_count = 24;
+    char* descriptor = 0;
+    char* range = 0;
+    char* type = "wpkh";
+    uint32_t account = 0;
     bool help = false;
     const btc_chainparams* chain = &btc_chainparams_main;
 
@@ -812,6 +1029,20 @@ int main(int argc, char* argv[])
                 return showError("Invalid number of words (use 12 or 24)");
             word_count = (size_t)number;
             break;
+        case OPT_DESCRIPTOR:
+            descriptor = optarg;
+            break;
+        case OPT_RANGE:
+            range = optarg;
+            break;
+        case OPT_TYPE:
+            type = optarg;
+            break;
+        case OPT_ACCOUNT:
+            if (!parse_number(optarg, 0, INT32_MAX, &number))
+                return showError("Invalid account (use 0 for the first one)");
+            account = (uint32_t)number;
+            break;
         default:
             /* getopt has already printed what is wrong */
             print_hint();
@@ -843,6 +1074,7 @@ int main(int argc, char* argv[])
         return showError("Initializing the ECC context failed");
 
     const char* pkey_error = "Missing extended key (use -p)";
+    const char* descriptor_missing = "Missing descriptor (use --descriptor)";
     const char* error = NULL;
 
     if (strcmp(cmd, "pubfrompriv") == 0) {
@@ -940,6 +1172,20 @@ int main(int argc, char* argv[])
             if (!derive_and_print(chain, pkey, keypath))
                 return showError("Deriving child key failed\n");
         }
+    } else if (strcmp(cmd, "hddescriptor") == 0) {
+        if (!pkey)
+            return showError("Missing master key (use -p)");
+        error = hddescriptor_command(chain, pkey, type, account);
+    } else if (strcmp(cmd, "descriptorinfo") == 0) {
+        if (!descriptor || !*descriptor)
+            return showError(descriptor_missing);
+        if (!descriptorinfo_command(chain, descriptor))
+            return 1;
+    } else if (strcmp(cmd, "descriptoraddresses") == 0) {
+        if (!descriptor || !*descriptor)
+            return showError(descriptor_missing);
+        if (!descriptoraddresses_command(chain, descriptor, range))
+            return 1;
     } else if (strcmp(cmd, "sign") == 0) {
         if (!sign_command(chain, txhex, scripthex, has_amount ? &amount : NULL, prevouts, inputindex, sighashtype, pkey))
             return 1;
