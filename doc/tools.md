@@ -37,6 +37,27 @@ The first command lists all commands, the second one shows the options of a sing
     ./bitcointool -command hdgenmaster
     > masterkey: xprv9s21ZrQH143K3C5hLMq2Upsh8mf9Z1p5C4QuXJkiodSSihp324YnWpFfRjvP7gqocJKz4oakVwZn5cUgRYTHtNRvGqU5DU2Gn8MPM9jHvfC
 
+### Generate new seed words
+
+    ./bitcointool -command genmnemonic -words 12
+    > mnemonic: legal winner thank year wave sausage worth useful legal winner thank yellow
+
+These are the words of BIP39, which most wallets use as the backup of the master key. Without `-words`, there are 24 of them.
+
+### Get the master key of seed words
+
+    ./bitcointool -command hdfrommnemonic -mnemonic "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    > masterkey: xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
+
+    ./bitcointool -command hdfrommnemonic -mnemonic "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" -passphrase TREZOR
+    > masterkey: xprv9s21ZrQH143K3h3fDYiay8mocZ3afhfULfb5GX8kCBdno77K4HiA15Tg23wpbeF1pLfs1c5SPmYHrEpTuuRhxMwvKDwqdKiGJS9XFKzUsAF
+
+* Words of other wallets work too, if they are English: 12, 15, 18, 21 or 24. If a word is wrong, the tool says which one, or that the checksum is wrong.
+* **A wrong passphrase isn't an error.** It leads to another master key, and so to an empty wallet.
+* The passphrase can only have printable ASCII characters.
+* `hdderive` gets the addresses from the master key.
+* **Never do this with the words of a real wallet.** Other users of the computer may see the command line, and the shell stores it in its history.
+
 ### Print an HD node
 
     ./bitcointool -command hdprintkey -privkey xprv9s21ZrQH143K3C5hLMq2Upsh8mf9Z1p5C4QuXJkiodSSihp324YnWpFfRjvP7gqocJKz4oakVwZn5cUgRYTHtNRvGqU5DU2Gn8MPM9jHvfC

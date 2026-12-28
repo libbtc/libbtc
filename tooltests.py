@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Tests bitcointool, in the current directory. net/test/tooltests_net.py tests the tools of btc_net"""
 
-import hashlib, os, re, shlex, struct, sys
+import hashlib, hmac, os, re, shlex, struct, sys
 from subprocess import PIPE, call, run
 
 valgrind = "VALGRIND_TOOLTESTS" in os.environ
@@ -69,14 +69,17 @@ def check_error(tool, args, message):
         print("ERROR during %s %s: exit code %d, wrong error message: %s" % (tool, args, result.returncode, result.stdout))
         sys.exit(1)
 
-def private_key_wif(key):
-    data = b"\x80" + bytes.fromhex(key) + b"\1"
+# only for data that doesn't start with a zero
+def base58check(data):
     data += checksum(data)
-    number, wif = int.from_bytes(data, "big"), ""
+    number, text = int.from_bytes(data, "big"), ""
     while number:
         number, digit = divmod(number, 58)
-        wif = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"[digit] + wif
-    return wif
+        text = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"[digit] + text
+    return text
+
+def private_key_wif(key):
+    return base58check(b"\x80" + bytes.fromhex(key) + b"\1")
 
 # the tool prints hashes like Bitcoin Core, in the reverse order of the BIPs
 def reverse_hex(hash_hex):
@@ -154,6 +157,69 @@ def test_messages():
     complete = verify(address, signature, message)
     for i in (2, 4, 6):
         check_error("bitcointool", complete[:i] + complete[i + 2:], "Missing address, signature or message")
+
+# BIP39 again, only with Python: the words of random data, and the master key of words
+def test_mnemonic():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "bip39_words.h")) as f:
+        words = re.findall(r"(\w+)\\0", f.read())
+    if hashlib.sha256(("\n".join(words) + "\n").encode()).hexdigest() != "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda":
+        print("ERROR: src/bip39_words.h isn't the official list")
+        sys.exit(1)
+
+    def to_mnemonic(entropy):
+        number = int.from_bytes(entropy + hashlib.sha256(entropy).digest()[:1], "big") >> 8 - len(entropy) // 4
+        return " ".join(words[number >> 11 * i & 2047] for i in reversed(range(len(entropy) // 4 * 3)))
+
+    def master_key(mnemonic, passphrase, version):
+        seed = hashlib.pbkdf2_hmac("sha512", mnemonic.encode(), ("mnemonic" + passphrase).encode(), 2048)
+        key = hmac.new(b"Bitcoin seed", seed, hashlib.sha512).digest()
+        return "masterkey: " + base58check(bytes.fromhex(version) + bytes(9) + key[32:] + b"\0" + key[:32])
+
+    def derive(mnemonic, *options):
+        return ["-c", "hdfrommnemonic", "--mnemonic", mnemonic] + list(options)
+
+    for size in (16, 20, 24, 28, 32):
+        for passphrase in ("", "TREZOR", " a \"quoted\" \\ passphrase~ "):
+            mnemonic = to_mnemonic(os.urandom(size))
+            check_output("bitcointool", derive(mnemonic, "--passphrase", passphrase), [master_key(mnemonic, passphrase, "0488ade4")])
+        check_output("bitcointool", derive(mnemonic), [master_key(mnemonic, "", "0488ade4")])
+        check_output("bitcointool", derive(mnemonic.upper().replace(" ", "  ")), [master_key(mnemonic, "", "0488ade4")])
+        for network in ("--testnet", "--regtest"):
+            check_output("bitcointool", derive(mnemonic, network), [master_key(mnemonic, "", "04358394")])
+
+    # the first vector of BIP39, and the words of BIP84 and BIP86
+    eleven = "abandon " * 11
+    check_output("bitcointool", derive(eleven + "about", "--passphrase", "TREZOR"),
+                 ["masterkey: xprv9s21ZrQH143K3h3fDYiay8mocZ3afhfULfb5GX8kCBdno77K4HiA15Tg23wpbeF1pLfs1c5SPmYHrEpTuuRhxMwvKDwqdKiGJS9XFKzUsAF"])
+    check_output("bitcointool", derive(eleven + "about"),
+                 ["masterkey: xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu"])
+
+    # new words, 24 if nothing else is wanted
+    seen = set()
+    for options, size in (([], 32), (["--words", "24"], 32), (["--words", "12"], 16), (["--words", "12", "--testnet"], 16)) * 3:
+        result = run(tool_command("bitcointool") + ["-c", "genmnemonic"] + options, stdout=PIPE, universal_newlines=True)
+        mnemonic = result.stdout[len("mnemonic: "):-1]
+        number = 0
+        for word in mnemonic.split():
+            number = number << 11 | words.index(word)
+        entropy = (number >> size // 4).to_bytes(size, "big")
+        if result.returncode != 0 or result.stdout != "mnemonic: " + to_mnemonic(entropy) + "\n" or mnemonic in seen:
+            print("ERROR: wrong new seed words: " + result.stdout)
+            sys.exit(1)
+        seen.add(mnemonic)
+        check_output("bitcointool", derive(mnemonic), [master_key(mnemonic, "", "0488ade4")])
+
+    for count in ("0", "11", "15", "18", "21", "48", "-12", "x", "", "12x"):
+        check_error("bitcointool", ["-c", "genmnemonic", "--words", count], "Invalid number of words")
+    check_error("bitcointool", ["-c", "genmnemonic", "--passphrase", "x"], "The words don't depend on the passphrase")
+    check_error("bitcointool", "-c hdfrommnemonic", "Missing seed words")
+    for wrong in ("", eleven, eleven + "about about"):
+        check_error("bitcointool", derive(wrong), "Wrong number of words")
+    check_error("bitcointool", derive("about " + eleven), "The checksum is wrong")
+    check_error("bitcointool", derive(eleven + "bitcoin"), "Word 12 is not in the English word list")
+    check_error("bitcointool", derive("aban " + eleven), "Word 1 is not in the English word list")
+    for wrong in ("\t", "\n", "a\n", "\x7f", "\u00e9"):
+        check_error("bitcointool", derive(eleven + "about", "--passphrase", wrong), "The passphrase can only have printable ASCII characters")
 
 # the transaction of BIP341, with Taproot and other inputs
 def test_sign_taproot():
@@ -365,6 +431,7 @@ def main():
     test_sign_segwit()
     test_sign_taproot()
     test_messages()
+    test_mnemonic()
 
 if __name__ == "__main__":
     main()

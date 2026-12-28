@@ -30,6 +30,7 @@ typedef struct {
 #define P2PKH_ADDRESS "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH"
 #define SIGNATURE "HztqeJXlPiQHbUKh1ShJuzEnM3wtQi2VlEJs6vQgv7GCONQX8hjp+h0fx/HgmK7dqPIAkI2XNObKFIBv2d1Efsw="
 #define XPRV "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+#define MNEMONIC "abandon abandon abandon abandon abandon abandon \\\n    abandon abandon abandon abandon abandon about"
 #define TXID "201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201"
 #define TX "02000000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200000000000ffffffff01b882010000000000160014751e76e8199196d454941c45d1b3a323f1433bd600000000"
 
@@ -49,6 +50,19 @@ static const help_entry entries[] = {
     {"hdgenmaster", "Create a random master key", "",
      "Prints the extended private key. All other keys can be derived from it.\n",
      "bitcointool -c hdgenmaster --testnet"},
+    {"genmnemonic", "Create random seed words (BIP39)", "[--words N]",
+     "  --words N              12 or 24, default: 24\n"
+     "\n"
+     "Write the words down. Who has them can spend everything. hdfrommnemonic gets the\n"
+     "master key from them.\n",
+     "bitcointool -c genmnemonic --words 12"},
+    {"hdfrommnemonic", "Get the master key of seed words (BIP39)", "--mnemonic TEXT",
+     "  --mnemonic TEXT        12, 15, 18, 21 or 24 English words, in quotes\n"
+     "  --passphrase TEXT      an additional secret, if the wallet has one\n"
+     "\n"
+     "Prints the extended private key. A wrong passphrase isn't an error: it leads to\n"
+     "another, empty wallet.\n",
+     "bitcointool -c hdfrommnemonic --mnemonic \"" MNEMONIC "\""},
     {"hdprintkey", "Show the keys and addresses of an extended key", "-p EXTKEY",
      "  -p, --privkey EXTKEY   the extended private or public key (xprv, xpub, ...)\n",
      "bitcointool -c hdprintkey -p " XPRV},
@@ -169,8 +183,9 @@ void help_print_overview(void)
     printf("  bitcointool -c genkey\n"
            "  bitcointool -c pubfrompriv -p WIF\n"
            "  bitcointool -h sign\n");
-    printf("\nOther users of this computer may see a private key on the command line, and the\n"
-           "shell stores it in its history. Don't do this with keys that matter.\n");
+    printf("\nOther users of this computer may see private keys and seed words on the command\n"
+           "line, and the shell stores them in its history. Don't do this with keys that\n"
+           "matter.\n");
 }
 
 bool help_print_command(const char* command)

@@ -28,6 +28,7 @@
 
 #include <btc/address.h>
 #include <btc/bip32.h>
+#include <btc/bip39.h>
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
@@ -54,6 +55,9 @@ enum {
     OPT_MESSAGE,
     OPT_ADDRESS,
     OPT_SIGNATURE,
+    OPT_MNEMONIC,
+    OPT_PASSPHRASE,
+    OPT_WORDS,
     OPT_HELP
 };
 
@@ -79,6 +83,9 @@ static struct option long_options[] =
         {"message", required_argument, NULL, OPT_MESSAGE},
         {"address", required_argument, NULL, OPT_ADDRESS},
         {"signature", required_argument, NULL, OPT_SIGNATURE},
+        {"mnemonic", required_argument, NULL, OPT_MNEMONIC},
+        {"passphrase", required_argument, NULL, OPT_PASSPHRASE},
+        {"words", required_argument, NULL, OPT_WORDS},
         {"help", no_argument, NULL, OPT_HELP},
         {NULL, 0, NULL, 0}};
 
@@ -546,6 +553,50 @@ static const char* hdgenmaster_command(const btc_chainparams* chain)
     return ok ? NULL : "Generating a master key failed";
 }
 
+/* returns an error, or NULL */
+static const char* genmnemonic_command(size_t word_count)
+{
+    char mnemonic[BTC_MNEMONIC_MAX_SIZE];
+    const btc_error error = btc_mnemonic_generate(word_count, mnemonic, sizeof(mnemonic));
+    if (!error)
+        printf("mnemonic: %s\n", mnemonic);
+    btc_mem_zero(mnemonic, sizeof(mnemonic));
+    if (error == BTC_ERR_INVALID_ARGUMENT)
+        return "Invalid number of words (use 12 or 24)";
+    return error ? "Generating the words failed" : NULL;
+}
+
+/* passphrase can be NULL. returns an error, or NULL */
+static const char* hdfrommnemonic_command(const btc_chainparams* chain, char* mnemonic, char* passphrase)
+{
+    static char unknown_word[64];
+    size_t word;
+    btc_hdnode node;
+    char extkey[EXTKEY_SIZE];
+    btc_mnemonic_check(mnemonic, &word); /* only for the number of the word */
+    const btc_error error = btc_hdnode_from_mnemonic(mnemonic, passphrase, &node);
+    const bool ok = !error && btc_hdnode_serialize_private(&node, chain, extkey, sizeof(extkey));
+    if (ok)
+        printf("masterkey: %s\n", extkey);
+    btc_mem_zero(&node, sizeof(node));
+    btc_mem_zero(extkey, sizeof(extkey));
+    btc_mem_zero(mnemonic, strlen(mnemonic)); /* see pubfrompriv_command */
+    if (passphrase)
+        btc_mem_zero(passphrase, strlen(passphrase));
+
+    if (error == BTC_ERR_UNKNOWN_WORD) {
+        snprintf(unknown_word, sizeof(unknown_word), "Word %u is not in the English word list", (unsigned int)word);
+        return unknown_word;
+    }
+    if (error == BTC_ERR_WRONG_CHECKSUM)
+        return "The checksum is wrong, check all words and their order";
+    if (error == BTC_ERR_INVALID_DATA)
+        return "Wrong number of words (12, 15, 18, 21 or 24 are possible)";
+    if (error == BTC_ERR_INVALID_PASSWORD)
+        return "The passphrase can only have printable ASCII characters";
+    return ok ? NULL : "Creating the master key failed";
+}
+
 /* prints nothing after an error */
 static bool print_hdnode(const btc_chainparams* chain, const btc_hdnode* node)
 {
@@ -662,6 +713,9 @@ int main(int argc, char* argv[])
     char* message = 0;
     char* address = 0;
     char* signature = 0;
+    char* mnemonic = 0;
+    char* passphrase = 0;
+    size_t word_count = 24;
     bool help = false;
     const btc_chainparams* chain = &btc_chainparams_main;
 
@@ -747,6 +801,17 @@ int main(int argc, char* argv[])
         case OPT_SIGNATURE:
             signature = optarg;
             break;
+        case OPT_MNEMONIC:
+            mnemonic = optarg;
+            break;
+        case OPT_PASSPHRASE:
+            passphrase = optarg;
+            break;
+        case OPT_WORDS:
+            if (!parse_number(optarg, 0, INT_MAX, &number))
+                return showError("Invalid number of words (use 12 or 24)");
+            word_count = (size_t)number;
+            break;
         default:
             /* getopt has already printed what is wrong */
             print_hint();
@@ -792,6 +857,15 @@ int main(int argc, char* argv[])
         error = genkey_command(chain);
     } else if (strcmp(cmd, "hdgenmaster") == 0) {
         error = hdgenmaster_command(chain);
+    } else if (strcmp(cmd, "genmnemonic") == 0) {
+        /* otherwise, somebody could think that the words already contain it */
+        if (passphrase)
+            return showError("The words don't depend on the passphrase (use it with hdfrommnemonic)");
+        error = genmnemonic_command(word_count);
+    } else if (strcmp(cmd, "hdfrommnemonic") == 0) {
+        if (!mnemonic)
+            return showError("Missing seed words (use --mnemonic)");
+        error = hdfrommnemonic_command(chain, mnemonic, passphrase);
     } else if (strcmp(cmd, "hdprintkey") == 0) {
         if (!pkey)
             return showError(pkey_error);
