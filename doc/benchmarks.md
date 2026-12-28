@@ -130,11 +130,20 @@ CI builds both profiles on Linux and fails if one of them gets larger than this:
 
 | | `fast` | `small` |
 |---|---|---|
-| Library | 1,445,000 | 195,000 |
+| Library | 1,470,000 | 195,000 |
 | Static RAM of the library | 5,120 | 5,120 |
 | Program that signs | 1,360,000 | 115,000 |
 
-The numbers in CI are larger than the ones above, because Ubuntu 26.04 has GCC 15 and enables more hardening flags by default. This adds 1% to 2%.
+The numbers in CI are larger than the ones above, because Ubuntu has a newer compiler and enables more hardening flags by default. The size of the library depends on the version of GCC, here with the packages of Ubuntu 24.04 and 26.04:
+
+| `libbtc.a`, constant | `fast` | `small` |
+|---|---|---|
+| GCC 12 (Debian 12, like above) | 1,438,195 | 189,359 |
+| GCC 13 | 1,444,976 | 191,213 |
+| GCC 14 | 1,463,472 | 192,241 |
+| GCC 15 | 1,462,084 | 191,736 |
+
+So a limit needs some space above the size with GCC 12, otherwise CI fails without any growth.
 
 A limit is not a goal. It is there to make growth a decision: whoever needs more changes the limit in [ci.yml](../.github/workflows/ci.yml), and explains why.
 
