@@ -104,6 +104,7 @@ extern void test_ecc_pubkey_decompress(void);
 extern void test_ecc_sign_errors(void);
 extern void test_vector(void);
 extern void test_vector_empty(void);
+extern void test_limits(void);
 extern void test_tx_serialization(void);
 extern void test_tx_sighash(void);
 extern void test_tx_sighash_ext(void);
@@ -272,6 +273,7 @@ int main(void)
     u_run_test(test_ecc_sign_errors);
     u_run_test(test_vector);
     u_run_test(test_vector_empty);
+    u_run_test(test_limits);
     u_run_test(test_tx_serialization);
     u_run_test(test_invalid_tx_deser);
     u_run_test(test_tx_sign);
