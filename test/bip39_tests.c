@@ -8,6 +8,7 @@
 
 #include <btc/sha2.h>
 
+#include "alloc_count.h"
 #include "bip39_vectors.h"
 #include "utest.h"
 
@@ -302,4 +303,77 @@ void test_mnemonic_arguments(void)
     memset(entropy, 0xaa, sizeof(entropy));
     u_assert_int_eq(btc_mnemonic_to_entropy(TWELVE, entropy, NULL), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(is_filled(entropy, 0, sizeof(entropy)), true);
+}
+
+void test_mnemonic_seed(void)
+{
+    /* without a passphrase, from the words in BIP84 */
+    static const char* seed_hex = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4";
+    uint8_t seed[BTC_MNEMONIC_SEED_SIZE + 1];
+    seed[BTC_MNEMONIC_SEED_SIZE] = 0xaa;
+    alloc_count_start();
+    const btc_error error = btc_mnemonic_to_seed(TWELVE, "stove", seed);
+    alloc_count_stop();
+    u_assert_int_eq(error, BTC_OK);
+    u_assert_int_eq(alloc_count_in_use(), 0);
+    for (size_t i = 0; i < ALL_VECTORS; i++) {
+        const struct bip39_vector* v = get_vector(i);
+        u_assert_int_eq(btc_mnemonic_to_seed(v->mnemonic, v->passphrase, seed), BTC_OK);
+        u_assert_str_eq(u_uint8_to_hex(seed, BTC_MNEMONIC_SEED_SIZE), v->seed);
+        u_assert_int_eq(seed[BTC_MNEMONIC_SEED_SIZE], 0xaa);
+    }
+
+    /* different ways to write the same words don't lead to another wallet */
+    static const char* const same[] = {
+        TWELVE,
+        "  " TWELVE "\r\n",
+        "Abandon ABANDON abandon\tabandon\nabandon  abandon abandon abandon abandon abandon abandoN aBout",
+    };
+    for (size_t i = 0; i < ARRAYLEN(same); i++) {
+        u_assert_int_eq(btc_mnemonic_to_seed(same[i], NULL, seed), BTC_OK);
+        u_assert_str_eq(u_uint8_to_hex(seed, BTC_MNEMONIC_SEED_SIZE), seed_hex);
+        u_assert_int_eq(btc_mnemonic_to_seed(same[i], "", seed), BTC_OK);
+        u_assert_str_eq(u_uint8_to_hex(seed, BTC_MNEMONIC_SEED_SIZE), seed_hex);
+    }
+
+    /* no seed without valid words */
+    static const struct {
+        const char* mnemonic;
+        btc_error error;
+    } invalid[] = {
+        {NULL, BTC_ERR_INVALID_ARGUMENT},
+        {"", BTC_ERR_INVALID_DATA},
+        {ELEVEN, BTC_ERR_INVALID_DATA},
+        {ELEVEN " abandon", BTC_ERR_WRONG_CHECKSUM},
+        {ELEVEN " bitcoin", BTC_ERR_UNKNOWN_WORD},
+    };
+    for (size_t i = 0; i < ARRAYLEN(invalid); i++) {
+        memset(seed, 0xaa, sizeof(seed));
+        u_assert_int_eq(btc_mnemonic_to_seed(invalid[i].mnemonic, "", seed), invalid[i].error);
+        u_assert_int_eq(is_filled(seed, 0, BTC_MNEMONIC_SEED_SIZE), true);
+    }
+    u_assert_int_eq(btc_mnemonic_to_seed(TWELVE, "", NULL), BTC_ERR_INVALID_ARGUMENT);
+}
+
+void test_mnemonic_passphrase(void)
+{
+    uint8_t seed[BTC_MNEMONIC_SEED_SIZE], other[BTC_MNEMONIC_SEED_SIZE];
+    /* all bytes, only 0x20 to 0x7e are printable */
+    for (int c = 1; c < 256; c++) {
+        const char passphrase[] = {'a', (char)c, 0};
+        const bool valid = c >= 0x20 && c <= 0x7e;
+        memset(seed, 0xaa, sizeof(seed));
+        u_assert_int_eq(btc_mnemonic_to_seed(TWELVE, passphrase, seed), valid ? BTC_OK : BTC_ERR_INVALID_PASSWORD);
+        u_assert_int_eq(is_filled(seed, 0, sizeof(seed)), !valid);
+    }
+
+    /* every character counts, a space and a capital letter, too */
+    static const char* const passphrases[] = {"", " ", "Stove", "stove", "stove ", " stove", "StOve", "stov"};
+    for (size_t i = 0; i < ARRAYLEN(passphrases); i++) {
+        u_assert_int_eq(btc_mnemonic_to_seed(TWELVE, passphrases[i], seed), BTC_OK);
+        for (size_t j = 0; j < i; j++) {
+            u_assert_int_eq(btc_mnemonic_to_seed(TWELVE, passphrases[j], other), BTC_OK);
+            u_assert_int_eq(memcmp(seed, other, sizeof(seed)) != 0, true);
+        }
+    }
 }

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <btc/memory.h>
+#include <btc/pbkdf2.h>
 #include <btc/sha2.h>
 
 #include "bip39_words.h"
@@ -18,6 +19,8 @@
 #define MIN_WORDS 12
 #define MAX_WORDS 24
 #define MAX_WORD_LENGTH 8
+
+#define SEED_ITERATIONS 2048
 
 /* The two functions that search the list always read all of it, so the time and the cache tell less about the words.
    word is filled up with zeros. Returns -1 if it isn't in the list */
@@ -189,4 +192,49 @@ btc_error btc_mnemonic_to_entropy(const char* mnemonic, uint8_t entropy_out[BTC_
     if (!mnemonic || !entropy_out || !entropy_len_out)
         return BTC_ERR_INVALID_ARGUMENT;
     return parse_mnemonic(mnemonic, entropy_out, entropy_len_out, &unknown_word);
+}
+
+/* BIP39 needs the normalization NFKD for all other characters. It never changes these */
+static bool is_printable_ascii(const char* text)
+{
+    for (; *text; text++)
+        if (*text < 0x20 || *text > 0x7e)
+            return false;
+    return true;
+}
+
+btc_error btc_mnemonic_to_seed(const char* mnemonic, const char* passphrase, uint8_t seed_out[BTC_MNEMONIC_SEED_SIZE])
+{
+    static const char prefix[] = "mnemonic";
+    uint8_t entropy[BTC_MNEMONIC_MAX_ENTROPY];
+    char normalized[BTC_MNEMONIC_MAX_SIZE];
+    size_t entropy_len, unknown_word;
+    if (!seed_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    memset(seed_out, 0, BTC_MNEMONIC_SEED_SIZE);
+    if (!mnemonic)
+        return BTC_ERR_INVALID_ARGUMENT;
+    if (!passphrase)
+        passphrase = "";
+    if (!is_printable_ascii(passphrase))
+        return BTC_ERR_INVALID_PASSWORD;
+
+    /* Every byte of the words changes the seed. So it is never calculated from the input, but from words that are written again */
+    btc_error error = parse_mnemonic(mnemonic, entropy, &entropy_len, &unknown_word);
+    if (!error)
+        error = btc_mnemonic_from_entropy(entropy, entropy_len, normalized, sizeof(normalized));
+    if (!error) {
+        const size_t prefix_len = sizeof(prefix) - 1, passphrase_len = strlen(passphrase);
+        const size_t salt_len = prefix_len + passphrase_len;
+        uint8_t* salt = btc_malloc(salt_len);
+        memcpy(salt, prefix, prefix_len);
+        memcpy(salt + prefix_len, passphrase, passphrase_len);
+        if (!btc_pbkdf2_hmac_sha512((const uint8_t*)normalized, strlen(normalized), salt, salt_len, SEED_ITERATIONS, seed_out, BTC_MNEMONIC_SEED_SIZE))
+            error = BTC_ERR_INVALID_ARGUMENT;
+        btc_mem_zero(salt, salt_len);
+        btc_free(salt);
+    }
+    btc_mem_zero(entropy, sizeof(entropy));
+    btc_mem_zero(normalized, sizeof(normalized));
+    return error;
 }

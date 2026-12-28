@@ -11,6 +11,8 @@
 //! The words stand for random data and a short checksum. Only the English word list is supported, because the BIP
 //! advises against all others.
 //!
+//! btc_mnemonic_to_seed() turns them into the seed of the master key. This is the only way that other wallets know.
+//!
 //! Capital letters, tabs, line breaks and additional spaces don't matter in words that a function gets. Every word has to
 //! be complete.
 //!
@@ -28,6 +30,8 @@ LIBBTC_BEGIN_DECL
 #define BTC_MNEMONIC_MAX_SIZE 216
 //! Size of the random data of 24 words in bytes
 #define BTC_MNEMONIC_MAX_ENTROPY 32
+//! Size of the seed in bytes, for every number of words
+#define BTC_MNEMONIC_SEED_SIZE 64
 
 //! Check words that somebody has typed.
 //!
@@ -50,12 +54,29 @@ LIBBTC_API btc_error btc_mnemonic_from_entropy(const uint8_t* entropy, size_t en
 
 //! Get the random data back from the words.
 //!
-//! **This isn't the seed** of the master key.
+//! **This isn't the seed** of the master key, see btc_mnemonic_to_seed().
 //!
 //! @param entropy_out zeroed after an error, and behind the data if there are less than 24 words
 //! @param entropy_len_out 16, 20, 24, 28 or 32, and 0 after an error
 //! @return the same errors as btc_mnemonic_check()
 LIBBTC_API btc_error btc_mnemonic_to_entropy(const char* mnemonic, uint8_t entropy_out[BTC_MNEMONIC_MAX_ENTROPY], size_t* entropy_len_out);
+
+//! Get the seed of the master key, for btc_hdnode_from_seed().
+//!
+//! **A wrong passphrase isn't an error**, because every passphrase has its own valid seed. It leads to another, empty
+//! wallet. Neither the words nor libbtc can tell which one is right.
+//!
+//! BIP39 allows any words, but this function refuses them if btc_mnemonic_check() does. btc_pbkdf2_hmac_sha512() can
+//! calculate the seed of other words.
+//!
+//! @param passphrase an additional secret, which isn't a part of the words. `NULL` and an empty text are the same. Here,
+//!   every character counts, also spaces and capital letters
+//! @param seed_out zeroed after an error
+//! @return
+//! - BTC_ERR_INVALID_PASSWORD: the passphrase has characters that aren't printable ASCII. They can be encoded in more than
+//!   one way, so the same text could lead to different wallets
+//! - the same errors as btc_mnemonic_check()
+LIBBTC_API btc_error btc_mnemonic_to_seed(const char* mnemonic, const char* passphrase, uint8_t seed_out[BTC_MNEMONIC_SEED_SIZE]);
 
 LIBBTC_END_DECL
 

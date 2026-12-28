@@ -25,8 +25,9 @@ LIBBTC_BEGIN_DECL
 LIBBTC_API bool btc_pbkdf2_hmac_sha256(const uint8_t* password, size_t password_len, const uint8_t* salt, size_t salt_len, uint32_t iterations, uint8_t* out, size_t out_len);
 //! The same as btc_pbkdf2_hmac_sha256(), but with HMAC-SHA512 and blocks of 64 bytes.
 //!
-//! The seed of a BIP39 mnemonic is a result of this function. The password is the mnemonic, the salt is `mnemonic` and
-//! the passphrase, with 2048 iterations and 64 bytes. libbtc has no word list, and doesn't check a mnemonic.
+//! The seed of a BIP39 mnemonic is a result of this function. For English words, use btc_mnemonic_to_seed(), which also
+//! checks them. For others, the password is the mnemonic and the salt is `mnemonic` and the passphrase, both normalized
+//! with NFKD, with 2048 iterations and 64 bytes.
 LIBBTC_API bool btc_pbkdf2_hmac_sha512(const uint8_t* password, size_t password_len, const uint8_t* salt, size_t salt_len, uint32_t iterations, uint8_t* out, size_t out_len);
 
 LIBBTC_END_DECL
