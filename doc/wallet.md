@@ -41,9 +41,9 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 | `create` | Makes a new wallet, with a [password](#the-password) if you want. It never overwrites a file. `--format sqlite` selects the other [format of the file](#the-file) |
 | `checkpassword` | Tests if you still know the password, and if somebody has [changed the file](#verify-an-address). No other command needs the password, except with `--verify` |
 | `sync` | Gets the headers of the block chain, and all blocks since the last sync |
-| `getbalance` | The total balance, up to the block of the last sync |
+| `getbalance` | The total balance, up to the block of the last sync. It includes the [change](#keys-and-addresses) |
 | `getnewaddress` | The next address that was never used. `--verify` and `--details` are possible |
-| `listaddresses` | All addresses, with the amount that each one has received. `--verify` and `--details` are possible |
+| `listaddresses` | All addresses that were given out, with the amount that each one has received. Those for change aren't in the list. `--verify` and `--details` are possible |
 | `addressinfo <address>` | The type, the path and the received amount of one address, old or new. An error if it doesn't belong to the wallet. `--verify` is possible |
 | `listunspent` | The outputs that aren't spent |
 | `listtransactions` | All transactions, also those that only spend |
@@ -89,8 +89,10 @@ Don't use it. It only belongs to you if a newer copy of the file has given it ou
 
 * `btc_wallet_create` makes a random master key and remembers the time. No block from before that time (minus two hours, because the time in a block can be wrong) can contain a payment to it, so none of them has to be downloaded.
 * The addresses have the path `m/84h/0h/0h/0/i` of BIP84, on test networks `m/84h/1h/0h/0/i`. Every other wallet with BIP84 finds the same ones with the same master key.
+* **Change:** the wallet can't spend yet, but another wallet can do it with the same master key, for example Bitcoin Core. It sends the change to an address with the path `m/84h/0h/0h/1/i`. The wallet also watches these addresses. Otherwise, the change would be missing in the balance after such a payment. `btc_wallet_output` and `btc_wallet_address` have the field `change` for them. `btc_wallet_get_new_address` and `btc_wallet_get_addresses` never return one, because nobody else should pay to it.
 * `btc_wallet_get_new_address` returns the next address. The new index is on the disk before the application gets the address, so no address is given out twice, even after a power failure.
-* The wallet also watches the next 100 keys (`BTC_WALLET_LOOKUP_WINDOW`). It finds payments to addresses that an old backup of the file doesn't know yet, and then doesn't give them out again. These keys are derived when the file is opened, and not stored.
+* The wallet also watches the next 100 keys (`BTC_WALLET_LOOKUP_WINDOW`) behind the last used one, for addresses and for change separately. It finds payments to addresses that an old backup of the file doesn't know yet, and then doesn't give them out again. These keys are derived when the file is opened, and not stored.
+* Other paths aren't watched: no other account, and no other type of address (`m/44h`, `m/49h` or `m/86h`). If another wallet uses them with the same master key, these coins are missing here.
 
 ## The password
 
@@ -171,18 +173,18 @@ Commit 1
   WALLET      genesis block 0000...e26f, created 2026-12-24 05:36:12 UTC, account xpub...
   SECRET      type 1, encrypted, salt 5c0f..., N 131072, r 8, p 1
 Commit 2
-  NEXT_INDEX  1
+  NEXT_INDEX  address 1
 ```
 
 For a SQLite file, there is the program `sqlite3`. These are the tables:
 
 | Table | Content |
 |---|---|
-| `meta` | The genesis block of the network, the time of the creation, the public key of the account (`xpub...`), the index of the next address |
+| `meta` | The genesis block of the network, the time of the creation, the public key of the account (`xpub...`), the index of the next address (`next_index`) and of the next one for change (`next_change_index`) |
 | `secrets` | The master key (`xprv...`), encrypted if there is a password. Triggers refuse to change or delete it |
 | `blocks` | Height, hash and time of the last blocks |
 | `txs` | The transactions of the wallet, with their block |
-| `outputs` | The outputs that belong to the wallet, and what has spent them |
+| `outputs` | The outputs that belong to the wallet, and what has spent them. The last two numbers of the path are `branch` (0 for addresses, 1 for change) and `key_index` |
 
 ### Another format
 
@@ -190,6 +192,6 @@ For a SQLite file, there is the program `sqlite3`. These are the tables:
 
 ## How it was checked
 
-The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They run with both formats, and also open damaged files and copies from the middle of a change. [logdb.md](logdb.md#how-it-was-tested) has more about crashes and errors of the disk. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
+The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They run with both formats, and also open damaged files and copies from the middle of a change. [logdb.md](logdb.md#how-it-was-tested) has more about crashes and errors of the disk. They try wrong passwords, and change every part of an encrypted key. Of 80 deliberate mistakes in a copy of the code, the tests found all.
 
-`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. It does this with both formats, and kills the program at random times: no address is printed twice. A second implementation of [logdb](logdb.md) in Python calculates the unspent outputs from the file, and gets the same ones. For `--verify`, it replaces the public key or the whole wallet, takes an address, and restores the file. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key. At the end, the type, the path and the received amount of all 106 addresses were the same too.
+`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. It does this with both formats, and kills the program at random times: no address is printed twice. A second implementation of [logdb](logdb.md) in Python calculates the unspent outputs from the file, and gets the same ones. For `--verify`, it replaces the public key or the whole wallet, takes an address, and restores the file. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 31 payments, 13 spends and 4 reorganizations. Bitcoin Core selected the address for the change in 10 of the spends. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key. At the end, the type, the path and the received amount of all 106 addresses were the same too.

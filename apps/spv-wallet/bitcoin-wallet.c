@@ -296,7 +296,9 @@ static bool print_address_info(btc_wallet* wallet, const char* wallet_file, cons
     printf("received:  ");
     print_amount(address.received, false);
     printf("\nverified:  %s\n", options->verify ? "yes" : "no");
-    if (!address.given_out)
+    if (address.change)
+        fprintf(stderr, "This address is only for the change of your own transactions, don't give it to anybody\n");
+    else if (!address.given_out)
         fprintf(stderr, "Warning: %s hasn't given out this address yet. It could be an old backup, then getnewaddress returns used addresses again\n", wallet_file);
     return true;
 }

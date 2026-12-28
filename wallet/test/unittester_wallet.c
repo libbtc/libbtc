@@ -48,6 +48,7 @@ extern void test_wallet_coinbase(void);
 extern void test_wallet_block_order(void);
 extern void test_wallet_flush(void);
 extern void test_wallet_lookup_window(void);
+extern void test_wallet_change(void);
 extern void test_wallet_invalid_blocks(void);
 extern void test_wallet_large_sum(void);
 extern void test_wallet_reorg(void);
@@ -128,6 +129,7 @@ int main(void)
         u_run_test(test_wallet_block_order);
         u_run_test(test_wallet_flush);
         u_run_test(test_wallet_lookup_window);
+        u_run_test(test_wallet_change);
         u_run_test(test_wallet_invalid_blocks);
         u_run_test(test_wallet_large_sum);
         u_run_test(test_wallet_reorg);

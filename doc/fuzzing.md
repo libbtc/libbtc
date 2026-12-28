@@ -81,11 +81,11 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 715 files with 124 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 722 files with 126 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 715 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 722 unusual inputs.
 
 Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 
@@ -206,7 +206,7 @@ In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it i
 
 `fuzz_txbuilder` only ran with the simple driver so far, which doesn't look for new branches. A long run with libFuzzer is still missing.
 
-`fuzz_wallet` is slow, about 80 inputs per second and process: each one derives more than 200 keys and waits for the disk. The first inputs showed that the wallet accepted a file with a payment to an address that wasn't given out, and would then have given it out as a new one. The wallet never writes such a file. Now it refuses it.
+`fuzz_wallet` is slow, because each input derives several hundred keys and waits for the disk. The first inputs showed that the wallet accepted a file with a payment to an address that wasn't given out, and would then have given it out as a new one. The wallet never writes such a file. Now it refuses it.
 
 Nothing else was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 

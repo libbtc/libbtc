@@ -67,28 +67,33 @@ typedef struct stored_tx_ {
 typedef struct stored_output_ {
     uint32_t tx; /* position in the list of all transactions */
     uint32_t n;
-    uint32_t key_index;
+    wallet_key key;
     uint32_t spent_by; /* position of a transaction, or NOT_SPENT */
     int64_t value;
 } stored_output;
 
-struct btc_wallet_ {
-    wallet_store* store;
-    const btc_chainparams* chain;
-    btc_hdnode receive_node; /* m/84h/0h/0h/0, only the public key */
-    bool is_encrypted;
-    uint64_t birthday;
-    btc_error error; /* the content couldn't be loaded any more, so there is nothing below */
-
-    /* Everything below is the result of the records. The file has the same ones, except for those since the last commit.
-       It only changes in the functions apply_... */
-    uint32_t next_index; /* of the next new address */
+/* the keys with the same path except for the last number */
+typedef struct key_branch_ {
+    btc_hdnode node;     /* m/84h/0h/0h/0 or m/84h/0h/0h/1, only the public key */
+    uint32_t next_index; /* the first unused key, which is the next new address */
 
     /* HASH160 of all public keys that we watch, the position is the index of the key */
     uint160* key_hashes;
     uint32_t key_count;
     uint32_t key_alloc;
     hash_table key_table;
+} key_branch;
+
+struct btc_wallet_ {
+    wallet_store* store;
+    const btc_chainparams* chain;
+    bool is_encrypted;
+    uint64_t birthday;
+    btc_error error; /* the content couldn't be loaded any more, so there is nothing below. See check_wallet */
+
+    /* Everything below is the result of the records. The file has the same ones, except for those since the last commit.
+       It only changes in the functions apply_... */
+    key_branch branches[WALLET_BRANCH_COUNT];
 
     /* in the order of the chain */
     stored_tx* txs;
@@ -144,53 +149,59 @@ static void fill_table(hash_table* table, const void* list, uint32_t count, uint
 /* KEYS */
 /* =================================== */
 
-static bool find_key(const btc_wallet* wallet, const uint8_t* hash, uint32_t* index_out)
+static bool find_key(const btc_wallet* wallet, const uint8_t* hash, wallet_key* key_out)
 {
-    const uint32_t slot = *find_slot(&wallet->key_table, wallet->key_hashes, hash);
-    if (slot != 0)
-        *index_out = slot - 1;
-    return slot != 0;
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
+        const key_branch* branch = &wallet->branches[i];
+        const uint32_t slot = *find_slot(&branch->key_table, branch->key_hashes, hash);
+        if (slot != 0) {
+            key_out->branch = i;
+            key_out->index = slot - 1;
+            return true;
+        }
+    }
+    return false;
 }
 
 /* derive all keys up to the end of the lookup window */
-static btc_error derive_keys(btc_wallet* wallet, uint32_t next_index)
+static btc_error derive_keys(key_branch* branch, uint32_t next_index)
 {
     if (next_index > MAX_KEYS - BTC_WALLET_LOOKUP_WINDOW)
         return BTC_ERR_INVALID_DATA;
     const uint32_t count = next_index + BTC_WALLET_LOOKUP_WINDOW;
-    if (count > wallet->key_alloc) {
+    if (count > branch->key_alloc) {
         uint32_t alloc = 256;
         while (alloc < count)
             alloc *= 2;
-        wallet->key_hashes = btc_realloc(wallet->key_hashes, (size_t)alloc * sizeof(uint160));
-        wallet->key_alloc = alloc;
-        fill_table(&wallet->key_table, wallet->key_hashes, wallet->key_count, alloc);
+        branch->key_hashes = btc_realloc(branch->key_hashes, (size_t)alloc * sizeof(uint160));
+        branch->key_alloc = alloc;
+        fill_table(&branch->key_table, branch->key_hashes, branch->key_count, alloc);
     }
-    for (; wallet->key_count < count; wallet->key_count++) {
-        btc_hdnode node = wallet->receive_node;
-        if (!btc_hdnode_public_ckd(&node, wallet->key_count))
+    for (; branch->key_count < count; branch->key_count++) {
+        btc_hdnode node = branch->node;
+        if (!btc_hdnode_public_ckd(&node, branch->key_count))
             return BTC_ERR_INVALID_KEY; /* the probability is 2^-127 */
-        uint8_t* hash = wallet->key_hashes[wallet->key_count];
+        uint8_t* hash = branch->key_hashes[branch->key_count];
         btc_hdnode_get_hash160(&node, hash);
-        *find_slot(&wallet->key_table, wallet->key_hashes, hash) = wallet->key_count + 1;
+        *find_slot(&branch->key_table, branch->key_hashes, hash) = branch->key_count + 1;
     }
     return BTC_OK;
 }
 
 /* the key that the script of an output pays to */
-static bool find_key_of_script(const btc_wallet* wallet, const cstring* script, uint32_t* index_out)
+static bool find_key_of_script(const btc_wallet* wallet, const cstring* script, wallet_key* key_out)
 {
     /* P2WPKH: version 0 and 20 bytes */
     return script && script->len == 2 + sizeof(uint160) && script->str[0] == OP_0 && script->str[1] == sizeof(uint160) &&
-           find_key(wallet, (const uint8_t*)script->str + 2, index_out);
+           find_key(wallet, (const uint8_t*)script->str + 2, key_out);
 }
 
-static btc_error get_address(const btc_wallet* wallet, uint32_t index, char* address_out, size_t address_size)
+static btc_error get_address(const btc_wallet* wallet, const wallet_key* key, char* address_out, size_t address_size)
 {
     static const uint8_t start[2] = {OP_0, sizeof(uint160)};
     cstring* script = cstr_new_sz(sizeof(start) + sizeof(uint160));
     ser_bytes(script, start, sizeof(start));
-    ser_bytes(script, wallet->key_hashes[index], sizeof(uint160));
+    ser_bytes(script, wallet->branches[key->branch].key_hashes[key->index], sizeof(uint160));
     const btc_error error = btc_address_from_script(script, wallet->chain, address_out, address_size);
     cstr_free(script, true);
     return error;
@@ -239,31 +250,35 @@ static bool is_valid_amount(int64_t value)
     return value >= 0 && value <= MAX_MONEY;
 }
 
-static btc_error apply_next_index(btc_wallet* wallet, uint32_t next_index)
+static btc_error apply_next_index(btc_wallet* wallet, const wallet_key* next_key)
 {
-    if (next_index < wallet->next_index)
+    if (next_key->branch >= WALLET_BRANCH_COUNT)
         return BTC_ERR_INVALID_DATA;
-    wallet->next_index = next_index;
-    return derive_keys(wallet, next_index);
+    key_branch* branch = &wallet->branches[next_key->branch];
+    if (next_key->index < branch->next_index)
+        return BTC_ERR_INVALID_DATA;
+    branch->next_index = next_key->index;
+    return derive_keys(branch, next_key->index);
 }
 
 static btc_error apply_outputs(btc_wallet* wallet, const wallet_record* record, const btc_tx* tx)
 {
     for (size_t i = 0; i < record->tx.output_count; i++) {
         const wallet_record_output* entry = &record->tx.outputs[i];
-        uint32_t key_index;
+        wallet_key key;
         if (entry->n >= tx->vout->len || (i > 0 && entry->n <= record->tx.outputs[i - 1].n))
             return BTC_ERR_INVALID_DATA;
-        /* find_new_keys has moved the index before. Otherwise, the wallet would give out a used address */
-        if (entry->key_index >= wallet->next_index)
-            return BTC_ERR_INVALID_DATA;
         const btc_tx_out* out = vector_idx(tx->vout, entry->n);
-        if (!find_key_of_script(wallet, out->script_pubkey, &key_index) || key_index != entry->key_index ||
-            !is_valid_amount(out->value) || out->value > INT64_MAX - wallet->total_received)
+        if (!find_key_of_script(wallet, out->script_pubkey, &key) || key.branch != entry->key.branch || key.index != entry->key.index)
+            return BTC_ERR_INVALID_DATA;
+        /* find_new_keys has moved the index before. Otherwise, the wallet would give out a used address */
+        if (key.index >= wallet->branches[key.branch].next_index)
+            return BTC_ERR_INVALID_DATA;
+        if (!is_valid_amount(out->value) || out->value > INT64_MAX - wallet->total_received)
             return BTC_ERR_INVALID_DATA;
         wallet->total_received += out->value;
         wallet->outputs = grow_list(wallet->outputs, wallet->output_count, sizeof(*wallet->outputs));
-        const stored_output output = {wallet->tx_count, entry->n, key_index, NOT_SPENT, out->value};
+        const stored_output output = {wallet->tx_count, entry->n, key, NOT_SPENT, out->value};
         wallet->outputs[wallet->output_count++] = output;
     }
     return BTC_OK;
@@ -361,7 +376,7 @@ static btc_error apply_record(void* ctx, const wallet_record* record)
     btc_wallet* wallet = ctx;
     switch (record->type) {
     case WALLET_RECORD_NEXT_INDEX:
-        return apply_next_index(wallet, record->next_index);
+        return apply_next_index(wallet, &record->next_key);
     case WALLET_RECORD_TX:
         return apply_tx(wallet, record);
     case WALLET_RECORD_BLOCK:
@@ -390,11 +405,14 @@ static void reset_state(btc_wallet* wallet)
     wallet->total_received = 0;
     wallet->first_block = 0;
     wallet->block_count = 0;
-    wallet->next_index = 0;
-    wallet->key_count = 0;
     wallet->has_changes = false;
-    fill_table(&wallet->key_table, wallet->key_hashes, 0, wallet->key_alloc);
     fill_table(&wallet->tx_table, wallet->txs, 0, 0);
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
+        key_branch* branch = &wallet->branches[i];
+        branch->next_index = 0;
+        branch->key_count = 0;
+        fill_table(&branch->key_table, branch->key_hashes, 0, branch->key_alloc);
+    }
 }
 
 /* a change in memory, and in the file after the next commit */
@@ -410,9 +428,9 @@ static btc_error change(btc_wallet* wallet, const wallet_record* record)
     return wallet->store->methods->add(wallet->store, record);
 }
 
-static btc_error change_next_index(btc_wallet* wallet, uint32_t next_index)
+static btc_error change_next_index(btc_wallet* wallet, uint32_t branch, uint32_t next_index)
 {
-    const wallet_record record = {.type = WALLET_RECORD_NEXT_INDEX, .next_index = next_index};
+    const wallet_record record = {.type = WALLET_RECORD_NEXT_INDEX, .next_key = {branch, next_index}};
     return change(wallet, &record);
 }
 
@@ -421,7 +439,9 @@ static btc_error load_state(btc_wallet* wallet)
 {
     bool incomplete;
     reset_state(wallet);
-    btc_error error = derive_keys(wallet, 0);
+    btc_error error = BTC_OK;
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT && !error; i++)
+        error = derive_keys(&wallet->branches[i], 0);
     if (!error)
         error = wallet->store->methods->load(wallet->store, apply_record, wallet, &incomplete);
     if (error)
@@ -431,8 +451,9 @@ static btc_error load_state(btc_wallet* wallet)
         return BTC_ERR_INVALID_DATA;
     /* What is missing could have been a new address that somebody already knows. So it is left out. Everything else is
        found in the blocks again */
-    if (incomplete && wallet->next_index < MAX_KEYS - BTC_WALLET_LOOKUP_WINDOW)
-        return change_next_index(wallet, wallet->next_index + 1);
+    const uint32_t next_index = wallet->branches[WALLET_BRANCH_RECEIVE].next_index;
+    if (incomplete && next_index < MAX_KEYS - BTC_WALLET_LOOKUP_WINDOW)
+        return change_next_index(wallet, WALLET_BRANCH_RECEIVE, next_index + 1);
     return BTC_OK;
 }
 
@@ -581,7 +602,8 @@ btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, bt
     if (!error) {
         /* Do the addresses belong to this key? If somebody has changed the account in the file, they are paid. The chain
            code doesn't have to be compared, the public key of a child depends on it */
-        if (btc_hdnode_public_ckd(&account, 0) && memcmp(account.public_key, wallet->receive_node.public_key, sizeof(account.public_key)) == 0)
+        const btc_hdnode* node = &wallet->branches[WALLET_BRANCH_RECEIVE].node;
+        if (btc_hdnode_public_ckd(&account, WALLET_BRANCH_RECEIVE) && memcmp(account.public_key, node->public_key, sizeof(account.public_key)) == 0)
             *master_out = master;
         else
             error = BTC_ERR_INVALID_DATA;
@@ -595,12 +617,19 @@ btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, bt
 static btc_error load_keys(btc_wallet* wallet)
 {
     wallet_keys keys;
-    btc_hdnode* node = &wallet->receive_node;
+    btc_hdnode account;
+    memset(&account, 0, sizeof(account));
     btc_error error = wallet->store->methods->read_keys(wallet->store, &keys);
     if (!error && memcmp(keys.genesis, wallet->chain->genesisblockhash, BTC_HASH_LENGTH) != 0)
         error = BTC_ERR_WRONG_NETWORK;
-    if (!error && (!btc_hdnode_deserialize(keys.account, wallet->chain, node) || btc_hdnode_has_privkey(node) || !btc_hdnode_public_ckd(node, 0)))
+    if (!error && (!btc_hdnode_deserialize(keys.account, wallet->chain, &account) || btc_hdnode_has_privkey(&account)))
         error = BTC_ERR_INVALID_DATA;
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT && !error; i++) {
+        wallet->branches[i].node = account;
+        if (!btc_hdnode_public_ckd(&wallet->branches[i].node, i))
+            error = BTC_ERR_INVALID_DATA;
+    }
+    btc_mem_zero(&account, sizeof(account)); /* a changed file could have a private key there */
     if (!error && !is_valid_secret(&keys.secret))
         error = BTC_ERR_INVALID_DATA;
     wallet->birthday = keys.birthday;
@@ -625,8 +654,10 @@ static void free_wallet(btc_wallet* wallet)
     btc_free(wallet->tx_table.slots);
     btc_free(wallet->outputs);
     btc_free(wallet->blocks);
-    btc_free(wallet->key_hashes);
-    btc_free(wallet->key_table.slots);
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
+        btc_free(wallet->branches[i].key_hashes);
+        btc_free(wallet->branches[i].key_table.slots);
+    }
     wallet->store->methods->close(wallet->store);
     btc_mem_zero(wallet, sizeof(*wallet));
     btc_free(wallet);
@@ -638,8 +669,10 @@ static btc_error load_wallet(wallet_store* store, const btc_chainparams* chain, 
     btc_wallet* wallet = btc_calloc(1, sizeof(*wallet));
     wallet->store = store;
     wallet->chain = chain;
-    wallet->key_table.element_size = sizeof(uint160);
-    wallet->key_table.hash_size = sizeof(uint160);
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
+        wallet->branches[i].key_table.element_size = sizeof(uint160);
+        wallet->branches[i].key_table.hash_size = sizeof(uint160);
+    }
     wallet->tx_table.element_size = sizeof(stored_tx);
     wallet->tx_table.hash_size = sizeof(uint256);
     btc_error error = load_keys(wallet);
@@ -802,13 +835,14 @@ btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* address_out, size
     if (!address_out)
         return BTC_ERR_INVALID_ARGUMENT;
     char address[BTC_ADDRESS_MAX_SIZE];
-    error = get_address(wallet, wallet->next_index, address, sizeof(address));
+    const wallet_key key = {WALLET_BRANCH_RECEIVE, wallet->branches[WALLET_BRANCH_RECEIVE].next_index};
+    error = get_address(wallet, &key, address, sizeof(address));
     if (error)
         return error;
     if (strlen(address) >= address_size)
         return BTC_ERR_BUFFER_TOO_SMALL;
 
-    error = change_next_index(wallet, wallet->next_index + 1);
+    error = change_next_index(wallet, key.branch, key.index + 1);
     if (error)
         return cancel(wallet, error);
     /* nobody may see the address before this, otherwise it could be given out again after a crash */
@@ -819,14 +853,15 @@ btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* address_out, size
 }
 
 /* everything except for the amount, which is 0 */
-static btc_error describe_address(const btc_wallet* wallet, uint32_t index, btc_wallet_address* address_out)
+static btc_error describe_address(const btc_wallet* wallet, const wallet_key* key, btc_wallet_address* address_out)
 {
     memset(address_out, 0, sizeof(*address_out));
-    address_out->index = index;
+    address_out->change = key->branch == WALLET_BRANCH_CHANGE;
+    address_out->index = key->index;
     address_out->type = BTC_ADDRESS_P2WPKH;
-    address_out->given_out = index < wallet->next_index;
-    snprintf(address_out->path, sizeof(address_out->path), "%s/0/%" PRIu32, get_account_path(wallet->chain), index);
-    return get_address(wallet, index, address_out->address, sizeof(address_out->address));
+    address_out->given_out = key->index < wallet->branches[key->branch].next_index;
+    snprintf(address_out->path, sizeof(address_out->path), "%s/%" PRIu32 "/%" PRIu32, get_account_path(wallet->chain), key->branch, key->index);
+    return get_address(wallet, key, address_out->address, sizeof(address_out->address));
 }
 
 btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addresses_out, size_t* count_out)
@@ -838,23 +873,27 @@ btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addr
         return BTC_ERR_INVALID_ARGUMENT;
     *addresses_out = NULL;
     *count_out = 0;
-    if (wallet->next_index == 0)
+    const uint32_t count = wallet->branches[WALLET_BRANCH_RECEIVE].next_index;
+    if (count == 0)
         return BTC_OK;
 
-    btc_wallet_address* list = btc_calloc(wallet->next_index, sizeof(*list));
-    for (uint32_t i = 0; i < wallet->next_index && !error; i++)
-        error = describe_address(wallet, i, &list[i]);
+    btc_wallet_address* list = btc_calloc(count, sizeof(*list));
+    for (uint32_t i = 0; i < count && !error; i++) {
+        const wallet_key key = {WALLET_BRANCH_RECEIVE, i};
+        error = describe_address(wallet, &key, &list[i]);
+    }
     if (error) {
         btc_free(list);
         return error;
     }
     for (uint32_t i = 0; i < wallet->output_count; i++) {
         /* a key behind the last address isn't used, find_new_keys moves the next index */
-        if (wallet->outputs[i].key_index < wallet->next_index)
-            list[wallet->outputs[i].key_index].received += wallet->outputs[i].value;
+        const stored_output* output = &wallet->outputs[i];
+        if (output->key.branch == WALLET_BRANCH_RECEIVE && output->key.index < count)
+            list[output->key.index].received += output->value;
     }
     *addresses_out = list;
-    *count_out = wallet->next_index;
+    *count_out = count;
     return BTC_OK;
 }
 
@@ -870,22 +909,23 @@ btc_error btc_wallet_find_address(btc_wallet* wallet, const char* address, btc_w
         return BTC_ERR_INVALID_ARGUMENT;
 
     /* compare the scripts, because the same address can also be written in capital letters */
-    uint32_t index;
+    wallet_key key;
     cstring* script = cstr_new_sz(64);
     error = btc_address_to_script(address, wallet->chain, script);
-    if (!error && !find_key_of_script(wallet, script, &index))
+    if (!error && !find_key_of_script(wallet, script, &key))
         error = BTC_ERR_NOT_FOUND;
     cstr_free(script, true);
     if (error)
         return error;
 
     btc_wallet_address found;
-    error = describe_address(wallet, index, &found);
+    error = describe_address(wallet, &key, &found);
     if (error)
         return error;
     for (uint32_t i = 0; i < wallet->output_count; i++) {
-        if (wallet->outputs[i].key_index == index)
-            found.received += wallet->outputs[i].value;
+        const stored_output* output = &wallet->outputs[i];
+        if (output->key.branch == key.branch && output->key.index == key.index)
+            found.received += output->value;
     }
     *address_out = found;
     return BTC_OK;
@@ -918,27 +958,40 @@ uint32_t btc_wallet_get_scan_start_time(const btc_wallet* wallet)
     return start < UINT32_MAX ? (uint32_t)start : UINT32_MAX;
 }
 
-/* If somebody pays to a key that we haven't given out, this file is older than another copy of it. So don't give out
-   the keys up to this one, and look further. A payment to one of the new keys can be in the same block, even before */
+/* If somebody pays to a key that we haven't given out, this file is older than another copy of it, or another program uses
+   the same master key. So don't give out the keys up to this one, and look further. A payment to one of the new keys can
+   be in the same block, even before */
 static btc_error find_new_keys(btc_wallet* wallet, const vector* txs)
 {
-    uint32_t next_index = wallet->next_index;
-    uint32_t key_count;
+    uint32_t next_index[WALLET_BRANCH_COUNT];
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++)
+        next_index[i] = wallet->branches[i].next_index;
+    bool has_new_keys;
     do {
-        key_count = wallet->key_count;
         for (size_t i = 0; i < txs->len; i++) {
             const btc_tx* tx = vector_idx(txs, i);
             for (size_t n = 0; n < tx->vout->len; n++) {
-                uint32_t index;
-                if (find_key_of_script(wallet, ((const btc_tx_out*)vector_idx(tx->vout, n))->script_pubkey, &index) && index >= next_index)
-                    next_index = index + 1;
+                wallet_key key;
+                if (find_key_of_script(wallet, ((const btc_tx_out*)vector_idx(tx->vout, n))->script_pubkey, &key) && key.index >= next_index[key.branch])
+                    next_index[key.branch] = key.index + 1;
             }
         }
-        const btc_error error = derive_keys(wallet, next_index);
+        has_new_keys = false;
+        for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
+            key_branch* branch = &wallet->branches[i];
+            const uint32_t key_count = branch->key_count;
+            const btc_error error = derive_keys(branch, next_index[i]);
+            if (error)
+                return error;
+            has_new_keys = has_new_keys || branch->key_count != key_count;
+        }
+    } while (has_new_keys);
+    for (uint32_t i = 0; i < WALLET_BRANCH_COUNT; i++) {
+        const btc_error error = next_index[i] != wallet->branches[i].next_index ? change_next_index(wallet, i, next_index[i]) : BTC_OK;
         if (error)
             return error;
-    } while (wallet->key_count != key_count);
-    return next_index != wallet->next_index ? change_next_index(wallet, next_index) : BTC_OK;
+    }
+    return BTC_OK;
 }
 
 static bool spends_our_output(const btc_wallet* wallet, const btc_tx* tx)
@@ -959,8 +1012,8 @@ static btc_error find_our_outputs(const btc_wallet* wallet, const btc_tx* tx, wa
     *count_out = 0;
     for (size_t n = 0; n < tx->vout->len; n++) {
         const btc_tx_out* out = vector_idx(tx->vout, n);
-        uint32_t index;
-        if (!find_key_of_script(wallet, out->script_pubkey, &index))
+        wallet_key key;
+        if (!find_key_of_script(wallet, out->script_pubkey, &key))
             continue;
         if (!is_valid_amount(out->value)) {
             btc_free(list);
@@ -968,7 +1021,7 @@ static btc_error find_our_outputs(const btc_wallet* wallet, const btc_tx* tx, wa
         }
         list = grow_list(list, count, sizeof(*list));
         list[count].n = (uint32_t)n;
-        list[count++].key_index = index;
+        list[count++].key = key;
     }
     *list_out = list;
     *count_out = count;
@@ -1142,13 +1195,14 @@ btc_error btc_wallet_get_outputs(btc_wallet* wallet, bool with_spent, btc_wallet
         memcpy(out->txid, tx->txid, sizeof(out->txid));
         out->n = output->n;
         out->value = output->value;
-        out->key_index = output->key_index;
+        out->change = output->key.branch == WALLET_BRANCH_CHANGE;
+        out->key_index = output->key.index;
         out->height = tx->height;
         out->immature = is_immature(wallet, tx);
         out->spent = spent;
         if (spent)
             memcpy(out->spent_by, wallet->txs[output->spent_by].txid, sizeof(out->spent_by));
-        error = get_address(wallet, output->key_index, out->address, sizeof(out->address));
+        error = get_address(wallet, &output->key, out->address, sizeof(out->address));
     }
     if (error) {
         btc_free(list);

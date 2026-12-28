@@ -60,6 +60,8 @@ These changes only concern `libbtc_net`:
 
 A `wallet.db` from before the encryption of the master key is refused too, and stays unchanged. Its table `secrets` contains the master key as text, which `btc_wallet_create_from_key` accepts.
 
+The wallet also finds the [change](wallet.md#keys-and-addresses) that another wallet with the same master key gets (`m/84h/0h/0h/1/i`). `btc_wallet_output` and `btc_wallet_address` have the new field `change`: `key_index` or `index` alone doesn't identify a key any more.
+
 `btc_wallet_create` and `btc_wallet_create_from_key` have a new parameter for the [format of the file](wallet.md#the-file). `BTC_WALLET_FORMAT_LOGDB` is the default for new wallets, `BTC_WALLET_FORMAT_SQLITE` is the format from before. **Existing files need the CMake option `-DWITH_SQLITE=ON`,** which is off by default. Without it, there is the new error `BTC_ERR_UNSUPPORTED_FORMAT`, and the file stays as it is.
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

@@ -516,6 +516,9 @@ builder_calls = {
 # the first two addresses of its keys, bc1qcr8te4... and bc1qnjg0jd...
 KEY_0 = h("0014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e2")
 KEY_1 = h("00149c90f934ea51fa0f6504177043e0908da6929983")
+# the first two for change, bc1q8c6fsh... and the next one
+CHANGE_0 = h("00143e34985dca6fddc9fb369940e4c7d8e2873f529c")
+CHANGE_1 = h("00144227d834f1aae95273f0c87495f4ff0cb3665452")
 OPTION_KEYS, OPTION_RAW, OPTION_LENGTH = 1, 2, 4
 GENESIS_MAINNET = h("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")[::-1]
 ACCOUNT = b"xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
@@ -526,8 +529,9 @@ def record(kind, data):
     return struct.pack("<BH", kind, len(data)) + data
 
 
-def next_index(n):
-    return record(3, struct.pack("<I", n))
+def next_index(n, branch=0):
+    """branch: 0 for addresses, 1 for change"""
+    return record(3, struct.pack("<BI", branch, n))
 
 
 def wallet_block(height):
@@ -535,12 +539,12 @@ def wallet_block(height):
 
 
 def wallet_tx(height, position, spends, outputs, ours, rest=b""):
-    """spends: which transaction before this one, or None. outputs: (amount, script), ours: (position, key)"""
+    """spends: which transaction before this one, or None. outputs: (amount, script), ours: (position, key) or (position, key, branch)"""
     previous = b"\x22" * 32 if spends is None else bytes([spends]) + bytes(31) # fuzz_wallet.c replaces it by the hash
     raw = struct.pack("<iB32sIBIB", 2, 1, previous, 0, 0, 0xffffffff, len(outputs))
     raw += b"".join(struct.pack("<qB", amount, len(script)) + script for amount, script in outputs) + bytes(4)
     data = struct.pack("<IIII", height, position, 1700000000 + height, len(ours))
-    return record(4, data + b"".join(struct.pack("<II", *output) for output in ours) + raw + rest)
+    return record(4, data + b"".join(struct.pack("<IBI", output[0], output[2] if len(output) > 2 else 0, output[1]) for output in ours) + raw + rest)
 
 
 def wallet_input(records, options=0, cut=0):
@@ -548,6 +552,7 @@ def wallet_input(records, options=0, cut=0):
 
 
 PAYMENT = wallet_tx(1, 1, None, [(5000, KEY_0), (7, P2PKH), (6000, KEY_1)], [(0, 0), (2, 1)]) + wallet_block(1)
+CHANGE = wallet_tx(2, 3, 0, [(3000, CHANGE_1), (100, P2PKH), (900, CHANGE_0), (50, KEY_0)], [(0, 1, 1), (2, 0, 1), (3, 0)]) + wallet_block(2)
 SPEND = wallet_tx(2, 3, 0, [(100, P2PKH), (4000, KEY_1)], [(1, 1)]) + wallet_block(2)
 MAX_MONEY = 21000000 * 100000000
 wallets = {
@@ -560,7 +565,7 @@ wallets = {
     "spend": wallet_input(next_index(2) + END + PAYMENT + END + SPEND + wallet_block(3) + END),
     "only-spend": wallet_input(next_index(2) + PAYMENT + wallet_tx(2, 1, 0, [(100, P2PKH)], []) + wallet_block(2)),
     "same-block": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)]) + wallet_tx(1, 2, 0, [(4000, KEY_1)], [(0, 1)]) + wallet_block(1)),
-    "coinbase": wallet_input(next_index(2) + record(4, struct.pack("<IIII", 1, 0, 1700000001, 1) + struct.pack("<II", 0, 0) +
+    "coinbase": wallet_input(next_index(2) + record(4, struct.pack("<IIII", 1, 0, 1700000001, 1) + struct.pack("<IBI", 0, 0, 0) +
                                     struct.pack("<iB32sIBBIB", 1, 1, b"", 0xffffffff, 1, 0x51, 0xffffffff, 1) +
                                     struct.pack("<qB", 5000000000, 22) + KEY_0 + bytes(4)) + wallet_block(1)),
     "undo": wallet_input(next_index(2) + PAYMENT + SPEND + END + record(6, struct.pack("<I", 2)) + wallet_block(2) + END),
@@ -580,7 +585,14 @@ wallets = {
     "damaged": wallet_input(next_index(1) + END + DAMAGED + next_index(2) + END + next_index(2) + END),
     "damaged-last": wallet_input(next_index(1) + END + DAMAGED + next_index(2) + END),
     "length": wallet_input((next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)]))[:-4], OPTION_LENGTH), # no lock time
-    "index-longer": wallet_input(record(3, bytes(5))),
+    "index-longer": wallet_input(record(3, bytes(6))),
+    "index-branch": wallet_input(next_index(1, 2)),
+    "index-change": wallet_input(next_index(3, 1) + next_index(2) + END + next_index(4, 1) + next_index(3) + END),
+    "index-change-smaller": wallet_input(next_index(3, 1) + next_index(2, 1)),
+    "change": wallet_input(next_index(2) + PAYMENT + END + next_index(2, 1) + CHANGE + END),
+    "change-not-used": wallet_input(next_index(2) + PAYMENT + END + next_index(1, 1) + CHANGE + END),
+    "change-wrong-branch": wallet_input(next_index(2) + next_index(2, 1) + wallet_tx(1, 1, None, [(1, CHANGE_1)], [(0, 1, 0)]) + wallet_block(1)),
+    "change-branch-2": wallet_input(next_index(2) + next_index(2, 1) + wallet_tx(1, 1, None, [(1, CHANGE_1)], [(0, 1, 2)]) + wallet_block(1)),
     "block-longer": wallet_input(record(5, bytes(41))),
     "undo-longer": wallet_input(record(6, bytes(5))),
     "tx-longer": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)], b"\0") + wallet_block(1)),

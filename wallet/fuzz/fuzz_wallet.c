@@ -67,6 +67,8 @@ enum options {
 #define RECORD_UNDO 6
 #define MAX_NEXT_INDEX 120 /* more than BTC_WALLET_LOOKUP_WINDOW */
 #define MAX_KEYS 0x80000000
+#define BRANCHES 2    /* 0 for addresses, 1 for change */
+#define OUTPUT_SIZE 9 /* of our outputs in RECORD_TX: position, branch, index of the key */
 #define MAX_TXS 256
 #define MAX_COMMITS 4096
 #define MAX_MONEY (21000000 * (int64_t)100000000)
@@ -161,7 +163,7 @@ static bool file_equals(const cstring* expected)
 typedef struct {
     uint256 tx_hashes[MAX_TXS];
     size_t tx_count;
-    uint32_t next_index;
+    uint32_t next_index[BRANCHES];
     bool is_first_commit; /* it has the keys, so the rules for all other records don't apply */
     bool is_refused;      /* the wallet has to refuse the file, if it gets to this commit */
     bool is_damaged;      /* the commit has a wrong checksum */
@@ -181,10 +183,10 @@ static bool prepare_tx(char* data, size_t size, file_state* state)
     if (size < 16)
         return false;
     const uint32_t output_count = read_u32(data + 12);
-    if (output_count > (size - 16) / 8)
+    if (output_count > (size - 16) / OUTPUT_SIZE)
         return false;
-    char* raw = data + 16 + 8 * output_count;
-    const size_t raw_size = size - 16 - 8 * output_count;
+    char* raw = data + 16 + OUTPUT_SIZE * output_count;
+    const size_t raw_size = size - 16 - OUTPUT_SIZE * output_count;
     /* version, number of the inputs, hash. Not for a transaction with witnesses */
     if (raw_size >= 37 && memcmp(raw + 6, zeros, sizeof(zeros)) == 0 && (uint8_t)raw[5] < state->tx_count)
         memcpy(raw + 5, state->tx_hashes[state->tx_count - 1 - (uint8_t)raw[5]], sizeof(uint256));
@@ -201,16 +203,17 @@ static bool prepare_tx(char* data, size_t size, file_state* state)
 /* Corrects a record. False if the wallet has to refuse it. True doesn't mean that it is valid */
 static bool prepare_record(uint8_t type, char* data, size_t size, file_state* state)
 {
-    uint32_t index;
+    uint32_t branch, index;
     switch (type) {
     case RECORD_NEXT_INDEX:
-        if (size < 4 || read_u32(data) >= MAX_KEYS)
+        if (size < 5 || (uint8_t)data[0] >= BRANCHES || read_u32(data + 1) >= MAX_KEYS)
             return false;
-        index = read_u32(data) % MAX_NEXT_INDEX;
-        write_u32(data, index);
-        if (size != 4 || index < state->next_index)
+        branch = (uint8_t)data[0];
+        index = read_u32(data + 1) % MAX_NEXT_INDEX;
+        write_u32(data + 1, index);
+        if (size != 5 || index < state->next_index[branch])
             return false;
-        state->next_index = index;
+        state->next_index[branch] = index;
         return true;
     case RECORD_TX:
         return prepare_tx(data, size, state);
@@ -331,6 +334,11 @@ static void check_outputs(btc_wallet* wallet, const btc_wallet_tx* list, size_t 
             position++;
         FUZZ_CHECK(position < tx_count && output->n < txs[position]->vout->len);
 
+        /* the key of the output, found in another way */
+        btc_wallet_address address;
+        FUZZ_CHECK(!btc_wallet_find_address(wallet, output->address, &address) && address.given_out);
+        FUZZ_CHECK(address.change == output->change && address.index == output->key_index && address.received >= output->value);
+
         const btc_tx_out* out = vector_idx(txs[position]->vout, output->n);
         btc_tx* expected = btc_tx_new();
         FUZZ_CHECK(btc_tx_add_address_out(expected, &btc_chainparams_main, output->value, output->address));
@@ -364,7 +372,7 @@ static cstring* get_content(btc_wallet* wallet)
     btc_wallet_output* outputs;
     btc_wallet_tx* txs;
     size_t tx_count, count;
-    int64_t sum = 0, received = 0, all_received = 0;
+    int64_t sum = 0, received = 0, change = 0, all_received = 0;
 
     memset(&last, 0, sizeof(last));
     const btc_error error = btc_wallet_get_last_block(wallet, &last);
@@ -400,13 +408,16 @@ static cstring* get_content(btc_wallet* wallet)
     FUZZ_CHECK(!btc_wallet_get_outputs(wallet, true, &outputs, &count));
     for (size_t i = 0; i < count; i++) {
         received += outputs[i].value;
+        if (outputs[i].change)
+            change += outputs[i].value;
         if (!outputs[i].spent)
             sum -= outputs[i].value;
         ser_u256(s, outputs[i].txid);
         ser_u32(s, outputs[i].n);
         ser_u64(s, (uint64_t)outputs[i].value);
         ser_str(s, outputs[i].address, sizeof(outputs[i].address));
-        ser_u32(s, outputs[i].immature | outputs[i].spent << 1);
+        ser_u32(s, outputs[i].immature | outputs[i].spent << 1 | outputs[i].change << 2);
+        ser_u32(s, outputs[i].key_index);
         ser_u256(s, outputs[i].spent_by);
     }
     FUZZ_CHECK(sum == 0 && received == all_received);
@@ -416,10 +427,11 @@ static cstring* get_content(btc_wallet* wallet)
 
     FUZZ_CHECK(!btc_wallet_get_addresses(wallet, &addresses, &count));
     for (size_t i = 0; i < count; i++) {
+        FUZZ_CHECK(!addresses[i].change && addresses[i].given_out);
         received -= addresses[i].received;
         ser_str(s, addresses[i].address, sizeof(addresses[i].address));
     }
-    FUZZ_CHECK(received == 0);
+    FUZZ_CHECK(received == change); /* the addresses for change aren't in the list */
     btc_free(addresses);
     return s;
 }

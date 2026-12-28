@@ -45,8 +45,19 @@ typedef struct wallet_keys_ {
     wallet_secret secret;
 } wallet_keys;
 
+/* The keys are in two branches, like in every wallet with BIP84. The numbers are part of the path and of the files */
+enum { WALLET_BRANCH_RECEIVE = 0, /* m/84h/0h/0h/0, for the addresses that are given out */
+       WALLET_BRANCH_CHANGE = 1,  /* m/84h/0h/0h/1, for the change of our own transactions */
+       WALLET_BRANCH_COUNT = 2 };
+
+/* the last two numbers of the path */
+typedef struct wallet_key_ {
+    uint32_t branch;
+    uint32_t index;
+} wallet_key;
+
 typedef enum wallet_record_type_ {
-    WALLET_RECORD_NEXT_INDEX, /* of the next new address. It never gets smaller. 0 if there is no such record */
+    WALLET_RECORD_NEXT_INDEX, /* the first unused key of a branch. It never gets smaller. 0 if there is no such record */
     WALLET_RECORD_TX,         /* a transaction of the next block */
     WALLET_RECORD_BLOCK,      /* the next block, after its transactions */
     WALLET_RECORD_UNDO        /* forget all blocks and transactions from a height on */
@@ -55,13 +66,13 @@ typedef enum wallet_record_type_ {
 /* an output that belongs to the wallet */
 typedef struct wallet_record_output_ {
     uint32_t n;
-    uint32_t key_index;
+    wallet_key key;
 } wallet_record_output;
 
 typedef struct wallet_record_ {
     wallet_record_type type;
     /* only the fields of this type are used */
-    uint32_t next_index;
+    wallet_key next_key;
     uint32_t undo_height;
     btc_wallet_block block;
     struct {

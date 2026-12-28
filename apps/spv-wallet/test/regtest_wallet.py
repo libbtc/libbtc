@@ -32,7 +32,7 @@ def satoshis(text):
 class Tests:
     def __init__(self, node, program, directory, port):
         self.node, self.program, self.directory, self.port = node, program, directory, port
-        self.failed = self.payments = self.spends = self.reorgs = 0
+        self.failed = self.payments = self.spends = self.changes = self.reorgs = 0
 
     def wallet(self, *command, stdin=""):
         result = subprocess.run([self.program, "--regtest", "--ips", "127.0.0.1:%d" % self.port, *command], cwd=self.directory, input=stdin,
@@ -53,7 +53,7 @@ class Tests:
         self.node.rpc("syncwithvalidationinterfacequeue")
         self.wallet("sync")
         # Only the chain counts. Core's wallet also knows its own transactions that aren't in a block any more
-        utxos = self.node.rpc("scantxoutset", "start", [{"desc": self.descriptor, "range": 1000}])
+        utxos = self.node.rpc("scantxoutset", "start", [{"desc": descriptor, "range": 1000} for descriptor in self.descriptors])
         immature = [o for o in utxos["unspents"] if o["coinbase"] and utxos["height"] - o["height"] < 100]
         outputs = [(o["txid"], o["vout"], satoshis(o["amount"]), utxos["height"] - o["height"] + 1, o in immature) for o in utxos["unspents"]]
         lines = [line.split("  ") for line in self.wallet("listunspent").splitlines()]
@@ -80,6 +80,16 @@ class Tests:
             self.check("info of " + address, [address, address_type, path, received + " BTC", "no"], [value.strip() for value in info.values()])
         return len(lines)
 
+    def compare_change(self):
+        """the addresses for change that Core has used"""
+        used = {entry["address"] for entry in self.node.rpc("listunspent", 1, 9999999, wallet="same")} - {line.split()[0] for line in self.wallet("listaddresses").splitlines()}
+        for address in used:
+            core = self.node.rpc("getaddressinfo", address, wallet="same")
+            info = dict(line.split(":", 1) for line in self.wallet("addressinfo", address).splitlines())
+            self.check("path of " + address, (True, core["hdkeypath"]), (core["ischange"], info["path"].strip()))
+            self.check("branch of " + address, True, "/1h/0h/1/" in core["hdkeypath"])
+        return len(used)
+
     def run(self):
         random.seed(1)
         rpc = self.node.rpc
@@ -94,10 +104,13 @@ class Tests:
         self.check("the key isn't encrypted", (logdb.SECRET, bytes([logdb.SECRET_XPRV, logdb.ENCRYPTION_NONE])), (kind, secret[:2]))
         master = secret[2:].decode()
         rpc("createwallet", "same", False, True)
-        descriptor = "wpkh(%s/84h/1h/0h/0/*)" % master
-        self.descriptor = descriptor = descriptor + "#" + rpc("getdescriptorinfo", descriptor)["checksum"]
-        imported = rpc("importdescriptors", [{"desc": descriptor, "timestamp": "now", "active": True, "range": 1000}], wallet="same")
-        self.check("import", True, imported[0]["success"])
+        # the addresses, and those for change
+        self.descriptors = ["wpkh(%s/84h/1h/0h/%d/*)" % (master, branch) for branch in range(2)]
+        self.descriptors = [descriptor + "#" + rpc("getdescriptorinfo", descriptor)["checksum"] for descriptor in self.descriptors]
+        imported = rpc("importdescriptors", [{"desc": descriptor, "timestamp": "now", "active": True, "internal": branch == 1, "range": 1000}
+                                             for branch, descriptor in enumerate(self.descriptors)], wallet="same")
+        self.check("import", [True, True], [result["success"] for result in imported])
+        descriptor = self.descriptors[0]
 
         addresses = [self.wallet("getnewaddress").strip() for _ in range(5)]
         self.check("addresses", rpc("deriveaddresses", descriptor, [0, 4]), addresses)
@@ -123,9 +136,14 @@ class Tests:
                 rpc("sendtoaddress", random.choice(addresses), random.randrange(10000, 100000000) / 100000000, wallet="core")
                 self.payments += 1
             for _ in range(random.randrange(0, 3)):
-                # with change that goes back to the wallet, which can be spent before it is in a block
-                rpc("send", [{core_address: random.randrange(10000, 1000000) / 100000000}], None, "unset", 2,
-                    {"change_address": random.choice(addresses), "include_unsafe": True}, wallet="same")
+                # Core selects one of its addresses for change, or it is one that was given out. Both can be spent before
+                # they are in a block
+                options = {"include_unsafe": True}
+                if random.randrange(3) == 0:
+                    options["change_address"] = random.choice(addresses)
+                else:
+                    self.changes += 1
+                rpc("send", [{core_address: random.randrange(10000, 1000000) / 100000000}], None, "unset", 2, options, wallet="same")
                 self.spends += 1
             rpc("generatetoaddress", random.randrange(1, 4), random.choice([core_address, addresses[0]]))
             self.compare("round %d" % i)
@@ -147,7 +165,9 @@ class Tests:
                         except RPCError:
                             pass  # it needs one of the others, or coins that don't exist any more
         self.check("number of addresses", 106, self.compare_addresses())
-        print("%d payments, %d spends and %d reorganizations, %d failed checks" % (self.payments, self.spends, self.reorgs, self.failed))
+        self.check("there is change", True, self.compare_change() > 0)
+        print("%d payments, %d spends (%d with an address for change) and %d reorganizations, %d failed checks" %
+              (self.payments, self.spends, self.changes, self.reorgs, self.failed))
         return self.failed
 
 

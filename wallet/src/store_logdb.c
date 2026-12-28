@@ -38,6 +38,9 @@ static const uint8_t ENCRYPTION_SCRYPT = 1; /* scrypt makes the key for ChaCha20
 /* The keys are exactly the first commit, and never appear again. So nothing that is written later can replace them */
 static const size_t KEY_RECORD_COUNT = 2;
 
+/* an output of RECORD_TX: position, branch, index of the key */
+static const size_t OUTPUT_SIZE = 4 + 1 + 4;
+
 typedef struct logdb_store_ {
     wallet_store base; /* has to be the first one */
     btc_logdb* db;
@@ -139,6 +142,22 @@ static btc_error logdb_read_keys(wallet_store* base, wallet_keys* keys_out)
 /* RECORDS */
 /* =================================== */
 
+static void ser_key(cstring* data, const wallet_key* key)
+{
+    const uint8_t branch = (uint8_t)key->branch;
+    ser_bytes(data, &branch, 1);
+    ser_u32(data, key->index);
+}
+
+static bool deser_key(wallet_key* key_out, struct const_buffer* data)
+{
+    uint8_t branch;
+    if (!deser_bytes(&branch, data, 1) || !deser_u32(&key_out->index, data))
+        return false;
+    key_out->branch = branch;
+    return branch < WALLET_BRANCH_COUNT;
+}
+
 static btc_error logdb_add(wallet_store* base, const wallet_record* record)
 {
     logdb_store* store = (logdb_store*)base;
@@ -147,7 +166,7 @@ static btc_error logdb_add(wallet_store* base, const wallet_record* record)
     switch (record->type) {
     case WALLET_RECORD_NEXT_INDEX:
         type = RECORD_NEXT_INDEX;
-        ser_u32(data, record->next_index);
+        ser_key(data, &record->next_key);
         break;
     case WALLET_RECORD_TX:
         type = RECORD_TX;
@@ -157,7 +176,7 @@ static btc_error logdb_add(wallet_store* base, const wallet_record* record)
         ser_u32(data, (uint32_t)record->tx.output_count);
         for (size_t i = 0; i < record->tx.output_count; i++) {
             ser_u32(data, record->tx.outputs[i].n);
-            ser_u32(data, record->tx.outputs[i].key_index);
+            ser_key(data, &record->tx.outputs[i].key);
         }
         ser_bytes(data, record->tx.raw, record->tx.raw_size);
         break;
@@ -188,18 +207,17 @@ static btc_error read_tx(struct const_buffer* data, const record_reader* reader)
     wallet_record record = {.type = WALLET_RECORD_TX};
     uint32_t count;
     if (!deser_u32(&record.tx.height, data) || !deser_u32(&record.tx.position, data) || !deser_u32(&record.tx.timestamp, data) ||
-        !deser_u32(&count, data) || count > data->len / 8)
+        !deser_u32(&count, data) || count > data->len / OUTPUT_SIZE)
         return BTC_ERR_INVALID_DATA;
     wallet_record_output* outputs = btc_calloc((size_t)count + 1, sizeof(*outputs)); /* never 0 */
-    for (uint32_t i = 0; i < count; i++) {
-        deser_u32(&outputs[i].n, data); /* there is enough data */
-        deser_u32(&outputs[i].key_index, data);
-    }
+    bool valid = true;
+    for (uint32_t i = 0; i < count; i++)
+        valid = valid && deser_u32(&outputs[i].n, data) && deser_key(&outputs[i].key, data);
     record.tx.outputs = outputs;
     record.tx.output_count = count;
     record.tx.raw = data->p;
     record.tx.raw_size = data->len;
-    const btc_error error = reader->callback(reader->ctx, &record);
+    const btc_error error = valid ? reader->callback(reader->ctx, &record) : BTC_ERR_INVALID_DATA;
     btc_free(outputs);
     return error;
 }
@@ -221,7 +239,7 @@ static btc_error read_record(void* ctx, uint8_t type, const uint8_t* data, size_
     case RECORD_SECRET:
         return BTC_ERR_INVALID_DATA;
     case RECORD_NEXT_INDEX:
-        valid = deser_u32(&record.next_index, &buffer);
+        valid = deser_key(&record.next_key, &buffer);
         break;
     case RECORD_TX:
         return read_tx(&buffer, reader);

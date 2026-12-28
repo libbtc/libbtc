@@ -53,9 +53,13 @@ static const char* const SCHEMA =
     "CREATE INDEX txs_height ON txs (height, position);"
     /* The wallet calculates value and spent_by from the transactions, they are here for other programs */
     "CREATE TABLE outputs (txid BLOB NOT NULL REFERENCES txs (txid) ON DELETE CASCADE, n INTEGER NOT NULL,"
-    "  value INTEGER NOT NULL CHECK (value BETWEEN 0 AND 2100000000000000), key_index INTEGER NOT NULL,"
+    "  value INTEGER NOT NULL CHECK (value BETWEEN 0 AND 2100000000000000),"
+    "  branch INTEGER NOT NULL CHECK (branch IN (0, 1)), key_index INTEGER NOT NULL,"
     "  spent_by BLOB REFERENCES txs (txid) ON DELETE SET NULL, PRIMARY KEY (txid, n)) WITHOUT ROWID;"
     "CREATE INDEX outputs_spent_by ON outputs (spent_by);";
+
+/* the keys in the table meta, for each branch */
+static const char* const NEXT_INDEX_NAMES[WALLET_BRANCH_COUNT] = {"next_index", "next_change_index"};
 
 typedef struct sqlite_store_ {
     wallet_store base; /* has to be the first one */
@@ -228,11 +232,12 @@ static btc_error add_tx(sqlite_store* store, const wallet_record* record)
             error = BTC_ERR_INVALID_DATA;
             break;
         }
-        statement = prepare(store, "INSERT INTO outputs (txid, n, value, key_index) VALUES (?, ?, ?, ?)");
+        statement = prepare(store, "INSERT INTO outputs (txid, n, value, branch, key_index) VALUES (?, ?, ?, ?, ?)");
         bind_hash(statement, 1, txid);
         sqlite3_bind_int64(statement, 2, output->n);
         sqlite3_bind_int64(statement, 3, ((const btc_tx_out*)vector_idx(tx->vout, output->n))->value);
-        sqlite3_bind_int64(statement, 4, output->key_index);
+        sqlite3_bind_int64(statement, 4, output->key.branch);
+        sqlite3_bind_int64(statement, 5, output->key.index);
         error = execute(store, statement);
     }
     for (size_t i = 0; i < tx->vin->len && !error; i++) {
@@ -282,7 +287,9 @@ static btc_error sqlite_add(wallet_store* base, const wallet_record* record)
         return error;
     switch (record->type) {
     case WALLET_RECORD_NEXT_INDEX:
-        return set_meta(store, "next_index", record->next_index);
+        if (record->next_key.branch >= WALLET_BRANCH_COUNT)
+            return BTC_ERR_INVALID_ARGUMENT;
+        return set_meta(store, NEXT_INDEX_NAMES[record->next_key.branch], record->next_key.index);
     case WALLET_RECORD_TX:
         return add_tx(store, record);
     case WALLET_RECORD_BLOCK:
@@ -297,15 +304,15 @@ static btc_error sqlite_add(wallet_store* base, const wallet_record* record)
 /* LOADING */
 /* =================================== */
 
-static btc_error load_next_index(sqlite_store* store, wallet_record_cb callback, void* ctx)
+static btc_error load_next_index(sqlite_store* store, uint32_t branch, wallet_record_cb callback, void* ctx)
 {
     sqlite3_int64 value;
-    const btc_error error = get_meta(store, "next_index", &value);
+    const btc_error error = get_meta(store, NEXT_INDEX_NAMES[branch], &value);
     if (error)
         return error;
     if (value < 0 || value > UINT32_MAX)
         return BTC_ERR_INVALID_DATA;
-    wallet_record record = {.type = WALLET_RECORD_NEXT_INDEX, .next_index = (uint32_t)value};
+    wallet_record record = {.type = WALLET_RECORD_NEXT_INDEX, .next_key = {branch, (uint32_t)value}};
     return callback(ctx, &record);
 }
 
@@ -316,7 +323,8 @@ static btc_error load_outputs(sqlite3_stmt* statement, const uint256 txid, size_
     bool valid = true;
     bind_hash(statement, 1, txid);
     while (valid && next_row(statement)) {
-        valid = count < max_count && read_u32(statement, 0, &list[count].n) && read_u32(statement, 1, &list[count].key_index);
+        valid = count < max_count && read_u32(statement, 0, &list[count].n) && read_u32(statement, 1, &list[count].key.branch) &&
+                read_u32(statement, 2, &list[count].key.index) && list[count].key.branch < WALLET_BRANCH_COUNT;
         count++;
     }
     const btc_error error = error_from_sqlite(sqlite3_reset(statement));
@@ -362,7 +370,7 @@ static btc_error load_block(sqlite3_stmt* statement, wallet_record_cb callback, 
 static btc_error load_txs(sqlite_store* store, wallet_record_cb callback, void* ctx)
 {
     btc_error error = BTC_OK;
-    sqlite3_stmt* outputs_statement = prepare(store, "SELECT n, key_index FROM outputs WHERE txid = ? ORDER BY n");
+    sqlite3_stmt* outputs_statement = prepare(store, "SELECT n, branch, key_index FROM outputs WHERE txid = ? ORDER BY n");
     if (!outputs_statement)
         return finish_statement(store, NULL);
     sqlite3_stmt* statement = prepare(store, "SELECT txid, height, position, time, raw FROM txs ORDER BY height, position");
@@ -388,7 +396,9 @@ static btc_error sqlite_load(wallet_store* base, wallet_record_cb callback, void
 {
     sqlite_store* store = (sqlite_store*)base;
     *incomplete_out = false; /* SQLite can always tell the difference between incomplete and damaged */
-    btc_error error = load_next_index(store, callback, ctx);
+    btc_error error = BTC_OK;
+    for (uint32_t branch = 0; branch < WALLET_BRANCH_COUNT && !error; branch++)
+        error = load_next_index(store, branch, callback, ctx);
     if (!error)
         error = load_txs(store, callback, ctx);
     if (!error)
@@ -559,8 +569,8 @@ static btc_error fill_new_file(sqlite_store* store, const wallet_keys* keys)
     }
     if (!error)
         error = set_meta(store, "birthday", (sqlite3_int64)keys->birthday);
-    if (!error)
-        error = set_meta(store, "next_index", 0);
+    for (uint32_t branch = 0; branch < WALLET_BRANCH_COUNT && !error; branch++)
+        error = set_meta(store, NEXT_INDEX_NAMES[branch], 0);
     if (!error)
         error = write_secret(store, &keys->secret);
     return error ? error : sqlite_commit(&store->base);

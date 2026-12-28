@@ -18,6 +18,11 @@ from tooltests_net import double_sha256, regtest_chain, run_spv_peer
 COIN = 100000000
 PASSWORD = "correct horse ~!"
 WITNESS_BLOCK = 0x40000002
+# the master key of the test vectors in BIP84, the account m/84h/1h/0h, its first address, and the first two for change
+KNOWN_MASTER = "tprv8ZgxMBicQKsPe5YMU9gHen4Ez3ApihUfykaqUorj9t6FDqy3nP6eoXiAo2ssvpAjoLroQxHqr3R5nE3a5dU3DHTjTgJDd7zrbniJr6nrCzd"
+KNOWN_ACCOUNT = "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M"
+KNOWN_ADDRESS = "bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk"
+KNOWN_CHANGE = ["bcrt1q9u62588spffmq4dzjxsr5l297znf3z6jkgnhsw", "bcrt1qkwgskuzmmwwvqajnyr7yp9hgvh5y45kg984qvy"]
 FORMAT = "logdb" # of new wallets, main changes it
 
 
@@ -126,12 +131,13 @@ def change_sqlite(file, statements, other=None):
     db.close()
 
 
-def get_next_index(file):
+def get_next_index(file, change=0):
+    """of the addresses, or of those for change"""
     if is_logdb(file):
-        indexes = [data for commit in logdb.read(file)[0] for kind, data in commit if kind == logdb.NEXT_INDEX]
-        return struct.unpack("<I", indexes[-1])[0] if indexes else 0
+        indexes = [struct.unpack("<BI", data) for commit in logdb.read(file)[0] for kind, data in commit if kind == logdb.NEXT_INDEX]
+        return ([0] + [index for branch, index in indexes if branch == change])[-1]
     db = sqlite3.connect(file)
-    index = db.execute("SELECT value FROM meta WHERE key = 'next_index'").fetchone()[0]
+    index = db.execute("SELECT value FROM meta WHERE key = ?", ("next_change_index" if change else "next_index",)).fetchone()[0]
     db.close()
     return index
 
@@ -140,7 +146,7 @@ def set_next_index(file, index):
     if is_logdb(file):
         # a wallet never makes the index smaller, so the old records have to disappear
         commits = [[record for record in commit if record[0] != logdb.NEXT_INDEX] for commit in logdb.read(file)[0]]
-        logdb.write(file, [commit for commit in commits if commit] + [[(logdb.NEXT_INDEX, struct.pack("<I", index))]])
+        logdb.write(file, [commit for commit in commits if commit] + [[(logdb.NEXT_INDEX, struct.pack("<BI", 0, index))]])
     else:
         change_sqlite(file, ["UPDATE meta SET value = %d WHERE key = 'next_index'" % index])
 
@@ -156,6 +162,17 @@ def replace_keys(file, other, everything):
     change_sqlite(file, ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'account') WHERE key = 'account'"], other)
     if everything:
         change_sqlite(file, ["DROP TRIGGER main.secrets_delete", "DELETE FROM main.secrets", "INSERT INTO main.secrets SELECT * FROM other.secrets"], other)
+
+
+def use_known_keys(file):
+    """replace the random keys of a new wallet without a password"""
+    if is_logdb(file):
+        commits = logdb.read(file)[0]
+        commits[0] = [(logdb.WALLET, commits[0][0][1][:40] + KNOWN_ACCOUNT.encode()), (logdb.SECRET, commits[0][1][1][:2] + KNOWN_MASTER.encode())]
+        logdb.write(file, commits)
+    else:
+        change_sqlite(file, ["DROP TRIGGER secrets_update", "UPDATE secrets SET value = '%s'" % KNOWN_MASTER,
+                             "UPDATE meta SET value = '%s' WHERE key = 'account'" % KNOWN_ACCOUNT])
 
 
 def parse_transaction(data):
@@ -194,8 +211,8 @@ def check_records(directory, file, chain):
             txs = [tx for tx in txs if tx[0] < height]
         elif kind == logdb.TX:
             height, position, timestamp, count = struct.unpack("<IIII", data[:16])
-            outputs = [struct.unpack("<II", data[16 + 8 * i:24 + 8 * i]) for i in range(count)]
-            txs.append((height, position, timestamp, outputs, data[16 + 8 * count:]))
+            outputs = [struct.unpack("<IBI", data[16 + 9 * i:25 + 9 * i]) for i in range(count)]
+            txs.append((height, position, timestamp, outputs, data[16 + 9 * count:]))
         else:
             check(logdb.NEXT_INDEX, kind, "wrong type of a record")
     # the last blocks, and the transactions that are really in them
@@ -207,7 +224,8 @@ def check_records(directory, file, chain):
         inputs, amounts = parse_transaction(raw)
         for spent in inputs:
             unspent.pop(spent, None)
-        for n, key in outputs:
+        for n, branch, key in outputs:
+            check(0, branch, "there is no change here")
             unspent[(double_sha256(raw), n)] = (amounts[n], key)
     addresses = [line.split()[0] for line in wallet(directory, ["listaddresses"])[0].splitlines()]
     check(len(addresses), get_next_index(file), "wrong next index")
@@ -405,6 +423,36 @@ def test_addresses(directory):
     address, _, path = wallet(directory, ["-d", "-w", "main.db", "getnewaddress", "--details"], network=False)[0].split()
     check("m/84h/0h/0h/0/0", path, "wrong path on the main network")
     check(info(address, 0, account="m/84h/0h/0h"), wallet(directory, ["-w", "main.db", "addressinfo", address], network=False)[0], "wrong info on the main network")
+
+
+def test_change(directory):
+    """another program with the same master key spends an output, and the wallet has to find the change"""
+    file = os.path.join(directory, "wallet-regtest.db")
+    not_yours = "This address is only for the change of your own transactions, don't give it to anybody\n"
+    change_info = "address:   %s\ntype:      P2WPKH\npath:      m/84h/1h/0h/1/%d\nreceived:  %s BTC\nverified:  no\n"
+    wallet(directory, ["create"], stdin="\n")
+    use_known_keys(file)
+    check(KNOWN_ADDRESS + "\n", wallet(directory, ["getnewaddress"])[0], "wrong address")
+    check((change_info % (KNOWN_CHANGE[0], 0, "0.00000000"), "No block is known yet, use the command sync\n" + not_yours),
+          wallet(directory, ["addressinfo", KNOWN_CHANGE[0]]), "wrong info about change")
+    blocks = regtest_chain(150, 0)
+    payment = transaction([(b"\x11" * 32, 0)], [(5 * COIN, script_of(KNOWN_ADDRESS))])
+    spend = transaction([(double_sha256(payment), 0)], [(COIN, b"\x51"), (399990000, script_of(KNOWN_CHANGE[1]))])
+    add_block(blocks, [payment])
+    add_block(blocks, [spend])
+    sync(directory, blocks)
+    output, messages = wallet(directory, ["getbalance"])
+    check("3.99990000 BTC\n", output, "the change is missing")
+    check((change_info % (KNOWN_CHANGE[1], 1, "3.99990000"), messages + not_yours), wallet(directory, ["addressinfo", KNOWN_CHANGE[1]]), "wrong info about used change")
+    check("1  3.99990000 BTC  %s  %s:1\n" % (KNOWN_CHANGE[1], double_sha256(spend)[::-1].hex()), wallet(directory, ["listunspent"])[0], "wrong outputs")
+    check(["+5.00000000 BTC", "-1.00010000 BTC"], [line.split("  ")[2] for line in wallet(directory, ["listtransactions"])[0].splitlines()], "wrong transactions")
+    # it isn't an address for others
+    check("%s  5.00000000 BTC\n" % KNOWN_ADDRESS, wallet(directory, ["listaddresses"])[0], "wrong list")
+    check((1, 2), (get_next_index(file), get_next_index(file, 1)), "wrong indexes")
+    if is_logdb(file):
+        output = run([sys.executable, os.path.join(ROOT, "contrib", "logdb.py"), file], stdout=PIPE, check=True).stdout.decode()
+        for text in "NEXT_INDEX  address 1\n", "NEXT_INDEX  change 2\n", "our outputs: 0 (address 0), ", "our outputs: 1 (change 1), ":
+            check(1, output.count(text), "logdb.py doesn't print %r" % text)
 
 
 def test_verify(directory):
@@ -652,7 +700,7 @@ def main():
         print("Format of the wallet: " + FORMAT)
         # the others have nothing to do with the file
         extra = [test_arguments, test_terminal, test_formats] if FORMAT == "logdb" else []
-        for test in extra + [test_files, test_addresses, test_verify, test_password, test_kill, test_sync]:
+        for test in extra + [test_files, test_addresses, test_change, test_verify, test_password, test_kill, test_sync]:
             with tempfile.TemporaryDirectory() as directory:
                 test(directory)
 

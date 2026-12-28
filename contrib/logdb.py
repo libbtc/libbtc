@@ -20,6 +20,8 @@ HEADER_SIZE = 24 # of a commit
 WALLET, SECRET, NEXT_INDEX, TX, BLOCK, UNDO = range(1, 7)
 SECRET_XPRV = 1
 ENCRYPTION_NONE, ENCRYPTION_SCRYPT = 0, 1
+BRANCHES = ["address", "change"]
+OUTPUT_SIZE = 9 # of our outputs in TX
 
 
 class DamagedFile(Exception):
@@ -101,6 +103,12 @@ def write(path, commits):
         f.write(data)
 
 
+def parse_key(data):
+    """the name of the branch, and the index"""
+    branch, index = struct.unpack("<BI", data)
+    return BRANCHES[branch], index
+
+
 def describe(kind, data):
     """one line for people"""
     if kind == WALLET:
@@ -112,11 +120,11 @@ def describe(kind, data):
             encryption = "encrypted, salt %s, N %d, r %d, p %d" % ((data[2:18].hex(),) + struct.unpack("<III", data[18:30]))
         return "SECRET      type %d, %s" % (data[0], encryption)
     if kind == NEXT_INDEX:
-        return "NEXT_INDEX  %d" % struct.unpack("<I", data)
+        return "NEXT_INDEX  %s %d" % parse_key(data)
     if kind == TX:
         height, position, timestamp, count = struct.unpack("<IIII", data[:16])
-        outputs = ["%d (key %d)" % struct.unpack("<II", data[16 + 8 * i:24 + 8 * i]) for i in range(count)]
-        return "TX          block %d, position %d, %s, our outputs: %s, %s" % (height, position, format_time(timestamp), ", ".join(outputs) or "none", data[16 + 8 * count:].hex())
+        outputs = ["%d (%s %d)" % ((n,) + parse_key(key)) for n, key in struct.iter_unpack("<I5s", data[16:16 + OUTPUT_SIZE * count])]
+        return "TX          block %d, position %d, %s, our outputs: %s, %s" % (height, position, format_time(timestamp), ", ".join(outputs) or "none", data[16 + OUTPUT_SIZE * count:].hex())
     if kind == BLOCK:
         height, block_hash, timestamp = struct.unpack("<I32sI", data)
         return "BLOCK       %d, %s, %s" % (height, block_hash[::-1].hex(), format_time(timestamp))

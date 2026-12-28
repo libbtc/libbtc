@@ -218,21 +218,23 @@ static void add_foreign_input(btc_tx* tx)
     add_input(tx, txid, next_nonce++);
 }
 
-/* pay to key m/84h/0h/0h/0/index of the wallet */
-static void pay_to_key(btc_tx* tx, uint32_t index, int64_t value)
+/* pay to key m/84h/0h/0h/change/index of the wallet. change is 0 or 1 */
+static void pay_to_branch(btc_tx* tx, int change, uint32_t index, int64_t value)
 {
-    static btc_hdnode parent;
-    static bool has_parent = false;
+    static btc_hdnode parents[2];
+    static bool has_parents = false;
     uint8_t script[22] = {OP_0, 20};
-    if (!has_parent) {
+    if (!has_parents) {
         btc_hdnode master;
         get_master(&master);
-        const btc_error error = btc_hdnode_derive(&master, "m/84h/0h/0h/0", &parent);
-        assert(!error);
+        const btc_error error = btc_hdnode_derive(&master, "m/84h/0h/0h/0", &parents[0]);
+        const btc_error error2 = btc_hdnode_derive(&master, "m/84h/0h/0h/1", &parents[1]);
+        assert(!error && !error2);
         (void)error;
-        has_parent = true;
+        (void)error2;
+        has_parents = true;
     }
-    btc_hdnode node = parent;
+    btc_hdnode node = parents[change];
     const bool ok = btc_hdnode_public_ckd(&node, index);
     assert(ok);
     (void)ok;
@@ -241,6 +243,12 @@ static void pay_to_key(btc_tx* tx, uint32_t index, int64_t value)
     out->value = value;
     out->script_pubkey = cstr_new_buf(script, sizeof(script));
     vector_add(tx->vout, out);
+}
+
+/* an address that the wallet gives out */
+static void pay_to_key(btc_tx* tx, uint32_t index, int64_t value)
+{
+    pay_to_branch(tx, 0, index, value);
 }
 
 static void pay_to_others(btc_tx* tx, int64_t value)
@@ -760,6 +768,8 @@ void test_wallet_damaged_file(void)
         {"DELETE FROM meta WHERE key = 'genesis'", BTC_ERR_INVALID_DATA},
         {"DELETE FROM meta WHERE key = 'birthday'", BTC_ERR_INVALID_DATA},
         {"DELETE FROM meta WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM meta WHERE key = 'next_change_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 2147483648 WHERE key = 'next_change_index'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = 'many' WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = -1 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = 2147483648 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
@@ -776,7 +786,7 @@ void test_wallet_damaged_file(void)
         {"UPDATE meta SET value = (SELECT value FROM secrets) WHERE key = 'account'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = '" OTHER_XPUB "' WHERE key = 'account'", BTC_ERR_INVALID_DATA},
         {"DROP TRIGGER secrets_delete; DELETE FROM secrets", BTC_ERR_INVALID_DATA},
-        {"INSERT INTO outputs (txid, n, value, key_index) VALUES (zeroblob(32), 0, 1, 0)", BTC_ERR_INVALID_DATA},
+        {"INSERT INTO outputs (txid, n, value, branch, key_index) VALUES (zeroblob(32), 0, 1, 0, 0)", BTC_ERR_INVALID_DATA},
         {"INSERT INTO blocks VALUES (-1, zeroblob(32), 0)", BTC_ERR_INVALID_DATA},
         {"INSERT INTO blocks VALUES (4294967296, zeroblob(32), 0)", BTC_ERR_INVALID_DATA},
     };
@@ -829,12 +839,19 @@ void test_wallet_damaged_content(void)
         {"UPDATE txs SET height = 3 WHERE height = 2", BTC_ERR_INVALID_DATA}, /* there is no such block */
         {"UPDATE txs SET height = 1, position = 1", BTC_ERR_INVALID_DATA},    /* two at the same place */
         {"UPDATE meta SET value = 0 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA}, /* this one was given out */
+        {"UPDATE meta SET value = 2 WHERE key = 'next_change_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 4 WHERE key = 'next_change_index'", BTC_OK},
+        {"UPDATE outputs SET branch = 1 - branch", BTC_ERR_INVALID_DATA},
+        {"UPDATE outputs SET branch = 1 WHERE branch = 0", BTC_ERR_INVALID_DATA},
+        {"UPDATE outputs SET branch = 0 WHERE branch = 1", BTC_ERR_INVALID_DATA},
+        {"PRAGMA ignore_check_constraints = ON; UPDATE outputs SET branch = 2 WHERE branch = 1", BTC_ERR_INVALID_DATA},
+        {"PRAGMA ignore_check_constraints = ON; UPDATE outputs SET branch = -1 WHERE branch = 1", BTC_ERR_INVALID_DATA},
         {"UPDATE outputs SET key_index = 1", BTC_ERR_INVALID_DATA},
         {"UPDATE outputs SET key_index = 100000", BTC_ERR_INVALID_DATA},
         {"UPDATE outputs SET key_index = -1", BTC_ERR_INVALID_DATA},
         {"UPDATE outputs SET n = 0", BTC_ERR_INVALID_DATA}, /* this one isn't ours */
         {"UPDATE outputs SET n = 2", BTC_ERR_INVALID_DATA},
-        {"INSERT INTO outputs (txid, n, value, key_index) SELECT txid, 5, 1, 0 FROM outputs", BTC_ERR_INVALID_DATA},
+        {"INSERT INTO outputs (txid, n, value, branch, key_index) SELECT txid, 5, 1, 0, 0 FROM outputs", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks WHERE height = 1", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks WHERE height = 2", BTC_ERR_INVALID_DATA},
@@ -854,6 +871,7 @@ void test_wallet_damaged_content(void)
         } else {
             add_input(tx, txid, 1);
             pay_to_others(tx, 4);
+            pay_to_branch(tx, 1, 2, 1); /* the change */
         }
         vector_add(chain, block);
         u_assert_int_eq(add_block(wallet, height, block), BTC_OK);
@@ -877,14 +895,15 @@ void test_wallet_damaged_content(void)
     size_t count;
     u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
     u_assert_int_eq(btc_wallet_get_outputs(wallet, true, &outputs, &count), BTC_OK);
-    u_assert_int_eq(count == 1 && outputs[0].value == 5 && outputs[0].spent, true);
+    u_assert_int_eq(count == 2 && outputs[0].value == 5 && outputs[0].spent && outputs[1].value == 1 && !outputs[1].spent, true);
     btc_free(outputs);
     btc_wallet_close(wallet);
     remove_files();
 }
 #endif
 
-/* A closed wallet with an address, a payment to it in block 1, and one that spends it in block 2. Block 3 was undone.
+/* A closed wallet with an address, a payment to it in block 1, and one that spends it in block 2, with change to key 2.
+   Block 3 was undone.
    Returns the chain, or NULL after an error */
 static vector* create_sample_wallet(void)
 {
@@ -905,6 +924,7 @@ static vector* create_sample_wallet(void)
         } else {
             add_input(tx, txid, 1);
             pay_to_others(tx, 4);
+            pay_to_branch(tx, 1, 2, 1); /* the change */
         }
         vector_add(chain, block);
         ok = !add_block(wallet, height, block);
@@ -928,8 +948,8 @@ void test_wallet_records(void)
     u_assert_int_eq(chain != NULL, true);
     vector* expected = vector_new(16, free_record);
     vector* records = read_records(WALLET_FILE);
-    /* the types in the right order. The payment to key 7 has moved the index */
-    static const char TYPES[] = {1, 2, 3, 5, 3, 4, 5, 4, 5, 5, 6};
+    /* the types in the right order. The payment to key 7 and the change have moved the indexes */
+    static const char TYPES[] = {1, 2, 3, 5, 3, 4, 5, 3, 4, 5, 5, 6};
     u_assert_int_eq((int)records->len, (int)sizeof(TYPES));
     for (size_t i = 0; i < sizeof(TYPES); i++)
         u_assert_int_eq(((cstring*)vector_idx(records, i))->str[0], TYPES[i]);
@@ -951,24 +971,28 @@ void test_wallet_records(void)
     ser_bytes(record, text, strlen(text));
     vector_add(expected, record);
     /* NEXT_INDEX */
-    record = cstr_new_buf("\x03\x01\x00\x00\x00", 5);
+    record = cstr_new_buf("\x03\x00\x01\x00\x00\x00", 6);
     vector_add(expected, record);
-    record = cstr_new_buf("\x03\x08\x00\x00\x00", 5);
+    record = cstr_new_buf("\x03\x00\x08\x00\x00\x00", 6);
     vector_add(expected, record);
-    /* TX, the first one with two outputs and the second one without */
+    record = cstr_new_buf("\x03\x01\x03\x00\x00\x00", 6); /* for the change */
+    vector_add(expected, record);
+    /* TX: position of the output, branch and index of its key */
     for (uint32_t height = 1; height <= 2; height++) {
         const test_block* block = vector_idx(chain, height);
         record = cstr_new("\x04");
         ser_u32(record, height);
         ser_u32(record, 1);
         ser_u32(record, block->header.timestamp);
-        ser_u32(record, height == 1 ? 2 : 0);
-        if (height == 1) {
-            ser_u32(record, 1);
-            ser_u32(record, 0);
-            ser_u32(record, 2);
-            ser_u32(record, 7);
-        }
+        if (height == 1)
+            ser_bytes(record, "\x02\x00\x00\x00"
+                              "\x01\x00\x00\x00\x00\x00\x00\x00\x00"
+                              "\x02\x00\x00\x00\x00\x07\x00\x00\x00",
+                      22);
+        else
+            ser_bytes(record, "\x01\x00\x00\x00"
+                              "\x01\x00\x00\x00\x01\x02\x00\x00\x00",
+                      13);
         btc_tx_serialize(record, vector_idx(block->txs, 1), true);
         vector_add(expected, record);
         /* BLOCK */
@@ -984,7 +1008,7 @@ void test_wallet_records(void)
     record = cstr_new_buf("\x06\x03\x00\x00\x00", 5);
     vector_add(expected, record);
 
-    static const size_t POSITIONS[] = {0, 1, 2, 4, 5, 6, 7, 8, 10};
+    static const size_t POSITIONS[] = {0, 1, 2, 4, 7, 5, 6, 8, 9, 11};
     for (size_t i = 0; i < expected->len; i++)
         u_assert_int_eq(cstr_equal(vector_idx(records, POSITIONS[i]), vector_idx(expected, i)), true);
     vector_free(expected, true);
@@ -1037,16 +1061,27 @@ void test_wallet_damaged_records(void)
         {2, -2, "01", -1, BTC_ERR_INVALID_DATA},
         {2, -2, "020100", -1, BTC_ERR_INVALID_DATA},
         /* NEXT_INDEX */
-        {2, 1, "02", -1, BTC_OK},
-        {2, 1, "09", -1, BTC_ERR_INVALID_DATA}, /* the next record is smaller */
-        {2, 1, "00000080", -1, BTC_ERR_INVALID_DATA},
+        {2, 2, "02", -1, BTC_OK},
+        {2, 2, "09", -1, BTC_ERR_INVALID_DATA}, /* the next record is smaller */
+        {2, 2, "00000080", -1, BTC_ERR_INVALID_DATA},
+        {2, 1, "01", -1, BTC_OK}, /* the other branch */
+        {2, 1, "02", -1, BTC_ERR_INVALID_DATA},
+        {2, 1, "ff", -1, BTC_ERR_INVALID_DATA},
         {2, -1, "00", -1, BTC_ERR_INVALID_DATA},
-        {2, 0, "", 4, BTC_ERR_INVALID_DATA},
+        {2, 0, "", 5, BTC_ERR_INVALID_DATA}, /* like in version 1 */
+        {2, 0, "", 2, BTC_ERR_INVALID_DATA},
         {2, 0, "", 1, BTC_ERR_INVALID_DATA},
         {2, 0, "", 0, BTC_OK},
-        {4, 1, "07", -1, BTC_ERR_INVALID_DATA}, /* the payment to key 7 needs an 8 */
-        {4, 1, "09", -1, BTC_OK},
+        {4, 2, "07", -1, BTC_ERR_INVALID_DATA}, /* the payment to key 7 needs an 8 */
+        {4, 2, "09", -1, BTC_OK},
+        {4, 1, "01", -1, BTC_ERR_INVALID_DATA},
         {4, 0, "", 0, BTC_ERR_INVALID_DATA},
+        {7, 2, "02", -1, BTC_ERR_INVALID_DATA}, /* the same for the change to key 2 */
+        {7, 2, "04", -1, BTC_OK},
+        {7, 1, "00", -1, BTC_ERR_INVALID_DATA},
+        {7, 0, "", 0, BTC_ERR_INVALID_DATA},
+        {9, -2, "030102000000", -1, BTC_ERR_INVALID_DATA}, /* smaller than the 3 before it */
+        {9, -2, "030103000000", -1, BTC_OK},
         /* types of a newer version */
         {2, -2, "07", -1, BTC_ERR_NEWER_VERSION},
         {2, -2, "00", -1, BTC_ERR_NEWER_VERSION},
@@ -1067,29 +1102,35 @@ void test_wallet_damaged_records(void)
         {5, 17, "00", -1, BTC_ERR_INVALID_DATA},       /* not ours */
         {5, 17, "02", -1, BTC_ERR_INVALID_DATA},       /* the same output again */
         {5, 17, "03", -1, BTC_ERR_INVALID_DATA},
-        {5, 21, "01", -1, BTC_ERR_INVALID_DATA},       /* another key */
-        {5, 21, "ffffffff", -1, BTC_ERR_INVALID_DATA},
-        {5, 17, "0200000007000000", -1, BTC_ERR_INVALID_DATA}, /* both entries are the same */
-        {5, 114, "06", -1, BTC_OK}, /* the amount of the first one: 6 instead of 5, the highest one, and one more */
-        {5, 114, "0040075af0750700", -1, BTC_OK},
-        {5, 114, "0140075af0750700", -1, BTC_ERR_INVALID_DATA},
-        {5, 114, "ffffffffffffffff", -1, BTC_ERR_INVALID_DATA},
-        {5, 33, "ffffffffff", -1, BTC_ERR_INVALID_DATA},
+        {5, 21, "01", -1, BTC_ERR_INVALID_DATA},       /* another branch */
+        {5, 21, "02", -1, BTC_ERR_INVALID_DATA},
+        {5, 22, "01", -1, BTC_ERR_INVALID_DATA},       /* another key */
+        {5, 22, "ffffffff", -1, BTC_ERR_INVALID_DATA},
+        {8, 21, "00", -1, BTC_ERR_INVALID_DATA},
+        {8, 21, "ff", -1, BTC_ERR_INVALID_DATA},
+        {8, 22, "03", -1, BTC_ERR_INVALID_DATA},
+        {5, 17, "020000000007000000", -1, BTC_ERR_INVALID_DATA}, /* both entries are the same */
+        {5, 116, "06", -1, BTC_OK}, /* the amount of the first one: 6 instead of 5, the highest one, and one more */
+        {5, 116, "0040075af0750700", -1, BTC_OK},
+        {5, 116, "0140075af0750700", -1, BTC_ERR_INVALID_DATA},
+        {5, 116, "ffffffffffffffff", -1, BTC_ERR_INVALID_DATA},
+        {5, 35, "ffffffffff", -1, BTC_ERR_INVALID_DATA},
         {5, -1, "00", -1, BTC_ERR_INVALID_DATA},
         {5, 0, "", 60, BTC_ERR_INVALID_DATA},
-        {5, 0, "", 33, BTC_ERR_INVALID_DATA},
-        {5, 0, "", 32, BTC_ERR_INVALID_DATA},
+        {5, 0, "", 35, BTC_ERR_INVALID_DATA},
+        {5, 0, "", 34, BTC_ERR_INVALID_DATA},
+        {5, 0, "", 25, BTC_ERR_INVALID_DATA},
         {5, 0, "", 17, BTC_ERR_INVALID_DATA},
         {5, 0, "", 16, BTC_ERR_INVALID_DATA},
         {5, 0, "", 1, BTC_ERR_INVALID_DATA},
         {5, 0, "", 0, BTC_OK}, /* the next one spends nothing then, which is harmless */
         /* UNDO */
-        {10, 1, "02", -1, BTC_OK},
-        {10, 1, "00", -1, BTC_OK},
-        {10, 1, "ffffffff", -1, BTC_OK},
-        {10, -1, "00", -1, BTC_ERR_INVALID_DATA},
-        {10, 0, "", 4, BTC_ERR_INVALID_DATA},
-        {10, 0, "", 0, BTC_OK},
+        {11, 1, "02", -1, BTC_OK},
+        {11, 1, "00", -1, BTC_OK},
+        {11, 1, "ffffffff", -1, BTC_OK},
+        {11, -1, "00", -1, BTC_ERR_INVALID_DATA},
+        {11, 0, "", 4, BTC_ERR_INVALID_DATA},
+        {11, 0, "", 0, BTC_OK},
     };
     vector* chain = create_sample_wallet();
     u_assert_int_eq(chain != NULL, true);
@@ -1102,7 +1143,7 @@ void test_wallet_damaged_records(void)
         const uint8_t* bytes = u_hex_to_uint8(tests[i].bytes);
         cstring* inserted = cstr_new_buf(bytes, size);
         size_t first_count = 2;
-        u_assert_int_eq((int)records->len, 11);
+        u_assert_int_eq((int)records->len, 12);
         for (size_t j = 0; j < records->len; j++) {
             cstring* record = vector_idx(records, j);
             if (j == tests[i].record) {
@@ -1135,10 +1176,10 @@ void test_wallet_damaged_records(void)
 
     /* the last block is missing, but its transaction is there */
     vector* records = read_records(COPY_FILE);
-    vector_resize(records, 9);
+    vector_resize(records, 10);
     write_records(WALLET_FILE, records, 2);
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
-    vector_resize(records, 8);
+    vector_resize(records, 9);
     write_records(WALLET_FILE, records, 2);
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_INVALID_DATA);
     vector_free(records, true);
@@ -1423,6 +1464,7 @@ static void check_address(btc_wallet* wallet, const char* text, uint32_t index, 
     u_assert_uint32_eq(found.index, index);
     u_assert_int_eq(found.type, BTC_ADDRESS_P2WPKH);
     u_assert_str_eq(found.path, path);
+    u_assert_int_eq(found.change, strncmp(path + strlen("m/84h/0h/0h"), "/1/", 3) == 0);
     u_assert_int_eq(found.given_out, given_out);
     u_assert_int_eq(found.received == received, true);
 }
@@ -1442,7 +1484,7 @@ void test_wallet_find_address(void)
     const struct {
         const btc_chainparams* chain;
         const char* account;
-    } networks[] = {{&btc_chainparams_main, "m/84h/0h/0h/0"}, {&btc_chainparams_test, "m/84h/1h/0h/0"}, {&btc_chainparams_regtest, "m/84h/1h/0h/0"}};
+    } networks[] = {{&btc_chainparams_main, "m/84h/0h/0h"}, {&btc_chainparams_test, "m/84h/1h/0h"}, {&btc_chainparams_regtest, "m/84h/1h/0h"}};
     btc_hdnode master;
     btc_wallet* wallet;
     btc_wallet_address* list;
@@ -1456,13 +1498,24 @@ void test_wallet_find_address(void)
             u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
         /* 3 are given out, and 100 more are known */
         for (uint32_t k = 0; k <= 103; k++) {
-            snprintf(path, sizeof(path), "%s/%u", networks[i].account, (unsigned)k);
+            snprintf(path, sizeof(path), "%s/0/%u", networks[i].account, (unsigned)k);
             derive_address(networks[i].chain, path, expected);
             if (k < 103)
                 check_address(wallet, expected, k, path, k < 3, 0);
             else
                 u_assert_int_eq(find_error(wallet, expected), BTC_ERR_NOT_FOUND);
+            /* and 100 for change */
+            snprintf(path, sizeof(path), "%s/1/%u", networks[i].account, (unsigned)k);
+            derive_address(networks[i].chain, path, expected);
+            if (k < 100)
+                check_address(wallet, expected, k, path, false, 0);
+            else
+                u_assert_int_eq(find_error(wallet, expected), BTC_ERR_NOT_FOUND);
         }
+        /* there is no third branch */
+        snprintf(path, sizeof(path), "%s/2/0", networks[i].account);
+        derive_address(networks[i].chain, path, expected);
+        u_assert_int_eq(find_error(wallet, expected), BTC_ERR_NOT_FOUND);
         /* the list contains the same */
         u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
         u_assert_int_eq(count, 3);
@@ -1760,6 +1813,99 @@ void test_wallet_lookup_window(void)
     btc_free(list);
     free_block(block1);
     free_block(block2);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* Another program with the same master key spends an output, and the change goes to m/84h/0h/0h/1/i */
+void test_wallet_change(void)
+{
+    static const char* const FIRST_CHANGE = "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el"; /* the test vector of BIP84 */
+    btc_wallet* wallet = create_wallet();
+    btc_wallet_output* outputs;
+    btc_wallet_tx* txs;
+    btc_wallet_address* list;
+    size_t count;
+    char address[BTC_ADDRESS_MAX_SIZE], second[BTC_ADDRESS_MAX_SIZE];
+    uint256 txid1, txid2;
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    check_address(wallet, FIRST_CHANGE, 0, "m/84h/0h/0h/1/0", false, 0);
+
+    /* the index of the change is larger than all others, so the branches can't be mixed up */
+    test_block* block1 = new_block(NULL);
+    btc_tx* tx = add_tx(block1);
+    add_foreign_input(tx);
+    pay_to_key(tx, 0, 10 * COIN);
+    btc_tx_hash(tx, txid1);
+    test_block* block2 = new_block(block1);
+    tx = add_tx(block2);
+    add_input(tx, txid1, 0);
+    pay_to_branch(tx, 1, 0, 6 * COIN);
+    pay_to_others(tx, COIN);
+    pay_to_branch(tx, 1, 5, 2 * COIN);
+    btc_tx_hash(tx, txid2);
+    u_assert_int_eq(add_block(wallet, 0, block1), BTC_OK);
+    u_assert_int_eq(add_block(wallet, 1, block2), BTC_OK);
+
+    for (int i = 0; i < 2; i++) { /* before and after it was closed */
+        u_assert_int_eq(available(wallet) == 8 * COIN, true);
+        u_assert_int_eq(btc_wallet_get_outputs(wallet, true, &outputs, &count), BTC_OK);
+        u_assert_int_eq((int)count, 3);
+        u_assert_int_eq(outputs[0].spent && !outputs[0].change && outputs[0].key_index == 0, true);
+        u_assert_str_eq(outputs[0].address, address);
+        u_assert_int_eq(!outputs[1].spent && outputs[1].change && outputs[1].key_index == 0 && outputs[1].n == 0, true);
+        u_assert_str_eq(outputs[1].address, FIRST_CHANGE);
+        u_assert_int_eq(!outputs[2].spent && outputs[2].change && outputs[2].key_index == 5 && outputs[2].n == 2, true);
+        btc_free(outputs);
+        /* only the payment and the fee are gone */
+        u_assert_int_eq(btc_wallet_get_transactions(wallet, &txs, &count), BTC_OK);
+        u_assert_int_eq(count == 2 && txs[1].received == 8 * COIN && txs[1].spent == 10 * COIN, true);
+        btc_free(txs);
+        /* nobody should give out an address for change, so it isn't in the list */
+        u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+        u_assert_int_eq(count == 1 && !list[0].change && list[0].received == 10 * COIN, true);
+        btc_free(list);
+        check_address(wallet, FIRST_CHANGE, 0, "m/84h/0h/0h/1/0", true, 6 * COIN);
+        check_address(wallet, address, 0, "m/84h/0h/0h/0/0", true, 10 * COIN);
+        u_assert_int_eq(reopen(&wallet), true);
+    }
+
+    /* Each branch has its own window. The last key is only in it because of the one before */
+    test_block* block3 = new_block(block2);
+    tx = add_tx(block3);
+    add_foreign_input(tx);
+    pay_to_branch(tx, 1, 5 + 2 * BTC_WALLET_LOOKUP_WINDOW, 3);
+    pay_to_branch(tx, 1, 5 + BTC_WALLET_LOOKUP_WINDOW, 2);
+    pay_to_key(tx, 1 + BTC_WALLET_LOOKUP_WINDOW, 1); /* one too far */
+    u_assert_int_eq(add_block(wallet, 2, block3), BTC_OK);
+    u_assert_int_eq(available(wallet) == 8 * COIN + 5, true);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, second, sizeof(second)), BTC_OK);
+    check_address(wallet, second, 1, "m/84h/0h/0h/0/1", true, 0);
+
+    /* A change can be spent, and comes back when the block disappears */
+    test_block* block4 = new_block(block3);
+    tx = add_tx(block4);
+    add_input(tx, txid2, 0);
+    pay_to_others(tx, 6 * COIN);
+    u_assert_int_eq(add_block(wallet, 3, block4), BTC_OK);
+    u_assert_int_eq(available(wallet) == 2 * COIN + 5, true);
+    vector* chain = vector_new(4, NULL);
+    vector_add(chain, block1);
+    vector_add(chain, block2);
+    vector_add(chain, block3);
+    test_block* other = new_block(block3);
+    vector_add(chain, other);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 3, get_chain_hash, chain, NULL), BTC_OK);
+    u_assert_int_eq(available(wallet) == 8 * COIN + 5, true);
+    u_assert_int_eq(btc_wallet_forget_blocks(wallet), BTC_OK);
+    u_assert_int_eq(available(wallet) == 0, true);
+    check_address(wallet, FIRST_CHANGE, 0, "m/84h/0h/0h/1/0", true, 0); /* the index never gets smaller */
+    vector_free(chain, true);
+    free_block(block1);
+    free_block(block2);
+    free_block(block3);
+    free_block(block4);
+    free_block(other);
     btc_wallet_close(wallet);
     remove_files();
 }
@@ -2147,6 +2293,7 @@ void test_wallet_no_leaks(void)
     alloc_count_start();
     test_wallet_find_address();
     test_wallet_receive_and_spend();
+    test_wallet_change();
     test_wallet_invalid_blocks();
     test_wallet_reorg();
     if (test_format == BTC_WALLET_FORMAT_LOGDB)
@@ -2184,8 +2331,23 @@ typedef struct model_ {
     size_t tx_count;
 } model;
 
-/* the test only pays to keys below this number */
-#define MODEL_KEYS 60
+/* The test only pays to these keys: the first half of them are addresses, and the others are for change */
+#define MODEL_KEYS 120
+
+static void pay_to_model_key(btc_tx* tx, uint32_t key, int64_t value)
+{
+    pay_to_branch(tx, key >= MODEL_KEYS / 2, key % (MODEL_KEYS / 2), value);
+}
+
+static void get_model_hashes(uint160* hashes)
+{
+    btc_tx* tx = btc_tx_new();
+    for (uint32_t i = 0; i < MODEL_KEYS; i++) {
+        pay_to_model_key(tx, i, 0);
+        memcpy(hashes[i], ((btc_tx_out*)vector_idx(tx->vout, i))->script_pubkey->str + 2, 20);
+    }
+    btc_tx_free(tx);
+}
 
 static void build_model(model* m, const vector* chain, uint160* hashes)
 {
@@ -2225,7 +2387,8 @@ static void build_model(model* m, const vector* chain, uint160* hashes)
                     memcpy(out->txid, entry.txid, 32);
                     out->n = (uint32_t)n;
                     out->value = tx_out->value;
-                    out->key_index = k;
+                    out->change = k >= MODEL_KEYS / 2;
+                    out->key_index = k % (MODEL_KEYS / 2);
                     out->height = (uint32_t)height;
                     out->immature = t == 0 && chain->len - height <= 100;
                     entry.received += tx_out->value;
@@ -2256,7 +2419,7 @@ static int compare_with_model(btc_wallet* wallet, const model* m, size_t chain_l
         result = 3;
     for (size_t i = 0; i < count && !result; i++) {
         const btc_wallet_output *a = &outputs[i], *b = &m->outputs[i];
-        if (memcmp(a->txid, b->txid, 32) != 0 || a->n != b->n || a->value != b->value || a->key_index != b->key_index || a->height != b->height)
+        if (memcmp(a->txid, b->txid, 32) != 0 || a->n != b->n || a->value != b->value || a->change != b->change || a->key_index != b->key_index || a->height != b->height)
             result = 4;
         if (a->spent != b->spent || a->immature != b->immature || memcmp(a->spent_by, b->spent_by, 32) != 0)
             result = 5;
@@ -2293,7 +2456,7 @@ static test_block* random_block(const vector* chain, const model* m)
     test_block* block = new_block(chain->len ? vector_idx(chain, chain->len - 1) : NULL);
     bool spent[MODEL_MAX] = {false};
     if (random_below(4) == 0)
-        pay_to_key(vector_idx(block->txs, 0), random_below(MODEL_KEYS), 1 + random_below(1000000));
+        pay_to_model_key(vector_idx(block->txs, 0), random_below(MODEL_KEYS), 1 + random_below(1000000));
     for (uint32_t count = random_below(4); count > 0; count--) {
         btc_tx* tx = add_tx(block);
         const btc_tx* previous = vector_idx(block->txs, block->txs->len - 2);
@@ -2315,7 +2478,7 @@ static test_block* random_block(const vector* chain, const model* m)
             if (random_below(3) == 0)
                 pay_to_others(tx, random_below(1000));
             else
-                pay_to_key(tx, random_below(MODEL_KEYS), random_below(1000000));
+                pay_to_model_key(tx, random_below(MODEL_KEYS), random_below(1000000));
         }
     }
     return block;
@@ -2327,12 +2490,7 @@ void test_wallet_random(void)
     uint160 hashes[MODEL_KEYS];
     btc_wallet* wallet = create_wallet();
     vector* chain = vector_new(400, free_block);
-    btc_tx* tx = btc_tx_new();
-    for (uint32_t i = 0; i < MODEL_KEYS; i++) {
-        pay_to_key(tx, i, 0);
-        memcpy(hashes[i], ((btc_tx_out*)vector_idx(tx->vout, i))->script_pubkey->str + 2, 20);
-    }
-    btc_tx_free(tx);
+    get_model_hashes(hashes);
 
     for (int step = 0; step < 250; step++) {
         const uint32_t action = random_below(20);
@@ -2439,12 +2597,7 @@ static void run_crashes(bool with_failures)
     unsigned int crash_count = 0, failure_count = 0, reopen_count = 0;
     btc_wallet* wallet = create_wallet();
     vector* chain = vector_new(400, free_block);
-    btc_tx* tx = btc_tx_new();
-    for (uint32_t i = 0; i < MODEL_KEYS; i++) {
-        pay_to_key(tx, i, 0);
-        memcpy(hashes[i], ((btc_tx_out*)vector_idx(tx->vout, i))->script_pubkey->str + 2, 20);
-    }
-    btc_tx_free(tx);
+    get_model_hashes(hashes);
     real_system = *btc_logdb_get_system();
     const btc_logdb_system system = {crashing_write, crashing_truncate, crashing_sync, real_system.max_file_size};
     btc_logdb_set_system(&system);

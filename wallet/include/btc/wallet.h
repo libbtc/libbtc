@@ -144,15 +144,18 @@ LIBBTC_API btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* addres
 
 //! An address of the wallet.
 typedef struct btc_wallet_address_ {
+    bool change;                         //!< for the change of an own transaction, the path is `m/84h/0h/0h/1/index`
     uint32_t index;                      //!< the last number of the path
     char address[BTC_ADDRESS_MAX_SIZE];  //!< the address as text
     btc_address_type type;               //!< always BTC_ADDRESS_P2WPKH for now
     char path[BTC_WALLET_PATH_MAX_SIZE]; //!< from the master key, like `m/84h/0h/0h/0/5`
-    bool given_out;                      //!< false: btc_wallet_get_new_address() hasn't returned it yet
+    bool given_out;                      //!< btc_wallet_get_new_address() has returned it, or it was already used
     int64_t received;                    //!< in satoshis, in total, including what was spent
 } btc_wallet_address;
 
 //! Get all addresses that were given out, starting with the first one.
+//!
+//! Addresses for change aren't here, because nobody else should pay to them. btc_wallet_get_outputs() has their outputs.
 //!
 //! @param addresses_out free the list with btc_free(). It is `NULL` if it is empty
 LIBBTC_API btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addresses_out, size_t* count_out);
@@ -160,6 +163,7 @@ LIBBTC_API btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_add
 //! Does this address belong to the wallet?
 //!
 //! It also finds the next BTC_WALLET_LOOKUP_WINDOW ones, see given_out: another copy of the file could have returned them.
+//! And it finds the addresses for change, see #btc_wallet_address.
 //! To be sure that nobody has changed the file, also call btc_wallet_get_master_key() with the password.
 //!
 //! @param address_out after an error, it only contains zeros
@@ -242,6 +246,7 @@ typedef struct btc_wallet_output_ {
     uint32_t n;                         //!< the position of the output in the transaction
     int64_t value;                      //!< in satoshis
     char address[BTC_ADDRESS_MAX_SIZE]; //!< the address that was paid
+    bool change;                        //!< the change of an own transaction, see #btc_wallet_address
     uint32_t key_index;                 //!< the index of this address, see #btc_wallet_address
     uint32_t height;                    //!< of the block with the transaction
     bool immature;                      //!< new coins from mining that can't be spent yet
