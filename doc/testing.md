@@ -38,6 +38,14 @@ What these tests can't check:
 * **Spends with the rules of Taproot switched off.** `make_taproot_vectors.py` leaves them out, because they are always valid.
 * **MuSig2 and Miniscript**, which libbtc doesn't have.
 
+## Test vectors for seed words
+
+`test/make_bip39_vectors.py` writes the word list of the library (`src/bip39_words.h`) and the vectors for the unit tests (`test/bip39_vectors.h`). It downloads both from fixed versions, and checks their SHA256.
+
+The 24 official vectors of BIP39 have gaps: there are only 12, 18 and 24 words, and the passphrase is always the same one. The script calculates 28 more vectors with the hash functions of Python, for all lengths, without a passphrase and with all printable characters. `tooltests.py` does the same with random words. The unit tests also calculate the SHA256 of all 2,048 words, as the functions of the library return them, and try every word at every position of a mnemonic.
+
+Bitcoin Core doesn't know BIP39, so it can't be used for a comparison. The reference implementation of BIP39, [python-mnemonic](https://github.com/trezor/python-mnemonic), can. It got the same words and master keys for 100,000 random cases. That was done once by hand and isn't part of the tests, because it needs another package.
+
 ## Transactions with Bitcoin Core
 
 libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with P2TR, P2WPKH, P2SH-P2WPKH and P2PKH inputs together. It has to refuse 10 wrong ones.

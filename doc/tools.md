@@ -42,7 +42,7 @@ The first command lists all commands, the second one shows the options of a sing
     ./bitcointool -command genmnemonic -words 12
     > mnemonic: legal winner thank year wave sausage worth useful legal winner thank yellow
 
-These are the words of BIP39, which most wallets use as the backup of the master key. Without `-words`, there are 24 of them.
+These are the words of BIP39, which most wallets use as the backup of the master key. Without `-words`, there are 24 of them. [Seed words](keys-and-addresses.md#seed-words) explains what to look out for.
 
 ### Get the master key of seed words
 

@@ -71,7 +71,7 @@ static btc_error new_master(char* xprv, int xprv_size)
 }
 ```
 
-`btc_hdnode_deserialize` reads the text again. It has a checksum, which finds typing errors.
+`btc_hdnode_deserialize` reads the text again. It has a checksum, which finds typing errors. For a person, [seed words](#seed-words) are the better backup.
 
 A path leads from the master key to an address: `m/84h/0h/0h/0/5`. Wallets agree on its meaning, so that they find the same addresses:
 
@@ -141,6 +141,88 @@ m/86h/0h/0h: xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky
 * Who knows the xpub can see all payments of the account. So it isn't a secret like a private key, but it isn't for everybody either.
 * **Never give away the private key of a single address if somebody has the xpub.** Both together are enough to calculate the private key of the account, and with it all others.
 * An xpub doesn't contain the type of the addresses. The BIPs for P2WPKH and P2SH-P2WPKH define other first letters for that, such as `zpub`, which libbtc doesn't support.
+
+## Seed words
+
+Nobody likes to write down an xprv. BIP39 turns random data into 12 or 24 English words, and the words into the master key. Most wallets use it, so the words of one wallet also work in another. `bip39.h` has the functions.
+
+<!-- snippet: examples/seed_words.c new_words -->
+```c
+/* New words for a new wallet. It can receive bitcoins as soon as the user has written them down and typed them in again */
+static btc_error new_words(void)
+{
+    char words[BTC_MNEMONIC_MAX_SIZE];
+    btc_error error = btc_mnemonic_generate(12, words, sizeof(words));
+    if (!error) {
+        /* show the words to the user here, and let them type the words in again */
+        error = check_words(words);
+    }
+    btc_mem_zero(words, sizeof(words));
+    return error;
+}
+```
+
+Words that somebody has typed may have capital letters, line breaks and additional spaces. libbtc accepts all lengths of BIP39 (12, 15, 18, 21 and 24 words), and says what is wrong:
+
+<!-- snippet: examples/seed_words.c check -->
+```c
+/* Tell the user what is wrong with the words. BTC_OK doesn't mean that they are the right ones */
+static btc_error check_words(const char* words)
+{
+    size_t unknown_word;
+    btc_error error = btc_mnemonic_check(words, &unknown_word);
+    if (error == BTC_ERR_UNKNOWN_WORD)
+        printf("word %u is not in the list\n", (unsigned int)unknown_word);
+    else if (error == BTC_ERR_WRONG_CHECKSUM)
+        printf("a word is wrong, or the order\n");
+    else if (error)
+        printf("12, 15, 18, 21 or 24 words are necessary\n");
+    else
+        printf("the words are valid\n");
+    return error;
+}
+```
+
+`btc_hdnode_from_mnemonic` gets the master key. Everything after it works as described above:
+
+<!-- snippet: examples/seed_words.c first_address -->
+```c
+/* From the words to the first address (BIP84). passphrase is NULL if the wallet has none */
+static btc_error first_address(const char* words, const char* passphrase, char* address, size_t address_size)
+{
+    btc_hdnode node;
+    btc_pubkey pubkey = {.compressed = true};
+    btc_error error = btc_hdnode_from_mnemonic(words, passphrase, &node);
+    if (!error)
+        error = btc_hdnode_derive(&node, "m/84h/0h/0h/0/0", &node);
+    if (!error) {
+        memcpy(pubkey.pubkey, node.public_key, sizeof(node.public_key));
+        error = btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2WPKH, &btc_chainparams_main, address, address_size);
+    }
+    btc_mem_zero(&node, sizeof(node));
+    return error;
+}
+```
+
+<!-- snippet: examples/seed_words.txt -->
+```
+the words are valid
+the words are valid
+word 12 is not in the list
+a word is wrong, or the order
+passphrase (none): bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
+passphrase stove: bc1qzyflqw3zwpa09sxdk3mrun2zrexrh97x5tw4c8
+passphrase Stove: bc1qw4hy9s73xahmglnlyc3dxpw2x0dmj6p4h7nxp6
+```
+
+* **The words are the whole wallet.** Who has them can spend everything, and nobody can replace them. Let the user write them down and type them in again. Only then, the wallet should receive bitcoins.
+* **A wrong passphrase isn't an error.** The passphrase is an additional secret that isn't a part of the words. Each one leads to another valid wallet, as the example shows, and a capital letter or a space is enough for that. With a forgotten passphrase, the coins are lost, even with the right words. After the input, show an address that the user can compare.
+* **The checksum doesn't find every mistake.** With 12 words, 1 of 16 wrong words isn't noticed, with 24 words 1 of 256.
+* **Never use words that a person has chosen.** They have to come from `btc_mnemonic_generate`. The way from the words to the key is fast, so it doesn't protect words that can be guessed. The same is true for a short passphrase if somebody has the words.
+* **The words don't contain the path**, nor the type of the addresses. Another wallet has to look at the same paths, so note them next to the words, for example `m/84h/0h/0h`.
+* **The entropy isn't the seed.** Never pass the result of `btc_mnemonic_to_entropy` to `btc_hdnode_from_seed`. It works, but no other wallet finds the coins.
+* The passphrase can only have printable ASCII characters. BIP39 requires a Unicode normalization for all others, because the same letter can consist of different bytes. libbtc doesn't have it, and refuses them instead of creating a wallet that nobody else can open.
+* Only the English list is supported. BIP39 strongly advises against the others.
 
 ## Check an address
 

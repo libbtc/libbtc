@@ -36,6 +36,10 @@ sha512.c, ripemd160.c, hmac.c, chacha20poly1305.c)
   Jeffrey Walton (SHA256 with CPU instructions), D. J. Bernstein (ChaCha20)
   and Andrew Moon (Poly1305).
 
+The word list of BIP39 (bip39_words.h)
+  Its authors are Marek Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe.
+  BIP39 is under the MIT license, but has no copyright line.
+
 libsecp256k1 (src/secp256k1)
   Copyright (c) 2013 Pieter Wuille
   Its files also name Andrew Poelstra, Cory Fields, Gregory Maxwell,
@@ -56,6 +60,9 @@ Tests (cstr_tests.c)
 
 Tests (crypto_tests.c, chacha20poly1305_tests.c)
   Copyright (c) 2014-present The Bitcoin Core developers
+
+Test vectors for seed words (bip39_vectors.h)
+  Copyright (c) 2013-2016 Pavol Rusnak
 
 The theme of the documentation (doc/theme) and the test vectors of
 libsecp256k1 (src/secp256k1/src/wycheproof) have their own license files.
