@@ -78,6 +78,7 @@ extern void test_wallet_failures(void);
 extern void test_wallet_damaged_secret(void);
 extern void test_wallet_damaged_file(void);
 extern void test_wallet_damaged_content(void);
+extern void test_wallet_tables(void);
 #else
 extern void test_wallet_without_sqlite(void);
 #endif
@@ -169,6 +170,7 @@ int main(void)
     u_run_test(test_wallet_damaged_secret);
     u_run_test(test_wallet_damaged_file);
     u_run_test(test_wallet_damaged_content);
+    u_run_test(test_wallet_tables);
 #else
     u_run_test(test_wallet_without_sqlite);
 #endif
