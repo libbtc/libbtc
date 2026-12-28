@@ -47,6 +47,8 @@ LIBBTC_BEGIN_DECL
 #define BTC_DESCRIPTOR_MAX_PATHS 2
 //! The limit for the script in `raw`, in bytes
 #define BTC_DESCRIPTOR_MAX_RAW_SIZE 520
+//! Enough for every path of btc_descriptor_get_key_path(), with the 0 at the end
+#define BTC_DESCRIPTOR_PATH_MAX_SIZE 100
 
 //! A descriptor that was read. It can contain private keys. Several threads can use it at the same time
 typedef struct btc_descriptor_ btc_descriptor;
@@ -131,6 +133,20 @@ LIBBTC_API btc_error btc_descriptor_get_script(const btc_descriptor* descriptor,
 //!   program
 //! @param witness_script_out the script in `wsh`, otherwise empty
 LIBBTC_API btc_error btc_descriptor_get_inner_scripts(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* redeem_script_out, cstring* witness_script_out);
+
+//! Get the path of the key of an address as text, for a descriptor with only one key.
+//!
+//! It starts with `m`, like `m/84h/0h/0h/0/5`, if there is an origin, or if the key is a master key. Otherwise, nobody knows
+//! where the key comes from, and the path begins behind it, like `0/5`. This doesn't calculate anything, so hardened steps
+//! need no private key.
+//!
+//! @param path the same as for btc_descriptor_get_address(), and so is the index
+//! @param text_out BTC_DESCRIPTOR_PATH_MAX_SIZE is always enough. Empty after an error
+//! @return
+//! - BTC_ERR_INVALID_ARGUMENT: also if the path or the index isn't possible
+//! - BTC_ERR_UNSUPPORTED_SCRIPT: there are several keys, or none
+//! - BTC_ERR_NOT_FOUND: the descriptor doesn't say anything about the path
+LIBBTC_API btc_error btc_descriptor_get_key_path(const btc_descriptor* descriptor, size_t path, uint32_t index, char* text_out, size_t text_size);
 
 //! Write a descriptor with public keys only, and with its checksum. Whoever has this text sees all addresses, but can't
 //! spend anything.

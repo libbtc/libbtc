@@ -729,6 +729,11 @@ bool btc_descriptor_has_private_key(const btc_descriptor* descriptor)
     return false;
 }
 
+static uint32_t get_step(const descriptor_key* key, size_t path, size_t position)
+{
+    return position == key->choice && path == 1 ? key->second_value : key->steps[position];
+}
+
 static btc_error derive_key(const descriptor_key* key, size_t path, uint32_t index, btc_pubkey* pubkey_out)
 {
     btc_error error = BTC_OK;
@@ -738,7 +743,7 @@ static btc_error derive_key(const descriptor_key* key, size_t path, uint32_t ind
     }
     btc_hdnode node = key->u.node;
     for (size_t i = key->origin_step_count; !error && i < key->step_count; i++)
-        error = derive_step(&node, i == key->choice && path == 1 ? key->second_value : key->steps[i]);
+        error = derive_step(&node, get_step(key, path, i));
     if (!error && key->is_range)
         error = derive_step(&node, key->is_range_hardened ? index | HARDENED : index);
     btc_pubkey_init(pubkey_out);
@@ -876,10 +881,16 @@ static btc_error build_taproot_output(const btc_descriptor* descriptor, size_t p
     return BTC_OK;
 }
 
+/* also false if there is no descriptor */
+static bool is_valid_position(const btc_descriptor* descriptor, size_t path, uint32_t index)
+{
+    return descriptor && path < descriptor->path_count && index < HARDENED && (index == 0 || descriptor->is_range);
+}
+
 /* All three scripts have to be empty, and can have a part of the result after an error. The last two can be NULL */
 static btc_error build_all(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out, cstring* redeem_script_out, cstring* witness_script_out)
 {
-    if (!descriptor || path >= descriptor->path_count || index >= HARDENED || (index != 0 && !descriptor->is_range))
+    if (!is_valid_position(descriptor, path, index))
         return BTC_ERR_INVALID_ARGUMENT;
     if (descriptor->type == OUTPUT_TAPROOT)
         return build_taproot_output(descriptor, path, index, script_out);
@@ -971,6 +982,36 @@ static void write_number(cstring* text, uint32_t number)
     char part[16];
     snprintf(part, sizeof(part), "%u%s", (unsigned int)(number & ~HARDENED), number & HARDENED ? "h" : "");
     write_text(text, part);
+}
+
+btc_error btc_descriptor_get_key_path(const btc_descriptor* descriptor, size_t path, uint32_t index, char* text_out, size_t text_size)
+{
+    if (!text_out || text_size == 0)
+        return BTC_ERR_INVALID_ARGUMENT;
+    text_out[0] = 0;
+    if (!is_valid_position(descriptor, path, index))
+        return BTC_ERR_INVALID_ARGUMENT;
+    if (descriptor->key_count != 1)
+        return BTC_ERR_UNSUPPORTED_SCRIPT;
+
+    const descriptor_key* key = &descriptor->keys[0];
+    cstring* text = cstr_new_sz(BTC_DESCRIPTOR_PATH_MAX_SIZE);
+    if (key->has_origin || (key->type == KEY_EXTENDED && key->u.node.depth == 0))
+        cstr_append_c(text, 'm');
+    for (size_t i = 0; i < (size_t)key->step_count + key->is_range; i++) {
+        if (text->len > 0)
+            cstr_append_c(text, '/');
+        write_number(text, i < key->step_count ? get_step(key, path, i) : (key->is_range_hardened ? index | HARDENED : index));
+    }
+    btc_error error = BTC_OK;
+    if (text->len == 0)
+        error = BTC_ERR_NOT_FOUND;
+    else if (text->len >= text_size)
+        error = BTC_ERR_BUFFER_TOO_SMALL;
+    else
+        memcpy(text_out, text->str, text->len + 1);
+    cstr_free(text, true);
+    return error;
 }
 
 /* An upper limit for the length of the text. With enough memory from the beginning, the text never has to move, and

@@ -492,6 +492,29 @@ static void check_scripts(const btc_descriptor* a, const btc_descriptor* b, uint
     cstr_free(witness, true);
 }
 
+/* The address again, with the path from the master key. Only for a P2WPKH address of XPUB or XPRV */
+static void check_key_path(const btc_descriptor* descriptor, const char* text, uint32_t index, size_t c)
+{
+    if (!btc_descriptor_is_range(descriptor))
+        index = 0;
+    for (size_t path = 0; path < btc_descriptor_get_path_count(descriptor); path++) {
+        char key_path[BTC_DESCRIPTOR_PATH_MAX_SIZE], address[BTC_ADDRESS_MAX_SIZE], expected[BTC_ADDRESS_MAX_SIZE];
+        btc_hdnode node;
+        btc_pubkey pubkey = {.compressed = true};
+        const btc_error error = btc_descriptor_get_key_path(descriptor, path, index, key_path, sizeof(key_path));
+        FUZZ_CHECK(!error || error == BTC_ERR_UNSUPPORTED_SCRIPT || error == BTC_ERR_NOT_FOUND);
+        FUZZ_CHECK((key_path[0] == 0) == (error != BTC_OK));
+        const bool is_master = strncmp(text, "wpkh(", 5) == 0 && (strncmp(text + 5, values[c][XPUB], 111) == 0 || strncmp(text + 5, values[c][XPRV], 111) == 0);
+        if (!is_master || btc_descriptor_get_address(descriptor, path, index, address, sizeof(address)))
+            continue;
+        FUZZ_CHECK(!error);
+        FUZZ_CHECK(btc_hdnode_derive(&nodes[XPRV], strcmp(key_path, "m") == 0 ? "m/" : key_path, &node) == BTC_OK);
+        memcpy(pubkey.pubkey, node.public_key, sizeof(node.public_key));
+        FUZZ_CHECK(btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2WPKH, chains[c], expected, sizeof(expected)) == BTC_OK);
+        FUZZ_CHECK(strcmp(address, expected) == 0);
+    }
+}
+
 static void check_descriptor(const btc_descriptor* descriptor, const char* text, uint32_t index, size_t c)
 {
     const bool has_private_key = btc_descriptor_has_private_key(descriptor);
@@ -570,8 +593,10 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     FUZZ_CHECK(error != BTC_ERR_WRONG_CHECKSUM || !complete);
     if (!checksum_error)
         compare_with_reference(descriptor, input->str, index, c);
-    if (descriptor)
+    if (descriptor) {
         check_descriptor(descriptor, text->str, index, c);
+        check_key_path(descriptor, text->str, index, c);
+    }
     btc_descriptor_free(descriptor);
 
     /* the longest valid one is well below this */

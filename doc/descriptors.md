@@ -79,6 +79,7 @@ static btc_error print_addresses(const char* text)
 
 * **An index is only possible with `/*`, and a path only with `<0;1>`.** Everything else is an error. Otherwise, an application that counts up would get the same address again and again.
 * `btc_descriptor_get_script` returns the script of the output, also for types without an address. `btc_descriptor_get_inner_scripts` returns the scripts that an output only has the hash of. They are necessary to spend from `sh` and `wsh`.
+* `btc_descriptor_get_key_path` returns the path of a key, like `m/84h/0h/0h/0/5`. Without an origin, the path can only begin at the xpub, like `0/5`.
 * A hardened step after an xpub is valid, but only the owner of the private key can get the addresses (`BTC_ERR_NO_KEY`).
 
 ## Several signers

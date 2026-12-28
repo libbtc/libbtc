@@ -646,6 +646,96 @@ void test_descriptor_index(void)
     cstr_free(script, true);
 }
 
+/* the path as text. After an error, it is an empty text */
+static const char* key_path(const char* text, size_t path, uint32_t index, btc_error* error_out)
+{
+    static char result[BTC_DESCRIPTOR_PATH_MAX_SIZE];
+    btc_descriptor* descriptor = parse(text, error_out);
+    memset(result, 'x', sizeof(result));
+    if (descriptor)
+        *error_out = btc_descriptor_get_key_path(descriptor, path, index, result, sizeof(result));
+    btc_descriptor_free(descriptor);
+    return result;
+}
+
+void test_descriptor_key_path(void)
+{
+    /* the xpub of the account m/84h/0h/0h in BIP84, so it isn't a master key */
+#define ACCOUNT "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+#define LONG_STEPS "/2147483647h/2147483646h/2147483645h/2147483644h/2147483643h/2147483642h/2147483641h"
+    static const struct {
+        const char* text;
+        size_t path;
+        uint32_t index;
+        btc_error error;
+        const char* expected;
+    } vectors[] = {
+        /* with an origin */
+        {"wpkh([73c5da0a/84h/0h/0h]" ACCOUNT "/<0;1>/*)", 0, 5, BTC_OK, "m/84h/0h/0h/0/5"},
+        {"wpkh([73c5da0a/84h/0h/0h]" ACCOUNT "/<0;1>/*)", 1, 0, BTC_OK, "m/84h/0h/0h/1/0"},
+        {"wpkh([73c5da0a/84'/0'/0']" ACCOUNT "/<7;3>/*)", 0, 0x7fffffff, BTC_OK, "m/84h/0h/0h/7/2147483647"},
+        {"wpkh([73c5da0a/84'/0'/0']" ACCOUNT "/<7;3>/*)", 1, 1, BTC_OK, "m/84h/0h/0h/3/1"},
+        {"tr([73c5da0a]" ACCOUNT "/*)", 0, 1, BTC_OK, "m/1"},
+        {"pkh([d34db33f/1/2h]" PUBKEY ")", 0, 0, BTC_OK, "m/1/2h"},
+        {"pkh([d34db33f/1/2h]" WIF ")", 0, 0, BTC_OK, "m/1/2h"},
+        {"pkh([d34db33f]" PUBKEY ")", 0, 0, BTC_OK, "m"},
+        /* a master key */
+        {"wpkh(" XPRV "/84h/0h/0h/<0;1>/*)", 1, 9, BTC_OK, "m/84h/0h/0h/1/9"},
+        {"sh(wpkh(" XPUB "/<1h;2h>/3/*h))", 1, 4, BTC_OK, "m/2h/3/4h"},
+        {"sh(wpkh(" XPUB "/<1h;2h>/3/*h))", 0, 4, BTC_OK, "m/1h/3/4h"},
+        {"wpkh(" XPUB ")", 0, 0, BTC_OK, "m"},
+        /* nobody knows where the key comes from */
+        {"wpkh(" ACCOUNT "/<0;1>/*)", 1, 5, BTC_OK, "1/5"},
+        {"wpkh(" ACCOUNT "/*)", 0, 0, BTC_OK, "0"},
+        {"wpkh(" ACCOUNT "/7)", 0, 0, BTC_OK, "7"},
+        {"wpkh(" ACCOUNT ")", 0, 0, BTC_ERR_NOT_FOUND, ""},
+        {"pkh(" PUBKEY ")", 0, 0, BTC_ERR_NOT_FOUND, ""},
+        {"pk(" WIF ")", 0, 0, BTC_ERR_NOT_FOUND, ""},
+        /* the longest ones */
+        {"wpkh(" XPUB LONG_STEPS "/*h)", 0, 0x7fffffff, BTC_OK, "m" LONG_STEPS "/2147483647h"},
+        {"wpkh([73c5da0a" LONG_STEPS "/1h]" ACCOUNT ")", 0, 0, BTC_OK, "m" LONG_STEPS "/1h"},
+        /* no key, or several */
+        {"raw(6a)", 0, 0, BTC_ERR_UNSUPPORTED_SCRIPT, ""},
+        {"addr(bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu)", 0, 0, BTC_ERR_UNSUPPORTED_SCRIPT, ""},
+        {"wsh(multi(1," XPUB "/0/*," ACCOUNT "/0/*))", 0, 0, BTC_ERR_UNSUPPORTED_SCRIPT, ""},
+        {"tr(" XPUB "/0/*,pk(" ACCOUNT "/0/*))", 0, 0, BTC_ERR_UNSUPPORTED_SCRIPT, ""},
+        /* the same rules as for the address */
+        {"wpkh(" ACCOUNT "/<0;1>/*)", 2, 0, BTC_ERR_INVALID_ARGUMENT, ""},
+        {"wpkh(" ACCOUNT "/<0;1>/*)", 0, 0x80000000, BTC_ERR_INVALID_ARGUMENT, ""},
+        {"wpkh(" ACCOUNT "/0/*)", 1, 0, BTC_ERR_INVALID_ARGUMENT, ""},
+        {"wpkh(" ACCOUNT "/<0;1>)", 0, 1, BTC_ERR_INVALID_ARGUMENT, ""},
+    };
+    btc_error error;
+    for (size_t i = 0; i < ARRAYLEN(vectors); i++) {
+        u_assert_str_eq(key_path(vectors[i].text, vectors[i].path, vectors[i].index, &error), vectors[i].expected);
+        u_assert_int_eq(error, vectors[i].error);
+    }
+
+    /* the public form has the same path. Its origin begins at the master key */
+    char* text;
+    btc_descriptor* descriptor = parse("wpkh(" XPRV "/84h/0h/0h/<0;1>/*)", &error);
+    u_assert_int_eq(btc_descriptor_to_text(descriptor, &text), BTC_OK);
+    btc_descriptor_free(descriptor);
+    *strchr(text, '#') = 0;
+    u_assert_str_eq(key_path(text, 1, 9, &error), "m/84h/0h/0h/1/9");
+    btc_free(text);
+
+    /* the size, and the arguments */
+    char path[8] = "xxxxxxx";
+    descriptor = parse("wpkh(" ACCOUNT "/<0;1>/*)", &error);
+    u_assert_int_eq(btc_descriptor_get_key_path(descriptor, 0, 123, path, 5), BTC_ERR_BUFFER_TOO_SMALL);
+    u_assert_int_eq(memcmp(path, "\0xxxxxx", 8), 0);
+    u_assert_int_eq(btc_descriptor_get_key_path(descriptor, 0, 123, path, 6), BTC_OK);
+    u_assert_int_eq(memcmp(path, "0/123\0x", 8), 0);
+    u_assert_int_eq(btc_descriptor_get_key_path(descriptor, 0, 0, path, 0), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_descriptor_get_key_path(descriptor, 0, 0, NULL, 8), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_descriptor_get_key_path(NULL, 0, 0, path, sizeof(path)), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_str_eq(path, "");
+    btc_descriptor_free(descriptor);
+#undef ACCOUNT
+#undef LONG_STEPS
+}
+
 /* Memory that remembers its size, and looks for the private key before it is freed */
 static uint8_t secret_key[32];
 static int leaked_secrets, freed_blocks;
