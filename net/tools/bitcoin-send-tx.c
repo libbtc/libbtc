@@ -141,7 +141,9 @@ int main(int argc, char* argv[])
     utils_hex_to_bin(data, data_bin, strlen(data), &outlen);
 
     btc_tx* tx = btc_tx_new();
-    if (btc_tx_deserialize(data_bin, outlen, tx, NULL, true)) {
+    size_t consumed = 0;
+    /* bytes after the transaction wouldn't be sent, so they are a mistake */
+    if (btc_tx_deserialize(data_bin, outlen, tx, &consumed, true) && consumed == (size_t)outlen) {
         if (!broadcast_tx(chain, tx, ips, maxnodes, timeout, debug))
             ret = 1;
     } else {
