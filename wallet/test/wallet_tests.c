@@ -128,12 +128,24 @@ static bool copy_file(const char* from, const char* to)
 
 #ifdef WITH_SQLITE
 /* run SQL without the wallet, only for BTC_WALLET_FORMAT_SQLITE */
-static bool change_file(const char* sql)
+static bool change_schema(const char* sql)
 {
     sqlite3* db;
     bool ok = sqlite3_open(WALLET_FILE, &db) == SQLITE_OK;
     ok = ok && sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK;
     sqlite3_close(db);
+    return ok;
+}
+
+/* The same, and a trigger that the statements have removed is there again: a file without it is refused */
+static bool change_file(const char* sql)
+{
+    static const char* const triggers[] = {
+        "CREATE TRIGGER secrets_update BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'a key never changes'); END",
+        "CREATE TRIGGER secrets_delete BEFORE DELETE ON secrets BEGIN SELECT RAISE(ABORT, 'a key is never deleted'); END"};
+    const bool ok = change_schema(sql);
+    for (size_t i = 0; i < sizeof(triggers) / sizeof(triggers[0]); i++)
+        change_schema(triggers[i]); /* fails if it exists */
     return ok;
 }
 #endif
@@ -723,8 +735,9 @@ void test_wallet_damaged_secret(void)
         u_assert_int_eq(copy_file(COPY_FILE, WALLET_FILE), true);
         if (strncmp(tests[i].sql, "UPDATE secrets", 14) == 0)
             u_assert_int_eq(change_file(tests[i].sql), false); /* a trigger prevents it */
-        u_assert_int_eq(change_file("DROP TRIGGER secrets_update"), true);
-        u_assert_int_eq(change_file(tests[i].sql), true);
+        char sql[1000];
+        snprintf(sql, sizeof(sql), "DROP TRIGGER secrets_update; %s", tests[i].sql);
+        u_assert_int_eq(change_file(sql), true);
         const btc_error error = btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet);
         const btc_error key_error = error ? BTC_OK : private_key_error(wallet, PASSWORD, MASTER_DESCRIPTOR);
         if (error != tests[i].open_error || key_error != tests[i].key_error)
@@ -862,6 +875,14 @@ void test_wallet_damaged_content(void)
         {"DELETE FROM blocks", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks WHERE height = 1", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks WHERE height = 2", BTC_ERR_INVALID_DATA},
+        /* only the tables, indexes and triggers of a new file */
+        {"CREATE TRIGGER hide AFTER INSERT ON blocks BEGIN DELETE FROM txs; END", BTC_ERR_INVALID_DATA},
+        {"CREATE VIEW other AS SELECT * FROM txs", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_delete; CREATE TRIGGER secrets_delete BEFORE DELETE ON secrets BEGIN DELETE FROM txs; END", BTC_ERR_INVALID_DATA},
+        {"CREATE TABLE other (a)", BTC_ERR_INVALID_DATA},
+        {"CREATE INDEX other ON txs (time)", BTC_ERR_INVALID_DATA},
+        {"DROP INDEX txs_height", BTC_ERR_INVALID_DATA},
+        {"DROP INDEX outputs_spent_by; DROP TABLE outputs; CREATE TABLE outputs (txid, n, value, key_index, spent_by)", BTC_ERR_INVALID_DATA},
     };
     btc_wallet* wallet = create_wallet();
     vector* chain = vector_new(4, free_block);
@@ -894,6 +915,10 @@ void test_wallet_damaged_content(void)
             printf("%s\n", tests[i].sql);
         u_assert_int_eq(error, tests[i].error);
     }
+
+    u_assert_int_eq(copy_file(COPY_FILE, WALLET_FILE), true);
+    u_assert_int_eq(change_schema("DROP TRIGGER secrets_update"), true);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_INVALID_DATA);
 
     /* the value and what has spent an output are calculated from the transactions */
     u_assert_int_eq(copy_file(COPY_FILE, WALLET_FILE), true);

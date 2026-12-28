@@ -30,7 +30,7 @@
 
 /* "lbtc", so that programs like "file" can recognize it */
 #define APPLICATION_ID 0x6c627463
-/* Older versions of libbtc can't open a file with a higher number */
+/* Older versions of libbtc can't open a file with a higher number. A change of SCHEMA needs a new one, see check_schema */
 #define SCHEMA_VERSION 2
 
 /* the first bytes of every SQLite file, with the 0 at the end */
@@ -529,6 +529,39 @@ static btc_error configure(sqlite_store* store)
                           "BEGIN EXCLUSIVE; COMMIT");
 }
 
+/* A trigger or a view can change or hide what the wallet writes later, and a table without its constraints takes what
+   isn't accepted when the file is loaded. So the tables, indexes and triggers have to be those of a new file */
+static btc_error check_schema(sqlite_store* store)
+{
+    static const char* const query = "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name";
+    sqlite3* fresh = NULL;
+    sqlite3_stmt* expected = NULL;
+    if (sqlite3_open(":memory:", &fresh) != SQLITE_OK || sqlite3_exec(fresh, SCHEMA, NULL, NULL, NULL) != SQLITE_OK ||
+        sqlite3_prepare_v2(fresh, query, -1, &expected, NULL) != SQLITE_OK) {
+        sqlite3_close(fresh);
+        return BTC_ERR_FILE;
+    }
+    sqlite3_stmt* found = prepare(store, query);
+    bool same = true;
+    for (;;) {
+        const bool has_expected = sqlite3_step(expected) == SQLITE_ROW;
+        const bool has_found = next_row(found);
+        same = has_expected == has_found;
+        for (int column = 0; column < 4 && same && has_found; column++) {
+            /* the indexes that SQLite creates itself have no text */
+            const char* a = (const char*)sqlite3_column_text(expected, column);
+            const char* b = (const char*)sqlite3_column_text(found, column);
+            same = a && b ? strcmp(a, b) == 0 : !a && !b;
+        }
+        if (!same || !has_found)
+            break;
+    }
+    sqlite3_finalize(expected);
+    sqlite3_close(fresh);
+    const btc_error error = finish_statement(store, found);
+    return error || same ? error : BTC_ERR_INVALID_DATA;
+}
+
 static btc_error check_file(sqlite_store* store)
 {
     btc_error error;
@@ -542,6 +575,9 @@ static btc_error check_file(sqlite_store* store)
         return error;
     if (version != SCHEMA_VERSION)
         return version > SCHEMA_VERSION ? BTC_ERR_NEWER_VERSION : BTC_ERR_INVALID_DATA;
+    error = check_schema(store);
+    if (error)
+        return error;
 
     /* the text "ok" is the only row if there is no error */
     sqlite3_stmt* statement = prepare(store, "PRAGMA integrity_check(1)");
