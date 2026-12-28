@@ -14,6 +14,7 @@
 #include <btc/ecc_key.h>
 #include <btc/hash.h>
 #include <btc/memory.h>
+#include <btc/ripemd160.h>
 #include <btc/script.h>
 #include <btc/taproot.h>
 #include <btc/utils.h>
@@ -32,6 +33,10 @@
 /* limits of Bitcoin: for multi without sh or wsh (only a rule for relaying), and for the script in sh */
 #define MAX_BARE_MULTISIG_KEYS 3
 #define MAX_P2SH_SCRIPT_SIZE 520
+
+/* A script at this depth needs one more script for each branch above it, and each script and the internal key are at
+   least one key */
+#define MAX_TREE_DEPTH (BTC_DESCRIPTOR_MAX_KEYS - 2)
 
 /* the length of the text of an extended key, private keys and addresses are shorter */
 #define EXTENDED_KEY_LENGTH 111
@@ -64,7 +69,7 @@ enum script_type {
     SCRIPT_PK,
     SCRIPT_PKH,
     SCRIPT_WPKH,
-    SCRIPT_MULTI,
+    SCRIPT_MULTI, /* in Taproot, this is multi_a */
     SCRIPT_SORTEDMULTI,
 };
 
@@ -73,6 +78,7 @@ typedef struct {
     uint8_t first_key;
     uint8_t key_count;
     uint8_t threshold; /* the number of signatures, only for the two with several keys */
+    uint8_t depth;     /* in the tree of Taproot */
 } descriptor_script;
 
 /* From the outside to the inside: sh, wsh, script. Or an output that is described in another way */
@@ -92,7 +98,8 @@ struct btc_descriptor_ {
     uint8_t path_count;
     uint8_t key_count;
     uint8_t key_capacity;
-    descriptor_script script;
+    uint8_t script_count; /* 1 for OUTPUT_SCRIPT. Every script has a key, so there can't be more scripts than keys */
+    descriptor_script scripts[BTC_DESCRIPTOR_MAX_KEYS];
     cstring* raw; /* the script of the output, for OUTPUT_ADDRESS and OUTPUT_RAW */
     descriptor_key keys[];
 };
@@ -374,7 +381,7 @@ static btc_error parse_key(parser* p, bool allow_uncompressed)
 /* the reason why there is no script at this position */
 static btc_error unknown_expression(const parser* p)
 {
-    static const char known[][13] = {"pk(", "pkh(", "wpkh(", "sh(", "wsh(", "tr(", "addr(", "raw(", "multi(", "sortedmulti("};
+    static const char known[][15] = {"pk(", "pkh(", "wpkh(", "sh(", "wsh(", "tr(", "addr(", "raw(", "multi(", "sortedmulti(", "multi_a(", "sortedmulti_a("};
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
         if (starts_with(p, known[i]))
             return BTC_ERR_INVALID_DATA; /* only at another place */
@@ -393,7 +400,7 @@ static btc_error parse_multi(parser* p, descriptor_script* script, bool allow_un
     const btc_descriptor* descriptor = p->descriptor;
     const char* start = p->position;
     uint32_t threshold;
-    size_t size = 3; /* of the script: two numbers and OP_CHECKMULTISIG */
+    size_t size = 3; /* of the script without Taproot: two numbers and OP_CHECKMULTISIG */
     btc_error error = parse_number(p, &threshold);
     if (error)
         return error;
@@ -403,7 +410,7 @@ static btc_error parse_multi(parser* p, descriptor_script* script, bool allow_un
             return error;
         script->key_count++;
         size += 1 + key_length(&descriptor->keys[descriptor->key_count - 1]);
-        if (descriptor->in_wsh)
+        if (descriptor->in_wsh || descriptor->type == OUTPUT_TAPROOT)
             continue;
         if (descriptor->in_sh ? size > MAX_P2SH_SCRIPT_SIZE : script->key_count > MAX_BARE_MULTISIG_KEYS) {
             p->position = key_start;
@@ -420,30 +427,65 @@ static btc_error parse_multi(parser* p, descriptor_script* script, bool allow_un
     return BTC_OK;
 }
 
-static btc_error parse_script(parser* p, descriptor_script* script)
+static btc_error parse_script(parser* p)
 {
-    const btc_descriptor* descriptor = p->descriptor;
-    bool allow_uncompressed = descriptor->type == OUTPUT_SCRIPT && !descriptor->in_wsh;
+    btc_descriptor* descriptor = p->descriptor;
+    descriptor_script* script = &descriptor->scripts[descriptor->script_count];
+    const bool is_taproot = descriptor->type == OUTPUT_TAPROOT;
+    bool allow_uncompressed = !is_taproot && !descriptor->in_wsh;
+    bool has_one_key = true;
     script->first_key = descriptor->key_count;
     if (accept(p, "pk(")) {
         script->type = SCRIPT_PK;
     } else if (accept(p, "pkh(")) {
         script->type = SCRIPT_PKH;
-    } else if (!descriptor->in_wsh && accept(p, "wpkh(")) {
+    } else if (!is_taproot && !descriptor->in_wsh && accept(p, "wpkh(")) {
         script->type = SCRIPT_WPKH;
         allow_uncompressed = false;
-    } else if (accept(p, "multi(")) {
+    } else if (accept(p, is_taproot ? "multi_a(" : "multi(")) {
         script->type = SCRIPT_MULTI;
-        return parse_multi(p, script, allow_uncompressed);
-    } else if (accept(p, "sortedmulti(")) {
+        has_one_key = false;
+    } else if (accept(p, is_taproot ? "sortedmulti_a(" : "sortedmulti(")) {
         script->type = SCRIPT_SORTEDMULTI;
-        return parse_multi(p, script, allow_uncompressed);
+        has_one_key = false;
     } else {
         return unknown_expression(p);
     }
+    descriptor->script_count++;
+    if (!has_one_key)
+        return parse_multi(p, script, allow_uncompressed);
     script->key_count = 1;
     const btc_error error = parse_key(p, allow_uncompressed);
     return error ? error : expect(p, ")");
+}
+
+/* a script, or two trees in {} */
+static btc_error parse_tree(parser* p)
+{
+    unsigned int depth = 0;
+    uint32_t is_second = 0; /* one bit for each branch above the position, the lowest one for the innermost branch */
+    for (;;) {
+        btc_error error;
+        while (starts_with(p, "{")) {
+            if (depth == MAX_TREE_DEPTH)
+                return BTC_ERR_UNSUPPORTED_SCRIPT;
+            p->position++;
+            depth++;
+            is_second <<= 1;
+        }
+        /* The internal key and the scripts before are at least script_count + 1 keys, so this is never behind the array */
+        p->descriptor->scripts[p->descriptor->script_count].depth = (uint8_t)depth;
+        if ((error = parse_script(p)))
+            return error;
+        for (; depth > 0 && (is_second & 1); depth--, is_second >>= 1)
+            if ((error = expect(p, "}")))
+                return error;
+        if (depth == 0)
+            return BTC_OK;
+        if ((error = expect(p, ",")))
+            return error;
+        is_second |= 1;
+    }
 }
 
 static btc_error parse_address(parser* p)
@@ -482,8 +524,8 @@ static btc_error parse_descriptor(parser* p)
     if (accept(p, "tr(")) {
         descriptor->type = OUTPUT_TAPROOT;
         error = parse_key(p, false);
-        if (!error && starts_with(p, ","))
-            error = BTC_ERR_UNSUPPORTED_SCRIPT;
+        if (!error && accept(p, ","))
+            error = parse_tree(p);
     } else if (accept(p, "addr(")) {
         descriptor->type = OUTPUT_ADDRESS;
         error = parse_address(p);
@@ -494,7 +536,7 @@ static btc_error parse_descriptor(parser* p)
         descriptor->type = OUTPUT_SCRIPT;
         descriptor->in_sh = accept(p, "sh(");
         descriptor->in_wsh = accept(p, "wsh(");
-        error = parse_script(p, &descriptor->script);
+        error = parse_script(p);
         if (!error && descriptor->in_sh && descriptor->in_wsh)
             error = expect(p, ")");
         if (error || (!descriptor->in_sh && !descriptor->in_wsh))
@@ -628,14 +670,25 @@ static btc_error derive_key(const descriptor_key* key, size_t path, uint32_t ind
     return error;
 }
 
-/* The order of the keys in sortedmulti, BIP67. Uncompressed keys start with another byte, so the lengths are equal if it
-   matters */
-static void sort_keys(void** pubkeys, size_t count)
+/* the bytes of a key in a script. In Taproot, that is without the first one, the parity of Y */
+static const uint8_t* key_bytes(const btc_descriptor* descriptor, const btc_pubkey* pubkey, size_t* len_out)
+{
+    const size_t skip = descriptor->type == OUTPUT_TAPROOT ? 1 : 0;
+    *len_out = btc_pubkey_get_length(pubkey->pubkey[0]) - skip;
+    return pubkey->pubkey + skip;
+}
+
+/* The order of the keys in sortedmulti (BIP67) and sortedmulti_a. Uncompressed keys start with another byte, so the
+   lengths are equal if it matters */
+static void sort_keys(const btc_descriptor* descriptor, void** pubkeys, size_t count)
 {
     for (size_t i = 1; i < count; i++) {
         for (size_t j = i; j > 0; j--) {
-            btc_pubkey *a = pubkeys[j - 1], *b = pubkeys[j];
-            if (memcmp(a->pubkey, b->pubkey, btc_pubkey_get_length(a->pubkey[0])) <= 0)
+            void *a = pubkeys[j - 1], *b = pubkeys[j];
+            size_t len;
+            const uint8_t* a_bytes = key_bytes(descriptor, a, &len);
+            const uint8_t* b_bytes = key_bytes(descriptor, b, &len);
+            if (memcmp(a_bytes, b_bytes, len) <= 0)
                 break;
             pubkeys[j - 1] = b;
             pubkeys[j] = a;
@@ -643,56 +696,90 @@ static void sort_keys(void** pubkeys, size_t count)
     }
 }
 
-static btc_error build_multi(const btc_descriptor* descriptor, const descriptor_script* script, size_t path, uint32_t index, cstring* script_out)
+/* the innermost script, what is in sh() and wsh(), or one of those in tr() */
+static btc_error build_script(const btc_descriptor* descriptor, const descriptor_script* script, size_t path, uint32_t index, cstring* script_out)
 {
     btc_pubkey pubkeys[BTC_DESCRIPTOR_MAX_KEYS];
     void* pointers[BTC_DESCRIPTOR_MAX_KEYS];
-    const vector list = {pointers, script->key_count, script->key_count, NULL};
+    size_t len;
     for (size_t i = 0; i < script->key_count; i++) {
         const btc_error error = derive_key(&descriptor->keys[script->first_key + i], path, index, &pubkeys[i]);
         if (error)
             return error;
         pointers[i] = &pubkeys[i];
     }
-    /* the derived keys have another order for each index */
-    if (script->type == SCRIPT_SORTEDMULTI)
-        sort_keys(pointers, script->key_count);
-    return btc_script_build_multisig(script_out, script->threshold, &list) ? BTC_OK : BTC_ERR_INVALID_DATA;
-}
 
-/* the innermost script, what is in sh() and wsh() */
-static btc_error build_script(const btc_descriptor* descriptor, const descriptor_script* script, size_t path, uint32_t index, cstring* script_out)
-{
-    btc_pubkey pubkey;
-    uint160 hash;
-    if (script->type == SCRIPT_MULTI || script->type == SCRIPT_SORTEDMULTI)
-        return build_multi(descriptor, script, path, index, script_out);
-    const btc_error error = derive_key(&descriptor->keys[script->first_key], path, index, &pubkey);
-    if (error)
-        return error;
+    const uint8_t* first_key = key_bytes(descriptor, &pubkeys[0], &len);
     if (script->type == SCRIPT_PK) {
         cstr_resize(script_out, 0);
-        btc_script_append_pushdata(script_out, pubkey.pubkey, btc_pubkey_get_length(pubkey.pubkey[0]));
+        btc_script_append_pushdata(script_out, first_key, len);
         btc_script_append_op(script_out, OP_CHECKSIG);
-    } else {
-        btc_pubkey_get_hash160(&pubkey, hash);
+        return BTC_OK;
+    }
+    if (script->type == SCRIPT_PKH || script->type == SCRIPT_WPKH) {
+        uint256 sha256;
+        uint160 hash;
+        btc_hash_sngl_sha256(first_key, len, sha256);
+        btc_ripemd160(sha256, sizeof(sha256), hash);
         if (script->type == SCRIPT_PKH)
             btc_script_build_p2pkh(script_out, hash);
         else
             btc_script_build_p2wpkh(script_out, hash);
+        return BTC_OK;
     }
+
+    /* the derived keys have another order for each index */
+    if (script->type == SCRIPT_SORTEDMULTI)
+        sort_keys(descriptor, pointers, script->key_count);
+    if (descriptor->type != OUTPUT_TAPROOT) {
+        const vector list = {pointers, script->key_count, script->key_count, NULL};
+        return btc_script_build_multisig(script_out, script->threshold, &list) ? BTC_OK : BTC_ERR_INVALID_DATA;
+    }
+    /* BIP387: count the valid signatures */
+    cstr_resize(script_out, 0);
+    for (size_t i = 0; i < script->key_count; i++) {
+        const uint8_t* key = key_bytes(descriptor, pointers[i], &len);
+        btc_script_append_pushdata(script_out, key, len);
+        btc_script_append_op(script_out, i == 0 ? OP_CHECKSIG : OP_CHECKSIGADD);
+    }
+    btc_script_append_op(script_out, btc_encode_op_n(script->threshold));
+    btc_script_append_op(script_out, OP_NUMEQUAL);
     return BTC_OK;
+}
+
+static btc_error build_merkle_root(const btc_descriptor* descriptor, size_t path, uint32_t index, uint256 root_out)
+{
+    cstring* scripts[BTC_DESCRIPTOR_MAX_KEYS];
+    btc_tapleaf leaves[BTC_DESCRIPTOR_MAX_KEYS];
+    btc_error error = BTC_OK;
+    for (size_t i = 0; i < descriptor->script_count; i++) {
+        scripts[i] = cstr_new_sz(64);
+        leaves[i].depth = descriptor->scripts[i].depth;
+        leaves[i].leaf_version = BTC_TAPSCRIPT_LEAF_VERSION;
+        leaves[i].script = scripts[i];
+        if (!error)
+            error = build_script(descriptor, &descriptor->scripts[i], path, index, scripts[i]);
+    }
+    if (!error && !btc_taproot_merkle_root(leaves, descriptor->script_count, root_out))
+        error = BTC_ERR_INVALID_DATA;
+    for (size_t i = 0; i < descriptor->script_count; i++)
+        cstr_free(scripts[i], true);
+    return error;
 }
 
 static btc_error build_taproot_output(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* script_out)
 {
+    const bool has_scripts = descriptor->script_count > 0;
     btc_pubkey internal_key;
+    uint256 merkle_root;
     uint8_t output_key[32];
-    const btc_error error = derive_key(&descriptor->keys[0], path, index, &internal_key);
+    size_t len;
+    btc_error error = derive_key(&descriptor->keys[0], path, index, &internal_key);
+    if (!error && has_scripts)
+        error = build_merkle_root(descriptor, path, index, merkle_root);
     if (error)
         return error;
-    /* the first byte is the parity of Y, which Taproot doesn't use */
-    if (!btc_taproot_tweak_pubkey(internal_key.pubkey + 1, NULL, output_key, NULL))
+    if (!btc_taproot_tweak_pubkey(key_bytes(descriptor, &internal_key, &len), has_scripts ? merkle_root : NULL, output_key, NULL))
         return BTC_ERR_INVALID_KEY;
     btc_script_build_witnessprogram(script_out, 1, output_key, sizeof(output_key));
     return BTC_OK;
@@ -710,7 +797,7 @@ static btc_error build_all(const btc_descriptor* descriptor, size_t path, uint32
         return BTC_OK;
     }
 
-    const btc_error error = build_script(descriptor, &descriptor->script, path, index, script_out);
+    const btc_error error = build_script(descriptor, &descriptor->scripts[0], path, index, script_out);
     if (error)
         return error;
     if (descriptor->in_wsh) {

@@ -19,6 +19,7 @@
 #include <btc/memory.h>
 #include <btc/ripemd160.h>
 #include <btc/script.h>
+#include <btc/taproot.h>
 
 #include "alloc_count.h"
 #include "descriptor_vectors.h"
@@ -206,19 +207,12 @@ static bool check_scripts(const struct descriptor_vector* v, const char* text)
     return ok;
 }
 
-static bool is_supported(const char* text)
-{
-    return !(strstr(text, "tr(") && strchr(text, ','));
-}
-
 void test_descriptor_vectors(void)
 {
     alloc_count_start();
     size_t with_scripts = 0;
     for (size_t i = 0; i < ARRAYLEN(descriptor_vectors); i++) {
         const struct descriptor_vector* v = &descriptor_vectors[i];
-        if (!is_supported(v->text))
-            continue;
         u_assert_int_eq(check_scripts(v, v->text), true);
         with_scripts += v->script_count > 0;
         /* both marks for hardened steps mean the same */
@@ -233,14 +227,12 @@ void test_descriptor_vectors(void)
             u_assert_int_eq(ok, true);
         }
     }
-    u_assert_int_eq(with_scripts > 50, true);
+    u_assert_int_eq(with_scripts, 115);
 
     /* <a;b> is the same as two descriptors */
     for (size_t i = 0; i < ARRAYLEN(descriptor_paths_vectors); i++) {
         const struct descriptor_paths_vector* v = &descriptor_paths_vectors[i];
         btc_error error, single_error;
-        if (!is_supported(v->text))
-            continue;
         btc_descriptor* descriptor = parse(v->text, &error);
         u_assert_int_eq(error, BTC_OK);
         for (size_t path = 0; path < 2; path++) {
@@ -263,8 +255,7 @@ void test_descriptor_vectors(void)
     for (size_t i = 0; i < ARRAYLEN(descriptor_over_limit_vectors); i++)
         u_assert_int_eq(parse_error(descriptor_over_limit_vectors[i].text), BTC_ERR_UNSUPPORTED_SCRIPT);
     for (size_t i = 0; i < ARRAYLEN(descriptor_uncompressed_vectors); i++)
-        if (is_supported(descriptor_uncompressed_vectors[i].text))
-            u_assert_int_eq(parse_error(descriptor_uncompressed_vectors[i].text), BTC_ERR_INVALID_KEY);
+        u_assert_int_eq(parse_error(descriptor_uncompressed_vectors[i].text), BTC_ERR_INVALID_KEY);
     for (size_t i = 0; i < ARRAYLEN(descriptor_invalid_vectors); i++) {
         const btc_error error = parse_error(descriptor_invalid_vectors[i].text);
         if (error <= BTC_OK)
@@ -405,10 +396,37 @@ void test_descriptor_position(void)
         {"sortedmulti(1," PUBKEY "," PUBKEY "," PUBKEY ",", PUBKEY ")", BTC_ERR_INVALID_DATA},
         {"wsh(multi(1," PUBKEY ")", "", BTC_ERR_INVALID_DATA},
         {"wsh(multi(1," PUBKEY ",", UNCOMPRESSED "))", BTC_ERR_INVALID_KEY},
-        {"wsh(", "multi_a(1," PUBKEY "))", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"wsh(", "multi_a(1," PUBKEY "))", BTC_ERR_INVALID_DATA},
+        {"wsh(", "sortedmulti_a(1," PUBKEY "))", BTC_ERR_INVALID_DATA},
         {"tr(", "multi(1," PUBKEY "))", BTC_ERR_INVALID_KEY},
         {"wsh(multi(1," XPUB "/<0;1>/*,", "musig(" PUBKEY ")))", BTC_ERR_UNSUPPORTED_SCRIPT},
         {"wsh(", "thresh", BTC_ERR_INVALID_DATA},
+        /* trees */
+        {"tr(" XONLY ",", ")", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", XONLY ")", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", " pk(" XONLY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", "wpkh(" PUBKEY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", "multi(1," PUBKEY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", "sortedmulti(1," PUBKEY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", "sh(pk(" PUBKEY ")))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", "tr(" XONLY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",", "and_v(v:pk(" XONLY "),older(1)))", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"tr(" XONLY ",pk(", UNCOMPRESSED "))", BTC_ERR_INVALID_KEY},
+        {"tr(" XONLY ",pk(", "musig(" XONLY ")))", BTC_ERR_UNSUPPORTED_SCRIPT},
+        {"tr(" XONLY ",pk(" XONLY ")", "", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",pk(" XONLY ")", ",pk(" XONLY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",pk(" XONLY ")", "})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{", "})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{pk(" XONLY ")", "})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{pk(" XONLY "),", "})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{pk(" XONLY "),pk(" XONLY ")", ")", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{pk(" XONLY "),pk(" XONLY ")", ",pk(" XONLY ")})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{pk(" XONLY "),pk(" XONLY ")}", "})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{{pk(" XONLY "),pk(" XONLY ")}", "})", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{pk(" XONLY "),{pk(" XONLY "),pk(" XONLY ")}", ")", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",multi_a(", "0," XONLY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",multi_a(", "2," XONLY "))", BTC_ERR_INVALID_DATA},
+        {"tr(" XONLY ",{{{{{{{{{{{{{{", "{pk(" XONLY ")", BTC_ERR_UNSUPPORTED_SCRIPT},
     };
     for (size_t i = 0; i < ARRAYLEN(vectors); i++) {
         char text[1000];
@@ -869,6 +887,9 @@ void test_descriptor_nesting(void)
         {"multi(1," PUBKEY ")", "yyyynnnnnnnn"},
         {"sortedmulti(1," PUBKEY ")", "yyyynnnnnnnn"},
         {"tr(" XONLY ")", "ynnnnnnnnnnn"},
+        {"tr(" XONLY ",multi_a(1," XONLY "))", "ynnnnnnnnnnn"},
+        {"multi_a(1," PUBKEY ")", "nnnnnnnnnnnn"},
+        {"sortedmulti_a(1," PUBKEY ")", "nnnnnnnnnnnn"},
         {"addr(1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2)", "ynnnnnnnnnnn"},
         {"raw(6a)", "ynnnnnnnnnnn"},
         {PUBKEY, "nnnnnnnyyyny"},
@@ -876,7 +897,7 @@ void test_descriptor_nesting(void)
     cstring *script = cstr_new_sz(0), *redeem = cstr_new("old"), *witness = cstr_new("old");
     for (size_t i = 0; i < ARRAYLEN(inner); i++) {
         for (size_t o = 0; o < ARRAYLEN(outer); o++) {
-            char text[300];
+            char text[400];
             btc_error error;
             snprintf(text, sizeof(text), outer[o], inner[i].text);
             btc_descriptor* descriptor = parse(text, &error);
@@ -937,4 +958,227 @@ void test_descriptor_nesting(void)
     cstr_free(script, true);
     cstr_free(redeem, true);
     cstr_free(witness, true);
+}
+
+/* the x-only key number * G */
+static void get_xonly(size_t number, uint8_t xonly_out[32])
+{
+    uint8_t private_key[32] = {0};
+    private_key[31] = (uint8_t)number;
+    btc_ecc_get_xonly_pubkey(private_key, xonly_out, NULL);
+}
+
+/* Writes a tree with this number of scripts, and calculates its Merkle root in the simplest way, with recursion. Each
+   script has a key and a type of its own. shape selects how the scripts are divided: the first digit for this branch, the
+   others for those below */
+static void write_tree(cstring* text, size_t scripts, unsigned int* shape, size_t* next_key, uint256 root_out)
+{
+    if (scripts > 1) {
+        const size_t left = 1 + *shape % (scripts - 1);
+        uint256 a, b;
+        *shape /= (unsigned int)(scripts - 1);
+        cstr_append_c(text, '{');
+        write_tree(text, left, shape, next_key, a);
+        cstr_append_c(text, ',');
+        write_tree(text, scripts - left, shape, next_key, b);
+        cstr_append_c(text, '}');
+        btc_tapbranch_hash(a, b, root_out);
+        return;
+    }
+    uint8_t xonly[32], hash[32];
+    char hex[65], leaf[100];
+    const size_t type = *next_key % 3;
+    get_xonly(*next_key, xonly);
+    utils_bin_to_hex(xonly, 32, hex);
+    snprintf(leaf, sizeof(leaf), type == 0 ? "pk(%s)" : type == 1 ? "pkh(%s)" :
+                                                                    "multi_a(1,%s)",
+             hex);
+    cstr_append_buf(text, leaf, strlen(leaf));
+    cstring* script = cstr_new_sz(64);
+    if (type == 1) {
+        btc_hash_sngl_sha256(xonly, 32, hash);
+        cstr_append_buf(script, "\x76\xa9\x14", 3);
+        cstr_resize(script, 23);
+        btc_ripemd160(hash, 32, (uint8_t*)script->str + 3);
+        cstr_append_buf(script, "\x88\xac", 2);
+    } else {
+        cstr_append_c(script, 32);
+        cstr_append_buf(script, xonly, 32);
+        cstr_append_buf(script, "\xac\x51\x9c", type == 0 ? 1 : 3);
+    }
+    btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script, root_out);
+    cstr_free(script, true);
+    (*next_key)++;
+}
+
+static bool tree_is_correct(size_t scripts, unsigned int shape)
+{
+    uint8_t internal_key[32], expected[34] = {0x51, 32};
+    char hex[65];
+    uint256 root;
+    size_t next_key = 2;
+    btc_error error;
+    get_xonly(1, internal_key);
+    utils_bin_to_hex(internal_key, 32, hex);
+    cstring* text = cstr_new("tr(");
+    cstr_append_buf(text, hex, 64);
+    cstr_append_c(text, ',');
+    write_tree(text, scripts, &shape, &next_key, root);
+    cstr_append_c(text, ')');
+    btc_descriptor* descriptor = parse(text->str, &error);
+    cstring* script = cstr_new_sz(0);
+    if (!error)
+        error = btc_descriptor_get_script(descriptor, 0, 0, script);
+    const bool ok = !error && btc_taproot_tweak_pubkey(internal_key, root, expected + 2, NULL) && script->len == 34 && memcmp(script->str, expected, 34) == 0;
+    btc_descriptor_free(descriptor);
+    cstr_free(script, true);
+    cstr_free(text, true);
+    return ok;
+}
+
+void test_descriptor_trees(void)
+{
+    /* Every shape with up to 6 scripts. Some numbers give the same one, 5! is enough for all */
+    for (size_t scripts = 1; scripts <= 6; scripts++)
+        for (unsigned int shape = 0; shape < 120; shape++)
+            u_assert_int_eq(tree_is_correct(scripts, shape), true);
+    /* the deepest ones, to the left and to the right, and others with the maximum of 15 scripts */
+    u_assert_int_eq(tree_is_correct(15, 0), true);
+    u_assert_int_eq(tree_is_correct(15, 0xffffffff), true);
+    for (unsigned int i = 1; i < 200; i++)
+        u_assert_int_eq(tree_is_correct(15, i * 21000011), true);
+
+    static const char* const deep[] = {"{pk(" XONLY "),", "}", "{", ",pk(" XONLY ")}"};
+    for (size_t side = 0; side < 2; side++) {
+        for (size_t depth = 13; depth <= 15; depth++) {
+            cstring* text = cstr_new("tr(" XONLY ",");
+            btc_error error;
+            for (size_t i = 0; i < depth; i++)
+                cstr_append_buf(text, deep[2 * side], strlen(deep[2 * side]));
+            cstr_append_buf(text, "pk(" XONLY ")", 68);
+            for (size_t i = 0; i < depth; i++)
+                cstr_append_buf(text, deep[2 * side + 1], strlen(deep[2 * side + 1]));
+            cstr_append_c(text, ')');
+            btc_descriptor* descriptor = parse(text->str, &error);
+            u_assert_int_eq(error, depth <= 14 ? BTC_OK : BTC_ERR_UNSUPPORTED_SCRIPT);
+            btc_descriptor_free(descriptor);
+            cstr_free(text, true);
+        }
+    }
+
+    /* multi_a: every number of keys and signatures, compared with a script that is built here */
+    for (size_t keys = 1; keys <= 16; keys++) {
+        for (size_t threshold = 0; threshold <= keys + 1; threshold++) {
+            btc_error error;
+            char number[60];
+            uint8_t xonly[32], expected[34] = {0x51, 32};
+            uint256 root;
+            cstring* text = cstr_new("tr(" XONLY ",multi_a(");
+            cstring* leaf = cstr_new_sz(0);
+            cstring* script = cstr_new_sz(0);
+            snprintf(number, sizeof(number), "%d", (int)threshold);
+            cstr_append_buf(text, number, strlen(number));
+            append_keys(text, keys, true);
+            cstr_append_buf(text, "))", 2);
+            for (size_t i = 1; i <= keys; i++) {
+                get_xonly(i, xonly);
+                cstr_append_c(leaf, 32);
+                cstr_append_buf(leaf, xonly, 32);
+                cstr_append_buf(leaf, i == 1 ? "\xac" : "\xba", 1);
+            }
+            cstr_append_c(leaf, (char)(0x50 + threshold));
+            cstr_append_buf(leaf, "\x9c", 1);
+            btc_descriptor* descriptor = parse(text->str, &error);
+            const bool valid = threshold >= 1 && threshold <= keys && keys <= 15;
+            u_assert_int_eq(error, valid ? BTC_OK : keys > 15 ? BTC_ERR_UNSUPPORTED_SCRIPT :
+                                                                BTC_ERR_INVALID_DATA);
+            if (valid) {
+                utils_hex_to_bin(XONLY, xonly, 64, &(int){0});
+                btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, leaf, root);
+                u_assert_int_eq(btc_taproot_tweak_pubkey(xonly, root, expected + 2, NULL), true);
+                u_assert_int_eq(btc_descriptor_get_script(descriptor, 0, 0, script), BTC_OK);
+                u_assert_int_eq(script->len, 34);
+                u_assert_mem_eq(script->str, expected, 34);
+            }
+            btc_descriptor_free(descriptor);
+            cstr_free(text, true);
+            cstr_free(leaf, true);
+            cstr_free(script, true);
+        }
+    }
+
+    /* sortedmulti_a doesn't look at the parity, which is the first byte of a compressed key */
+    static const char* const keys[3] = {XPUB "/0/*", XPUB "/1/*", XPUB "/<2;3>/*"};
+    static const int orders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    int different = 0;
+    unsigned int found_orders = 0;
+    for (uint32_t index = 0; index < 40; index++) {
+        char *first = NULL, *multi[6];
+        btc_error error;
+        for (int i = 0; i < 6; i++) {
+            char text[700];
+            btc_descriptor* descriptor;
+            snprintf(text, sizeof(text), "tr(" XONLY ",sortedmulti_a(2,%s,%s,%s))", keys[orders[i][0]], keys[orders[i][1]], keys[orders[i][2]]);
+            descriptor = parse(text, &error);
+            char* hex = script_hex(descriptor, index % 2, index, &error);
+            u_assert_int_eq(error, BTC_OK);
+            btc_descriptor_free(descriptor);
+            snprintf(text, sizeof(text), "tr(" XONLY ",multi_a(2,%s,%s,%s))", keys[orders[i][0]], keys[orders[i][1]], keys[orders[i][2]]);
+            descriptor = parse(text, &error);
+            multi[i] = script_hex(descriptor, index % 2, index, &error);
+            u_assert_int_eq(error, BTC_OK);
+            btc_descriptor_free(descriptor);
+            if (first) {
+                u_assert_str_eq(hex, first);
+                btc_free(hex);
+            } else {
+                first = hex;
+            }
+        }
+        /* the order that has to be the right one, from the keys in pk */
+        char* scripts[3];
+        for (int i = 0; i < 3; i++) {
+            char text[200];
+            snprintf(text, sizeof(text), "pk(%s)", keys[i]);
+            btc_descriptor* descriptor = parse(text, &error);
+            scripts[i] = script_hex(descriptor, i == 2 ? index % 2 : 0, index, &error);
+            btc_descriptor_free(descriptor);
+        }
+        for (int i = 0; i < 6; i++) {
+            const char *a = scripts[orders[i][0]], *b = scripts[orders[i][1]], *c = scripts[orders[i][2]];
+            const bool is_sorted = strcmp(a + 4, b + 4) < 0 && strcmp(b + 4, c + 4) < 0;
+            u_assert_int_eq(strcmp(multi[i], first) == 0, is_sorted);
+            if (is_sorted) {
+                found_orders |= 1u << i;
+                different += strcmp(a, b) > 0 || strcmp(b, c) > 0;
+            }
+        }
+        for (int i = 0; i < 6; i++)
+            btc_free(multi[i]);
+        for (int i = 0; i < 3; i++)
+            btc_free(scripts[i]);
+        btc_free(first);
+    }
+    u_assert_int_eq(found_orders, 0x3f);
+    /* with the parity, the order would have been another one */
+    u_assert_int_eq(different > 5, true);
+
+    /* one key without its private key is enough for an error, wherever it is */
+    static const char* const incomplete[] = {
+        "tr(" XPUB "/*h,{pk(" XONLY "),pk(" XONLY ")})",
+        "tr(" XONLY ",{pk(" XPUB "/*h),pk(" XONLY ")})",
+        "tr(" XONLY ",{pk(" XONLY "),pk(" XPUB "/*h)})",
+        "tr(" XONLY ",multi_a(1," XPUB "/*h," XONLY "))",
+        "wsh(multi(1," XPUB "/*h," PUBKEY "))",
+    };
+    for (size_t i = 0; i < ARRAYLEN(incomplete); i++) {
+        btc_error error;
+        btc_descriptor* descriptor = parse(incomplete[i], &error);
+        cstring* script = cstr_new("old");
+        u_assert_int_eq(error, BTC_OK);
+        u_assert_int_eq(btc_descriptor_get_script(descriptor, 0, 0, script), BTC_ERR_NO_KEY);
+        u_assert_int_eq(script->len, 0);
+        cstr_free(script, true);
+        btc_descriptor_free(descriptor);
+    }
 }

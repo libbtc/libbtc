@@ -15,9 +15,9 @@
 //! It has the public key of the account, and where that key comes from: the fingerprint of the master key and the path.
 //! `<0;1>` stands for two paths, 0 for receiving and 1 for change, and `/*` for one address per index.
 //!
-//! Supported expressions: `pk`, `pkh`, `wpkh`, `sh`, `wsh`, `multi`, `sortedmulti`, `tr` without scripts, `addr` and
-//! `raw`. Everything else is BTC_ERR_UNSUPPORTED_SCRIPT, for example Miniscript. Uncompressed private keys are refused
-//! like everywhere in libbtc.
+//! Supported expressions: `pk`, `pkh`, `wpkh`, `sh`, `wsh`, `multi`, `sortedmulti`, `addr`, `raw`, and `tr`, also with a
+//! tree of `pk`, `pkh`, `multi_a` and `sortedmulti_a`. Everything else is BTC_ERR_UNSUPPORTED_SCRIPT, for example
+//! Miniscript. Uncompressed private keys are refused like everywhere in libbtc.
 //!
 //! The limits below are lower than those of Bitcoin, to need little memory also for a descriptor that somebody else has
 //! made. Above them, the result is BTC_ERR_UNSUPPORTED_SCRIPT too.
