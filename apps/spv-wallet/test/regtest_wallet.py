@@ -2,7 +2,8 @@
 # Copyright (c) 2026 libbtc developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Compares bitcoin-wallet with a wallet of Bitcoin Core that has the same master key.
+"""Compares bitcoin-wallet with two wallets of Bitcoin Core. One gets the private descriptor of bitcoin-wallet. For the other
+one, bitcoin-wallet gets the public descriptors of Core, and only watches its addresses.
 
 Usage: BITCOIND=<path of bitcoind> regtest_wallet.py [build directory]
 
@@ -18,11 +19,11 @@ node on the same computer isn't touched.
 import os, random, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-sys.path[:0] = [os.path.join(ROOT, "test"), os.path.join(ROOT, "contrib")]
-import logdb
+sys.path[:0] = [os.path.join(ROOT, "test")]
 from regtest_node import Node, RPCError, find_bitcoind, free_port
 
 ROUNDS = 12
+WATCH_ONLY = ["--wallet", "watch-only.db"]
 
 
 def satoshis(text):
@@ -51,21 +52,40 @@ class Tests:
     def compare(self, step):
         # Core tells other nodes its new height a moment after it has mined a block
         self.node.rpc("syncwithvalidationinterfacequeue")
-        self.wallet("sync")
+        self.compare_wallet(step, [], "same", self.descriptors)
+        self.compare_wallet(step + ", watch-only", WATCH_ONLY, "core", self.core_descriptors)
+
+    def compare_wallet(self, step, args, core_wallet, descriptors):
+        self.wallet(*args, "sync")
         # Only the chain counts. Core's wallet also knows its own transactions that aren't in a block any more
-        utxos = self.node.rpc("scantxoutset", "start", [{"desc": descriptor, "range": 1000} for descriptor in self.descriptors])
+        utxos = self.node.rpc("scantxoutset", "start", [{"desc": descriptor, "range": 1000} for descriptor in descriptors])
         immature = [o for o in utxos["unspents"] if o["coinbase"] and utxos["height"] - o["height"] < 100]
-        outputs = [(o["txid"], o["vout"], satoshis(o["amount"]), utxos["height"] - o["height"] + 1, o in immature) for o in utxos["unspents"]]
-        lines = [line.split("  ") for line in self.wallet("listunspent").splitlines()]
-        ours = [(line[3][:64], int(line[3][65:]), satoshis(line[1].split()[0]), int(line[0]), len(line) == 5) for line in lines]
+        # the descriptor of an output ends its path with 1/index for change
+        outputs = [(o["txid"], o["vout"], satoshis(o["amount"]), utxos["height"] - o["height"] + 1, o in immature, o["desc"].split("]")[0].split("/")[-2] == "1")
+                   for o in utxos["unspents"]]
+        lines = [line.split("  ") for line in self.wallet(*args, "listunspent").splitlines()]
+        ours = [(line[3][:64], int(line[3][65:]), satoshis(line[1].split()[0]), int(line[0]), line[-1].startswith("(new coins"), "(change)" in line) for line in lines]
         self.check(step + ", outputs", sorted(outputs), sorted(ours))
         balance = ["%.8f BTC" % utxos["total_amount"]]
         if immature:
             balance.append("%.8f BTC of it are new coins from mining, which can't be spent yet" % sum(o["amount"] for o in immature))
-        self.check(step + ", balance", balance, self.wallet("getbalance").splitlines())
+        self.check(step + ", balance", balance, self.wallet(*args, "getbalance").splitlines())
         # one entry for each output in Core
-        txids = {tx["txid"] for tx in self.node.rpc("listtransactions", "*", 100000, wallet="same") if tx["confirmations"] > 0}
-        self.check(step + ", transactions", sorted(txids), sorted(line.split("  ")[3] for line in self.wallet("listtransactions").splitlines()))
+        txids = {tx["txid"] for tx in self.node.rpc("listtransactions", "*", 100000, wallet=core_wallet) if tx["confirmations"] > 0}
+        self.check(step + ", transactions", sorted(txids), sorted(line.split("  ")[3] for line in self.wallet(*args, "listtransactions").splitlines()))
+
+    def import_from_core(self):
+        """watch the first wallet of Core, only with its public descriptors. Core has one for the addresses and one for change"""
+        public = [entry["desc"] for entry in sorted(self.node.rpc("listdescriptors", wallet="core")["descriptors"], key=lambda entry: entry["internal"])
+                  if entry["desc"].startswith("wpkh(") and entry["active"]]
+        self.core_descriptors = public
+        both = [descriptor.split("#")[0] for descriptor in public]
+        self.check("descriptors of Core", (2, both[0]), (len(both), both[1].replace("/1/*", "/0/*")))
+        combined = both[0].replace("/0/*", "/<0;1>/*")
+        combined += "#" + self.node.rpc("getdescriptorinfo", combined)["checksum"]
+        self.wallet(*WATCH_ONLY, "--birthday", "2009-01-03", "import", stdin=combined + "\n")
+        self.check("public descriptor", combined + "\n", self.wallet(*WATCH_ONLY, "getdescriptor"))
+        self.check("address of Core", self.node.rpc("deriveaddresses", public[0], [0, 2]), [self.wallet(*WATCH_ONLY, "getnewaddress").strip() for _ in range(3)])
 
     def compare_addresses(self):
         # Core doesn't know the names of the types, but P2WPKH is version 0 with 20 bytes
@@ -97,12 +117,13 @@ class Tests:
         core_address = rpc("getnewaddress", wallet="core")
         rpc("generatetoaddress", 101, core_address)
 
-        # the same key in both. There is no command that prints it, because nobody should need that
-        self.wallet("create", stdin="\n") # no password, so the key is readable
-        commits = logdb.read(os.path.join(self.directory, "wallet-regtest.db"))[0]
-        kind, secret = commits[0][1]
-        self.check("the key isn't encrypted", (logdb.SECRET, bytes([logdb.SECRET_DESCRIPTOR, logdb.ENCRYPTION_NONE])), (kind, secret[:2]))
-        private = secret[2:].decode().split("#")[0]
+        self.import_from_core()
+
+        # the same key in both
+        self.wallet("create", stdin="password\n")
+        private = self.wallet("getdescriptor", "--private", stdin="password\n").strip()
+        self.check("checksum", rpc("getdescriptorinfo", private.split("#")[0])["checksum"], private.split("#")[1])
+        private = private.split("#")[0]
         rpc("createwallet", "same", False, True)
         # the addresses, and those for change
         self.descriptors = [private.replace("<0;1>", str(branch)) for branch in range(2)]

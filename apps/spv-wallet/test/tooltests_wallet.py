@@ -6,7 +6,7 @@
 
 Without arguments, it tests all formats of the wallet. With logdb or sqlite, only this one"""
 
-import os, random, re, select, shutil, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
+import calendar, os, random, re, select, shutil, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
 from subprocess import PIPE, Popen, run
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -22,6 +22,16 @@ WITNESS_BLOCK = 0x40000002
 KNOWN_PRIVATE = "wpkh(tprv8ZgxMBicQKsPe5YMU9gHen4Ez3ApihUfykaqUorj9t6FDqy3nP6eoXiAo2ssvpAjoLroQxHqr3R5nE3a5dU3DHTjTgJDd7zrbniJr6nrCzd/84h/1h/0h/<0;1>/*)#h78h3fpg"
 KNOWN_PUBLIC = "wpkh([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*)#lxek0ef2"
 KNOWN_ADDRESS = "bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk"
+# only with the private key of the account, and what the wallet can't use. Their checksums were calculated without libbtc
+ACCOUNT_DESCRIPTOR = "wpkh([73c5da0a/84h/1h/0h]tprv8fSjiqEQ8YG7Ro7gw2ScwcvweYuuWi1ZzGUtrPz918HvDtBzL5s2voFTrN4y3yUwj5cYD54pLhxk6NKCzHUjcka3zbKjbTEcsuAnkzbjhkL/<0;1>/*)#0hmtcasf"
+OTHER_DESCRIPTORS = ["pkh([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*)#0c8r8366",
+    "sh(wpkh([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*))#myjw6zd4",
+    "tr([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*)#m0th6rgu",
+    "wpkh([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/0/*)#evh9fu0w",
+    "wpkh([73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>)#kqad4r5v",
+    "wpkh(tprv8ZgxMBicQKsPe5YMU9gHen4Ez3ApihUfykaqUorj9t6FDqy3nP6eoXiAo2ssvpAjoLroQxHqr3R5nE3a5dU3DHTjTgJDd7zrbniJr6nrCzd/84h/1h/0h/0/*)#tttzurp0"]
+HARDENED_DESCRIPTOR = "wpkh(tprv8ZgxMBicQKsPe5YMU9gHen4Ez3ApihUfykaqUorj9t6FDqy3nP6eoXiAo2ssvpAjoLroQxHqr3R5nE3a5dU3DHTjTgJDd7zrbniJr6nrCzd/<0;1>/*h)#fmkc4zuz"
+SECRET_WARNING = "Whoever has this text can spend everything, so keep it secret\n"
 KNOWN_CHANGE = ["bcrt1q9u62588spffmq4dzjxsr5l297znf3z6jkgnhsw", "bcrt1qkwgskuzmmwwvqajnyr7yp9hgvh5y45kg984qvy"]
 FORMAT = "logdb" # of new wallets, main changes it
 
@@ -90,13 +100,13 @@ def transaction(inputs, outputs):
     return data + struct.pack("<I", 0)
 
 
-def add_block(blocks, txs, coinbase_script=b"\x51"):
+def add_block(blocks, txs, coinbase_script=b"\x51", timestamp=None):
     """add a block with a coinbase transaction and up to one other one"""
     height = len(blocks)
     coinbase = struct.pack("<iB32sIB4sIBqB", 1, 1, b"", 0xffffffff, 4, struct.pack("<I", height), 0xffffffff, 1, 50 * COIN, len(coinbase_script)) + coinbase_script + struct.pack("<I", 0)
     txs = [coinbase] + txs
     root = double_sha256(b"".join(double_sha256(tx) for tx in txs)) if len(txs) == 2 else double_sha256(coinbase)
-    timestamp = int(time.time()) - 300 + height
+    timestamp = timestamp or int(time.time()) - 300 + height
     for nonce in range(1000):
         header = struct.pack("<i32s32sIII", 4, blocks[-1][0], root, timestamp, 0x207fffff, nonce)
         if double_sha256(header)[31] < 0x7f:
@@ -250,18 +260,21 @@ def test_arguments(directory):
     for args in [], ["unknown"], ["getbalance", "1"], ["--unknown", "getbalance"], ["--wallet"], ["addressinfo"], ["addressinfo", "1", "2"], ["getnewaddress", "1"], \
             ["--details"], ["--details", "getbalance"], ["--details", "create"], ["--details", "sync"], ["--details", "addressinfo", "1"], \
             ["--verify"], ["--verify", "getbalance"], ["--verify", "create"], ["--verify", "sync"], ["--verify", "checkpassword"], ["--verify", "addressinfo"], \
-            ["--format"], ["--format", "logdb"], ["--format", "logdb", "sync"], ["--format", "sqlite", "getbalance"], ["--format", "text", "create"], ["--format", "", "create"]:
+            ["--format"], ["--format", "logdb"], ["--format", "logdb", "sync"], ["--format", "sqlite", "getbalance"], ["--format", "text", "create"], ["--format", "", "create"], \
+            ["--birthday"], ["--birthday", "2024-01-31"], ["--birthday", "2024-01-31", "create"], ["--birthday", "2024-01-31", "sync"], ["--birthday", "2024-01-31", "import", "1"], \
+            ["--verify", "import"], ["--details", "import"], ["--format", "text", "--birthday", "2024-01-31", "import"], \
+            ["--private"], ["--private", "create"], ["--private", "import"], ["--private", "getbalance"], ["getdescriptor", "1"], ["--details", "getdescriptor"]:
         messages = wallet(directory, args, code=1)[1]
         if "Usage: bitcoin-wallet" not in messages:
             fail("no help for %s" % args, messages)
     check([], os.listdir(directory), "a file in spite of wrong arguments")
     if "Usage: bitcoin-wallet" not in wallet(directory, ["--help"])[0] or "libbtc 0." not in wallet(directory, ["-v"])[0]:
         fail("no help or version")
-    for command in ["checkpassword"], ["sync"], ["getbalance"], ["getnewaddress"], ["listaddresses"], ["listunspent"], ["listtransactions"], ["addressinfo", "1"]:
+    for command in ["checkpassword"], ["sync"], ["getbalance"], ["getnewaddress"], ["listaddresses"], ["listunspent"], ["listtransactions"], ["addressinfo", "1"], ["getdescriptor"], ["getdescriptor", "--private"]:
         messages = wallet(directory, command, code=1)[1]
-        if "Error: wallet-regtest.db: the file can't be read or written\nUse the command create" not in messages:
+        if "Error: wallet-regtest.db: the file can't be read or written\nUse the command create or import" not in messages:
             fail("%s without a file" % command, messages)
-    check([], os.listdir(directory), "no command except create makes a file")
+    check([], os.listdir(directory), "no command except create and import makes a file")
 
 
 def test_files(directory):
@@ -449,7 +462,7 @@ def test_change(directory):
     output, messages = wallet(directory, ["getbalance"])
     check("3.99990000 BTC\n", output, "the change is missing")
     check((change_info % (KNOWN_CHANGE[1], 1, "3.99990000"), messages + not_yours), wallet(directory, ["addressinfo", KNOWN_CHANGE[1]]), "wrong info about used change")
-    check("1  3.99990000 BTC  %s  %s:1\n" % (KNOWN_CHANGE[1], double_sha256(spend)[::-1].hex()), wallet(directory, ["listunspent"])[0], "wrong outputs")
+    check("1  3.99990000 BTC  %s  %s:1  (change)\n" % (KNOWN_CHANGE[1], double_sha256(spend)[::-1].hex()), wallet(directory, ["listunspent"])[0], "wrong outputs")
     check(["+5.00000000 BTC", "-1.00010000 BTC"], [line.split("  ")[2] for line in wallet(directory, ["listtransactions"])[0].splitlines()], "wrong transactions")
     # it isn't an address for others
     check("%s  5.00000000 BTC\n" % KNOWN_ADDRESS, wallet(directory, ["listaddresses"])[0], "wrong list")
@@ -458,6 +471,98 @@ def test_change(directory):
         output = run([sys.executable, os.path.join(ROOT, "contrib", "logdb.py"), file], stdout=PIPE, check=True).stdout.decode()
         for text in "NEXT_INDEX  address 1\n", "NEXT_INDEX  change 2\n", "our outputs: 0 (address 0), ", "our outputs: 1 (change 1), ":
             check(1, output.count(text), "logdb.py doesn't print %r" % text)
+
+
+def get_birthday(file):
+    if is_logdb(file):
+        return struct.unpack("<Q", logdb.read(file)[0][0][0][1][32:40])[0]
+    db = sqlite3.connect(file)
+    birthday = db.execute("SELECT value FROM meta WHERE key = 'birthday'").fetchone()[0]
+    db.close()
+    return birthday
+
+
+def set_birthday(file, birthday):
+    if is_logdb(file):
+        commits = logdb.read(file)[0]
+        data = commits[0][0][1]
+        commits[0][0] = (logdb.WALLET, data[:32] + struct.pack("<Q", birthday) + data[40:])
+        logdb.write(file, commits)
+    else:
+        change_sqlite(file, ["UPDATE meta SET value = %d WHERE key = 'birthday'" % birthday])
+
+
+def test_import(directory):
+    """the keys of another wallet, with and without the private key"""
+    file = os.path.join(directory, "wallet-regtest.db")
+    day = ["import", "--birthday", "2024-01-31"]
+    # nothing is created after an error
+    missing = "Error: import needs the day when the key was used for the first time, like --birthday 2024-01-31. Older payments aren't found, so take an earlier day if you don't know it\n"
+    check(("", missing), wallet(directory, ["import"], code=1, stdin=KNOWN_PUBLIC), "wrong error without a birthday")
+    today = time.time()
+    for text in "2024-02-30", "2023-02-29", "2100-02-29", "2024-04-31", "2024-13-01", "2024-00-10", "2024-01-00", "2008-12-31", "2024-1-31", "24-01-31", "31.01.2024", \
+            "2024-01-31 ", "2024-01-311", "2024/01/31", "today", "", time.strftime("%Y-%m-%d", time.gmtime(today + 2 * 86400)), "9999-12-31":
+        check(("", "Error: %s isn't a day like 2024-01-31 between 2009 and today\n" % text), wallet(directory, ["--birthday", text, "import"], code=1, stdin=KNOWN_PUBLIC), "wrong error for the day")
+    unsupported = "Error: the wallet only knows descriptors like wpkh(KEY/<0;1>/*), with a path for receiving and one for change\n"
+    for stdin, error in ("", "there is no descriptor in the input"), ("x" * 513, "the descriptor is too long"), ("wpkh(\u00e4)", "a descriptor can only have printable ASCII characters"), \
+            ("\n", "the descriptor: the checksum is missing"), (KNOWN_PUBLIC.split("#")[0], "the descriptor: the checksum is missing"), \
+            (KNOWN_PUBLIC[:-1] + "q", "the descriptor: the checksum is wrong, check for typing errors and the order"), \
+            (" " + KNOWN_PUBLIC, "the descriptor: the checksum is wrong, check for typing errors and the order"), \
+            (KNOWN_PRIVATE, "there is no password in the input"), (KNOWN_PRIVATE + "\np\u00e4ssword", "a password can only have printable ASCII characters"):
+        check(("", "Error: %s\n" % error), wallet(directory, day, code=1, stdin=stdin), "wrong error of import")
+    for text in OTHER_DESCRIPTORS:
+        check(("", unsupported), wallet(directory, day, code=1, stdin=text + "\n\n"), "wrong error of import for another type")
+    check(("", "Error: the wallet can't use a descriptor with a hardened star (*h)\n"), wallet(directory, day, code=1, stdin=HARDENED_DESCRIPTOR + "\n\n"), "wrong error for a hardened star")
+    check(("", "Error: character 6 of the descriptor: this belongs to another network\n"), wallet(directory, day, code=1, network=False, stdin=KNOWN_PRIVATE + "\n\n"), "wrong error for another network")
+    check([], os.listdir(directory), "a file after an error of import")
+
+    # the first moment of this day on earth
+    for text in "2009-01-03", "2023-12-31", "2024-01-01", "2024-02-29", "2024-03-01", "2025-03-01", "2024-12-31", time.strftime("%Y-%m-%d", time.gmtime(today)):
+        wallet(directory, ["--birthday", text, "import"], stdin=KNOWN_PUBLIC + "\n")
+        check(calendar.timegm(time.strptime(text, "%Y-%m-%d")) - 14 * 3600, get_birthday(file), "wrong birthday for " + text)
+        os.remove(file)
+
+    # watch-only
+    output, messages = wallet(directory, day, stdin=KNOWN_PUBLIC + "\n")
+    check(("", "Created wallet-regtest.db. It is watch-only: it has no private key, so nobody can spend with this file.\n"), (output, messages), "wrong message of import")
+    check((KNOWN_PUBLIC + "\n", ""), wallet(directory, ["getdescriptor"]), "wrong public descriptor")
+    check(("", "Error: wallet-regtest.db is watch-only, there is no private key in it\n"), wallet(directory, ["getdescriptor", "--private"], code=1), "wrong error without a private key")
+    watch_only = "Error: wallet-regtest.db is watch-only and has no password. Compare the output of getdescriptor with the original one. " \
+                 "If the wallet had a private key, somebody has changed the file, so don't use its addresses\n"
+    for command in ["checkpassword"], ["getnewaddress", "--verify"], ["listaddresses", "--verify"], ["addressinfo", "--verify", KNOWN_ADDRESS]:
+        check(("", watch_only), wallet(directory, command, code=1, stdin=PASSWORD + "\n"), "wrong error of a watch-only wallet for %s" % command)
+    check(0, get_next_index(file), "an address was used up")
+    check(("", "Error: wallet-regtest.db: the file already exists\n"), wallet(directory, day, code=1, stdin=KNOWN_PRIVATE + "\n\n"), "import has replaced a file")
+    check(KNOWN_ADDRESS + "\n", wallet(directory, ["getnewaddress"])[0], "wrong address")
+    with open(file, "rb") as f:
+        if b"tprv" in f.read():
+            fail("a private key in a watch-only wallet")
+    if is_logdb(file):
+        output = run([sys.executable, os.path.join(ROOT, "contrib", "logdb.py"), file], stdout=PIPE, check=True).stdout.decode()
+        check((1, 1), (output.count("  SECRET      none, watch-only\n"), output.count(", " + KNOWN_PUBLIC + "\n")), "logdb.py prints something else")
+
+    # the same with the private key, and with the one of the account: without a password, with one, and from the backup
+    for name, stdin, password in ("none.db", KNOWN_PRIVATE + "\n\n", ""), ("password.db", KNOWN_PRIVATE + "\r\n" + PASSWORD + "\n", PASSWORD), ("account.db", ACCOUNT_DESCRIPTOR + "\n\n", ""):
+        messages = wallet(directory, ["-w", name] + day, stdin=stdin)[1]
+        check(True, ("The key in it isn't encrypted" if not password else "Nobody can restore a lost password") in messages, "wrong message of import")
+        check((KNOWN_PUBLIC + "\n", ""), wallet(directory, ["-w", name, "getdescriptor"]), "wrong public descriptor")
+        private = ACCOUNT_DESCRIPTOR if name == "account.db" else KNOWN_PRIVATE
+        check((private + "\n", SECRET_WARNING), wallet(directory, ["-w", name, "getdescriptor", "--private"], stdin=password + "\n" if password else ""), "wrong private descriptor")
+        check(KNOWN_ADDRESS + "\n", wallet(directory, ["-w", name, "getnewaddress"])[0], "wrong address")
+    for stdin, error in ("wrong\n", "password.db: wrong password"), ("\n", "password.db: wrong password"), ("", "there is no password in the input"):
+        check(("", "Error: %s\n" % error), wallet(directory, ["-w", "password.db", "getdescriptor", "--private"], code=1, stdin=stdin), "wrong error of getdescriptor")
+    set_birthday(os.path.join(directory, "password.db"), 1800000000)
+    check(("", "Error: somebody has changed password.db. Don't use its addresses, they could belong to somebody else\n"),
+          wallet(directory, ["-w", "password.db", "getdescriptor", "--private"], code=1, stdin=PASSWORD + "\n"), "the changed file was accepted")
+
+    # Only blocks since this day are searched. The old ones of this chain are from the 14th of July 2017
+    blocks = regtest_chain(150, 0)
+    add_block(blocks, [transaction([(b"\x11" * 32, 0)], [(5 * COIN, script_of(KNOWN_ADDRESS))])], timestamp=1500000200)
+    for text, balance in ("2017-07-14", "5.00000000 BTC\n"), ("2017-07-16", "0.00000000 BTC\n"):
+        os.remove(file)
+        wallet(directory, ["--birthday", text, "import"], stdin=KNOWN_PUBLIC + "\n")
+        sync(directory, blocks)
+        check(balance, wallet(directory, ["getbalance"])[0], "wrong balance since " + text)
 
 
 def test_verify(directory):
@@ -614,6 +719,8 @@ def terminal(directory, command, dialog, code=0, kill=None):
         fail("the terminal stays without echo", seen)
     if PASSWORD in seen:
         fail("the password is visible", seen)
+    if "tprv" in seen or "tpub" in seen:
+        fail("the descriptor is visible", seen)
     return seen.replace("\r\n", "\n")
 
 
@@ -648,6 +755,24 @@ def test_terminal(directory):
     seen = terminal(directory, "getnewaddress --verify", [("Password: ", PASSWORD + "\n")])
     address = wallet(directory, ["listaddresses"])[0].split()[0]
     check("Password: \nThe address is verified\n%s\n" % address, seen, "wrong dialog of getnewaddress")
+    # import: only a private key needs a password
+    descriptor = "Descriptor (it stays hidden): "
+    command = "-w import.db --birthday 2024-01-31 import"
+    seen = terminal(directory, command, [(descriptor, KNOWN_PUBLIC + "\n")])
+    check(descriptor + "\nCreated import.db. It is watch-only: it has no private key, so nobody can spend with this file.\n", seen, "wrong dialog of import")
+    if "Descriptor" in terminal(directory, command, [], 1):
+        fail("a question for the descriptor, but the file exists")
+    os.remove(os.path.join(directory, "import.db"))
+    terminal(directory, command, [(descriptor, KNOWN_PRIVATE + "\3")], -signal.SIGINT)
+    terminal(directory, command, [(descriptor, KNOWN_PRIVATE + "\n"), (first, "\3")], -signal.SIGINT)
+    # no question for a password after a mistake
+    check(descriptor + "\nError: the descriptor: the checksum is wrong, check for typing errors and the order\n",
+          terminal(directory, command, [(descriptor, KNOWN_PRIVATE[:-1] + "q\n")], 1), "wrong dialog of import after a mistake")
+    check(descriptor + "\nError: there is no descriptor in the input\n", terminal(directory, command, [(descriptor, "\4")], 1), "wrong dialog of import after Ctrl-D")
+    check(False, os.path.exists(os.path.join(directory, "import.db")), "a file after an error of import")
+    seen = terminal(directory, command, [(descriptor, KNOWN_PRIVATE + "\n"), (first, PASSWORD + "\n"), (second, PASSWORD + "\n")])
+    check(descriptor + "\n" + first + "\n" + second + "\nCreated import.db. Nobody can restore a lost password, so test it sometimes with the command checkpassword.\n", seen, "wrong dialog of import")
+    check((KNOWN_PRIVATE + "\n", SECRET_WARNING), wallet(directory, ["-w", "import.db", "getdescriptor", "--private"], stdin=PASSWORD + "\n"), "another descriptor")
     # Ctrl-C doesn't use up an address
     terminal(directory, "getnewaddress --verify", [("Password: ", "abc\3")], -signal.SIGINT)
     check(1, len(wallet(directory, ["listaddresses"])[0].splitlines()), "an address was used up")
@@ -705,7 +830,7 @@ def main():
         print("Format of the wallet: " + FORMAT)
         # the others have nothing to do with the file
         extra = [test_arguments, test_terminal, test_formats] if FORMAT == "logdb" else []
-        for test in extra + [test_files, test_addresses, test_change, test_verify, test_password, test_kill, test_sync]:
+        for test in extra + [test_files, test_addresses, test_change, test_import, test_verify, test_password, test_kill, test_sync]:
             with tempfile.TemporaryDirectory() as directory:
                 test(directory)
 
