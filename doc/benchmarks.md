@@ -6,9 +6,9 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.42 MB** of code and constants, or **178 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
-* 74% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
-* The `small` profile is 8 times smaller. On a desktop CPU, verifying takes 44% and signing 55% longer.
+* The core library has **1.44 MB** of code and constants, or **189 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **106 KB**.
+* 73% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
+* The `small` profile is 7.6 times smaller. On a desktop CPU, verifying takes 44% and signing 55% longer.
 * On Ryzen, an ECDSA signature takes 62 µs, and verifying one 24 µs. Calculating the signature is only [a part of it](#what-we-learned): libbtc tries again until R is low, and verifies the result.
 * Creating or verifying an ECDSA signature needs about 5.4 KB of stack. Signing a transaction with one input takes 6.3 KB of stack and 0.9 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot.
 * Compared with libwally-core, the single elliptic curve operations take the same time (both use libsecp256k1). libbtc is much faster at SHA256 and Base58 and at the hash for legacy inputs, and slower at reading and writing transactions, because it allocates memory in many small pieces. On Ryzen, signing a complete transaction with ECDSA takes 2.1 to 2.8 times as long, because libwally does neither of the two additional steps by default. With Taproot, it takes 29% to 30% longer, because libbtc calculates the public key more often than necessary.
@@ -88,12 +88,12 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | libsecp256k1, tables | 1,136,640 | 2,560 |
 | libsecp256k1, code | 149,584 | 55,307 |
 | Hashes and encryption (SHA256, SHA512, RIPEMD160, HMAC, ChaCha20-Poly1305, scrypt, PBKDF2) | 50,391 | 44,449 |
-| Keys, addresses, seed words and signed messages | 44,734 | 40,595 |
+| Keys, addresses, seed words, descriptors and signed messages | 59,281 | 52,337 |
 | Transactions, scripts, blocks | 32,015 | 25,923 |
-| Containers, memory, random numbers, utilities | 7,414 | 6,140 |
+| Containers, memory, random numbers, utilities | 7,464 | 6,182 |
 | Taproot | 2,820 | 2,601 |
-| **`libbtc.a`, constant** | **1,423,598** | **177,575** |
-| `libbtc.a`, static RAM | 336 | 368 |
+| **`libbtc.a`, constant** | **1,438,195** | **189,359** |
+| `libbtc.a`, static RAM | 400 | 432 |
 | **Program that signs, constant** | **1,333,500** | **105,794** |
 | Program that signs, static RAM | 1,072 | 1,104 |
 
@@ -101,7 +101,7 @@ Bytes of the static library, Linux x86_64, GCC 12:
 
 The *program that signs* is [size_sign.c](../bench/size_sign.c). It does what a signing device does: derive a key from a seed (BIP84), parse a transaction, sign it and serialize the result. An empty program has 1,737 bytes in the same measurement.
 
-13 KB of the keys and addresses are the word list of BIP39. A program that doesn't use seed words doesn't contain it, like this one.
+13 KB of the keys and addresses are the word list of BIP39, and descriptors need 15 KB, or 12 KB in the `small` profile. A program that doesn't use them doesn't contain them, like this one: it has exactly the same size as before both were added.
 
 ### Why the program is smaller than the library
 
@@ -109,18 +109,18 @@ A linker takes whole object files from a static library. One used function in `u
 
 | `bitcointool`, Linux | without | with |
 |---|---|---|
-| `fast` | 1,447,866 | 1,423,266 |
-| `small` | 199,574 | 180,437 |
+| `fast` | 1,470,678 | 1,447,352 |
+| `small` | 218,562 | 200,702 |
 
 ### Other influences
 
 | Variant | `libbtc.a`, constant |
 |---|---|
-| `small` | 177,575 |
-| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 175,131 |
-| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 180,114 |
-| `small` with clang 14 instead of GCC 12 | 281,581 |
-| tables of `small`, but `-O3` (`Release`) | 310,850 |
+| `small` | 189,359 |
+| `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 186,915 |
+| `small` with `-fcf-protection=full`, which Ubuntu enables by default | 191,978 |
+| `small` with clang 14 instead of GCC 12 | 293,961 |
+| tables of `small`, but `-O3` (`Release`) | 344,819 |
 
 The compiler matters as much as the options. In particular, `-Os` of clang still inlines a lot of the field arithmetic of libsecp256k1. Try more than one compiler if you need the smallest result.
 
@@ -130,7 +130,7 @@ CI builds both profiles on Linux and fails if one of them gets larger than this:
 
 | | `fast` | `small` |
 |---|---|---|
-| Library | 1,430,000 | 183,000 |
+| Library | 1,445,000 | 195,000 |
 | Static RAM of the library | 5,120 | 5,120 |
 | Program that signs | 1,360,000 | 115,000 |
 
@@ -288,6 +288,20 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 What this doesn't include: the heap header of `malloc` (usually 8 to 16 bytes for each allocation), and 216 bytes for the context of libsecp256k1, which exists once per process.
 
 The `small` profile needs the same heap. Its stack is almost the same too, except for verifying (4,712 instead of 5,200 bytes) and signing (5,512 instead of 6,080 bytes for a SegWit input, 5,352 instead of 5,824 for Taproot).
+
+### Memory and time for descriptors
+
+The benchmark doesn't have them. These numbers come from a separate program, with the `fast` profile on Ryzen. The last two are the largest ones that libbtc accepts. *Descriptor* is the heap that it needs until it is freed.
+
+| | Descriptor | Heap for one address | Stack | 1,000 addresses |
+|---|---|---|---|---|
+| Account with P2WPKH addresses | 296 | 608 | 7,528 | 39 ms |
+| Account with P2TR addresses | 296 | 608 | 6,120 | 57 ms |
+| 2-of-3 multisig in P2WSH | 776 | 608 | 7,528 | 117 ms |
+| 16-of-16 multisig in P2WSH, 7 steps for each key | 2,696 | 2,528 | 7,528 | 2.5 s |
+| P2TR with 16 keys in 15 scripts, 7 steps for each key | 2,696 | 2,888 | 7,528 | 2.5 s |
+
+Almost all the time goes into the keys. Each step of a path after the xpub takes 20 µs, so an account needs two of them for an address. libbtc could keep the key before the last step, and would need half the time. It doesn't, so that several threads can use the same descriptor, and because 39 µs for an address are fast enough. Reading the largest descriptor needs 2.8 KB of heap, and writing it 8.3 KB.
 
 ## Comparison with libwally-core and Bitcoin Core
 
