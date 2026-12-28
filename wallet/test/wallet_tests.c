@@ -1945,6 +1945,47 @@ void test_wallet_reorg(void)
     remove_files();
 }
 
+/* knows no block below height 3 */
+static bool get_some_hashes(void* ctx, uint32_t height, uint256 hash_out)
+{
+    return height >= 3 && get_chain_hash(ctx, height, hash_out);
+}
+
+/* The application can't read a hash. That doesn't mean that the block isn't part of the chain any more */
+void test_wallet_reorg_unknown_hash(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(16, free_block);
+    uint32_t undone = 99;
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 5), true);
+    test_block* block = new_block(vector_idx(chain, 4));
+    pay_to_key(vector_idx(block->txs, 0), 0, 5);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 5, block), BTC_OK);
+
+    vector* empty = vector_new(1, NULL);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 5, get_chain_hash, empty, &undone), BTC_ERR_NOT_FOUND);
+    u_assert_uint32_eq(undone, 0);
+    vector_free(empty, true);
+
+    /* blocks 3 to 5 are different, and block 2 is unknown */
+    vector* other = vector_new(16, free_block);
+    for (int i = 0; i < 6; i++)
+        vector_add(other, new_block(i > 0 ? vector_idx(other, i - 1) : NULL));
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 5, get_some_hashes, other, &undone), BTC_ERR_NOT_FOUND);
+    u_assert_uint32_eq(undone, 0);
+    u_assert_int_eq(last_height(wallet), 5);
+    u_assert_int_eq(immature(wallet) == 5, true);
+
+    /* it is enough to know the last common one */
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 5, get_some_hashes, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+    vector_free(other, true);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
 /* only some of the blocks are kept. If none of them is left, the wallet starts again */
 void test_wallet_reorg_everything(void)
 {

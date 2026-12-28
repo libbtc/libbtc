@@ -1076,8 +1076,13 @@ btc_error btc_wallet_follow_chain(btc_wallet* wallet, uint32_t tip_height, btc_w
     for (uint32_t i = wallet->block_count; i > wallet->first_block && !found; i--) {
         const btc_wallet_block* block = &wallet->blocks[i - 1];
         uint256 chain_hash;
-        found = block->height <= tip_height && get_hash(ctx, block->height, chain_hash) && memcmp(block->hash, chain_hash, BTC_HASH_LENGTH) == 0;
         common = block->height;
+        if (common > tip_height)
+            continue;
+        /* the chain has a block there, so this is an error, and no reason to undo anything */
+        if (!get_hash(ctx, common, chain_hash))
+            return BTC_ERR_NOT_FOUND;
+        found = memcmp(block->hash, chain_hash, BTC_HASH_LENGTH) == 0;
     }
     if (found && (common == last || common == tip_height))
         return BTC_OK; /* the chain is longer, or it ends before our last block */

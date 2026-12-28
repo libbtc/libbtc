@@ -123,7 +123,7 @@ The last 16 bytes of `value` are the tag. The nonce is always zero, because each
 * Of a block with a payment, the wallet stores the complete transactions that belong to it, and forgets the others.
 * A spent output isn't deleted. It gets the ID of the transaction that has spent it, so the history stays complete.
 * New coins from mining can't be spent for 100 blocks. The balance shows them separately.
-* The hashes of the last 1,000 blocks are stored. After a reorganization, `btc_wallet_follow_chain` finds the last common block and undoes everything after it: the transactions disappear, and what they had spent is unspent again. If none of the 1,000 blocks is part of the chain any more, the wallet starts from the beginning.
+* The hashes of the last 1,000 blocks are stored. After a reorganization, `btc_wallet_follow_chain` finds the last common block and undoes everything after it: the transactions disappear, and what they had spent is unspent again. If none of the 1,000 blocks is part of the chain any more, the wallet starts from the beginning. If the hash of a block is missing, for example because the headers can't be read, nothing is undone, and there is an error.
 * Unconfirmed transactions aren't stored.
 
 ## The file

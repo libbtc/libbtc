@@ -203,7 +203,8 @@ LIBBTC_API uint32_t btc_wallet_get_scan_start_time(const btc_wallet* wallet);
 //!   - BTC_ERR_FILE, BTC_ERR_INVALID_DATA
 LIBBTC_API btc_error btc_wallet_add_block(btc_wallet* wallet, uint32_t height, const btc_block_header* header, const vector* txs);
 
-//! Gets the hash of a block of the best chain. Returns false if the height isn't known.
+//! Gets the hash of a block of the best chain. Returns false if it can't, for example because of an error of the disk. It is
+//! never called for a block after the tip.
 typedef bool (*btc_wallet_get_hash_cb)(void* ctx, uint32_t height, uint256 hash_out);
 
 //! Undo all blocks that aren't part of the best chain any more, after a reorganization.
@@ -216,6 +217,7 @@ typedef bool (*btc_wallet_get_hash_cb)(void* ctx, uint32_t height, uint256 hash_
 //! @param tip_height the last block of the best chain
 //! @param ctx for the callback
 //! @param undone_out the number of blocks, can be `NULL`
+//! @return BTC_ERR_NOT_FOUND: get_hash returned false. Nothing was undone, because nobody knows whether it is necessary
 LIBBTC_API btc_error btc_wallet_follow_chain(btc_wallet* wallet, uint32_t tip_height, btc_wallet_get_hash_cb get_hash, void* ctx, uint32_t* undone_out);
 
 //! Forget all blocks and transactions, to search them again. The addresses stay.

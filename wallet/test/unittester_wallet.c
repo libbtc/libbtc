@@ -51,6 +51,7 @@ extern void test_wallet_lookup_window(void);
 extern void test_wallet_invalid_blocks(void);
 extern void test_wallet_large_sum(void);
 extern void test_wallet_reorg(void);
+extern void test_wallet_reorg_unknown_hash(void);
 extern void test_wallet_reorg_everything(void);
 extern void test_wallet_chain_ends_before_kept_blocks(void);
 extern void test_wallet_forget_blocks(void);
@@ -130,6 +131,7 @@ int main(void)
         u_run_test(test_wallet_invalid_blocks);
         u_run_test(test_wallet_large_sum);
         u_run_test(test_wallet_reorg);
+        u_run_test(test_wallet_reorg_unknown_hash);
         u_run_test(test_wallet_reorg_everything);
         u_run_test(test_wallet_chain_ends_before_kept_blocks);
         u_run_test(test_wallet_forget_blocks);
