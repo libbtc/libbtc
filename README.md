@@ -112,7 +112,7 @@ A complete library for the same purpose would also have these parts. The list co
 | Partially signed transactions | PSBT version 0 and 2 (BIP174, BIP370), with the fields for Taproot (BIP371) and MuSig2 (BIP373) |
 | Descriptors | Miniscript (BIP379), `combo` (BIP384), `musig` (BIP390), more than 16 keys, and finding out which descriptor a script belongs to |
 | Multiple signers | MuSig2 (BIP327) |
-| Keys and backups | Seed words in other languages, and passphrases for them that aren't ASCII (BIP39), derived entropy (BIP85), encrypted keys (BIP38), private keys with uncompressed public keys (refused on purpose) |
+| Keys and backups | Derived entropy (BIP85), encrypted keys (BIP38), private keys with uncompressed public keys (refused on purpose). Seed words (BIP39) are supported, but only in English, and only with ASCII passphrases |
 | Signed messages | BIP322, which addresses other than P2PKH need |
 | Addresses and scripts | A function that builds the script of a P2WSH output, recognizing P2A outputs |
 | Transactions | A cache for `btc_tx_sighash` when the application signs SegWit scripts of many inputs (`btc_tx_sign_input_prevouts` has one) |
