@@ -23,7 +23,7 @@
 /* with the 0 at the end. The text of a descriptor with one key has less than 270 characters */
 #define WALLET_MAX_DESCRIPTOR_SIZE 512
 #define WALLET_SALT_LENGTH 16
-/* What the secret is: the descriptor with its private key, as text. Part of the encryption, so it can't be changed */
+/* What the secret is: the descriptor with its private key, as text */
 #define WALLET_SECRET_TYPE "descriptor"
 
 /* The private descriptor, encrypted or not. If it isn't, everything after is_encrypted is 0. If there is none, the wallet

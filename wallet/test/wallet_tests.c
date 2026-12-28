@@ -18,9 +18,11 @@
 #include <sqlite3.h>
 #endif
 
+#include <btc/chacha20poly1305.h>
 #include <btc/memory.h>
 #include <btc/random.h>
 #include <btc/script.h>
+#include <btc/scrypt.h>
 #include <btc/serialize.h>
 #include <btc/utils.h>
 
@@ -705,6 +707,10 @@ void test_wallet_damaged_secret(void)
         {"UPDATE meta SET value = '" OTHER_MASTER_DESCRIPTOR "' WHERE key = 'descriptor'", BTC_ERR_INVALID_DATA, BTC_OK},
         /* the whole wallet was replaced by one without a password */
         {"UPDATE secrets SET value = '" OTHER_MASTER_DESCRIPTOR "', salt = NULL; UPDATE meta SET value = '" OTHER_PUBLIC_DESCRIPTOR "' WHERE key = 'descriptor'", BTC_OK, BTC_ERR_NOT_ENCRYPTED},
+        /* old payments wouldn't be found */
+        {"UPDATE meta SET value = 1700000001 WHERE key = 'birthday'", BTC_OK, BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 0 WHERE key = 'birthday'", BTC_OK, BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 1700000000 WHERE key = 'birthday'", BTC_OK, BTC_OK}, /* as it was */
         /* Somebody wants to get the payments. It is noticed as soon as there is a password */
         {"UPDATE meta SET value = '" OTHER_PUBLIC_DESCRIPTOR "' WHERE key = 'descriptor'", BTC_OK, BTC_ERR_INVALID_DATA},
     };
@@ -1252,6 +1258,101 @@ void test_wallet_damaged_secret_record(void)
     write_records(COPY_FILE, records, 2);
     vector_free(records, true);
     btc_wallet* wallet;
+    u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_INVALID_DATA);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* The key and the additional data of the encryption, like doc/wallet.md describes them and without the code of the wallet */
+static cstring* get_encryption(const vector* records, uint8_t key_out[BTC_CHACHA20POLY1305_KEY_LENGTH])
+{
+    const cstring *keys = vector_idx(records, 0), *secret = vector_idx(records, 1);
+    if (!btc_scrypt((const uint8_t*)PASSWORD, strlen(PASSWORD), (const uint8_t*)secret->str + 3, 16, 131072, 8, 1, key_out, BTC_CHACHA20POLY1305_KEY_LENGTH))
+        return NULL;
+    cstring* additional = cstr_new("descriptor");
+    ser_bytes(additional, keys->str + 1, 32 + 8);   /* genesis block, time */
+    ser_bytes(additional, secret->str + 19, 3 * 4); /* N, r, p */
+    ser_bytes(additional, keys->str + 41, keys->len - 41);
+    return additional;
+}
+
+/* the encryption depends on everything in the first commit */
+void test_wallet_bound_records(void)
+{
+    static const uint8_t nonce[BTC_CHACHA20POLY1305_NONCE_LENGTH] = {0};
+    uint8_t key[BTC_CHACHA20POLY1305_KEY_LENGTH];
+    char text[sizeof(MASTER_DESCRIPTOR)] = "";
+    btc_wallet* wallet;
+    btc_wallet_close(create_wallet_with_password(PASSWORD));
+
+    vector* records = read_records(WALLET_FILE);
+    const cstring* secret = vector_idx(records, 1);
+    cstring* additional = get_encryption(records, key);
+    u_assert_int_eq((int)secret->len, 31 + (int)strlen(MASTER_DESCRIPTOR) + 16);
+    u_assert_int_eq(btc_chacha20poly1305_decrypt(key, nonce, (const uint8_t*)additional->str, additional->len, (const uint8_t*)secret->str + 31, secret->len - 31, (uint8_t*)text), true);
+    u_assert_str_eq(text, MASTER_DESCRIPTOR);
+    cstr_free(additional, true);
+    vector_free(records, true);
+
+    /* Every byte of the time is part of it. With a wrong password, the password is the error */
+    for (size_t i = 33; i < 41; i++) {
+        records = read_records(WALLET_FILE);
+        ((cstring*)vector_idx(records, 0))->str[i] ^= 1;
+        write_records(COPY_FILE, records, 2);
+        vector_free(records, true);
+        u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+        u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_INVALID_DATA);
+        if (i == 33)
+            u_assert_int_eq(private_key_error(wallet, "wrong", NULL), BTC_ERR_WRONG_PASSWORD);
+        btc_wallet_close(wallet);
+    }
+
+    /* a damaged value can't be told apart from a wrong password */
+    records = read_records(WALLET_FILE);
+    ((cstring*)vector_idx(records, 1))->str[31] ^= 1;
+    write_records(COPY_FILE, records, 2);
+    vector_free(records, true);
+    u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_WRONG_PASSWORD);
+    btc_wallet_close(wallet);
+
+    /* moved to another network, together with a public descriptor for it */
+    records = read_records(WALLET_FILE);
+    cstring* keys = vector_idx(records, 0);
+    memcpy(keys->str + 1, btc_chainparams_test.genesisblockhash, 32);
+    cstr_resize(keys, 41);
+    ser_bytes(keys, TEST_PUBLIC_DESCRIPTOR, strlen(TEST_PUBLIC_DESCRIPTOR));
+    write_records(COPY_FILE, records, 2);
+    vector_free(records, true);
+    u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_test, &wallet), BTC_OK);
+    u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_INVALID_DATA);
+    btc_wallet_close(wallet);
+
+    /* the test networks have the same kind of keys, so only the encryption knows that a wallet was moved to another one */
+    remove_files();
+    u_assert_int_eq(btc_wallet_create_from_descriptor(WALLET_FILE, test_format, &btc_chainparams_test, TEST_MASTER_DESCRIPTOR, BIRTHDAY, PASSWORD, &wallet), BTC_OK);
+    btc_wallet_close(wallet);
+    records = read_records(WALLET_FILE);
+    memcpy(((cstring*)vector_idx(records, 0))->str + 1, btc_chainparams_regtest.genesisblockhash, 32);
+    write_records(COPY_FILE, records, 2);
+    vector_free(records, true);
+    u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_regtest, &wallet), BTC_OK);
+    u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_INVALID_DATA);
+    btc_wallet_close(wallet);
+
+    /* Only somebody with the password can calculate the right tag. Even then, the addresses have to belong to the key */
+    remove_files();
+    btc_wallet_close(create_wallet_with_password(PASSWORD));
+    records = read_records(WALLET_FILE);
+    keys = vector_idx(records, 0);
+    cstr_resize(keys, 41);
+    ser_bytes(keys, OTHER_PUBLIC_DESCRIPTOR, strlen(OTHER_PUBLIC_DESCRIPTOR));
+    additional = get_encryption(records, key);
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, (const uint8_t*)additional->str, additional->len, (const uint8_t*)MASTER_DESCRIPTOR, strlen(MASTER_DESCRIPTOR), (uint8_t*)((cstring*)vector_idx(records, 1))->str + 31), true);
+    cstr_free(additional, true);
+    write_records(COPY_FILE, records, 2);
+    vector_free(records, true);
     u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_main, &wallet), BTC_OK);
     u_assert_int_eq(private_key_error(wallet, PASSWORD, NULL), BTC_ERR_INVALID_DATA);
     btc_wallet_close(wallet);

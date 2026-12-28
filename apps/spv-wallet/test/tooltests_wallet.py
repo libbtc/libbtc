@@ -465,7 +465,7 @@ def test_verify(directory):
     no_block = "No block is known yet, use the command sync\n"
     unknown = "Error: %s isn't one of the first %d addresses of wallet-regtest.db\n"
     dont_use = "Don't use it. It only belongs to you if a newer copy of the file has given it out\n"
-    changed = "Error: the addresses of wallet-regtest.db don't belong to its key. Don't use them, the file was changed\n"
+    changed = "Error: somebody has changed wallet-regtest.db. Don't use its addresses, they could belong to somebody else\n"
     replaced = "Error: wallet-regtest.db has no password, the key in it isn't encrypted. If you have set one, somebody has changed the file, so don't use its addresses\n"
     file, original, attacker = [os.path.join(directory, name) for name in ("wallet-regtest.db", "original.db", "attacker.db")]
     correct = PASSWORD + "\n"
@@ -560,7 +560,7 @@ def test_password(directory):
     wallet(directory, ["create"], stdin="\n")
     replace_keys(os.path.join(directory, "changed.db"), file, False)
     messages = wallet(directory, ["--wallet", "changed.db", "checkpassword"], code=1, stdin=PASSWORD + "\n")[1]
-    check("Error: the addresses of changed.db don't belong to its key. Don't use them, the file was changed\n", messages, "the changed file was accepted")
+    check("Error: somebody has changed changed.db. Don't use its addresses, they could belong to somebody else\n", messages, "the changed file was accepted")
 
     # as long as possible
     os.remove(file)

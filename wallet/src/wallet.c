@@ -42,6 +42,9 @@ static const uint64_t MAX_SCRYPT_N_R = 1 << 23;
 static const uint32_t MAX_SCRYPT_R = 64;
 static const uint32_t MAX_SCRYPT_P = 16;
 
+/* type, genesis block, birthday, N, r and p, public descriptor */
+#define MAX_ADDITIONAL_DATA (sizeof(WALLET_SECRET_TYPE) + BTC_HASH_LENGTH + 8 + 3 * 4 + WALLET_MAX_DESCRIPTOR_SIZE)
+
 static const uint32_t NOT_SPENT = UINT32_MAX;
 
 /* Finds the position of a hash in a list whose elements start with it. Open addressing: a slot is 0, or the
@@ -576,31 +579,91 @@ static btc_error get_public_text(const btc_descriptor* descriptor, const btc_cha
 /* PRIVATE KEY */
 /* =================================== */
 
-/* Encrypt or decrypt the value. The type isn't encrypted, but a changed one is noticed */
-static btc_error crypt_secret(wallet_secret* secret, const char* password, bool encrypt)
+/* Everything that isn't encrypted, but must not change either: the additional data of ChaCha20-Poly1305, see doc/wallet.md.
+   The salt isn't here, because the key depends on it. Returns the size */
+static size_t get_additional_data(const wallet_keys* keys, uint8_t data_out[MAX_ADDITIONAL_DATA])
 {
-    /* The same key and nonce must never encrypt two messages. Every key is only used once, because of its new salt */
-    static const uint8_t nonce[BTC_CHACHA20POLY1305_NONCE_LENGTH] = {0};
-    const uint8_t* type = (const uint8_t*)WALLET_SECRET_TYPE;
-    uint8_t key[BTC_CHACHA20POLY1305_KEY_LENGTH];
-    if (!btc_scrypt((const uint8_t*)password, strlen(password), secret->salt, sizeof(secret->salt), secret->scrypt_n, secret->scrypt_r, secret->scrypt_p, key, sizeof(key)))
-        return BTC_ERR_INVALID_DATA;
-    bool ok;
-    if (encrypt) {
-        ok = btc_chacha20poly1305_encrypt(key, nonce, type, strlen(WALLET_SECRET_TYPE), secret->value, secret->length, secret->value);
-        secret->length += BTC_CHACHA20POLY1305_TAG_LENGTH;
-    } else {
-        ok = btc_chacha20poly1305_decrypt(key, nonce, type, strlen(WALLET_SECRET_TYPE), secret->value, secret->length, secret->value);
-        secret->length = ok ? secret->length - BTC_CHACHA20POLY1305_TAG_LENGTH : 0;
-        secret->value[secret->length] = 0; /* the tag is behind the text */
-    }
-    btc_mem_zero(key, sizeof(key));
-    return ok ? BTC_OK : BTC_ERR_WRONG_PASSWORD;
+    const size_t type_length = strlen(WALLET_SECRET_TYPE), descriptor_length = strlen(keys->descriptor);
+    uint8_t* p = data_out;
+    memcpy(p, WALLET_SECRET_TYPE, type_length);
+    p += type_length;
+    memcpy(p, keys->genesis, BTC_HASH_LENGTH);
+    p += BTC_HASH_LENGTH;
+    write_le64(p, keys->birthday);
+    write_le32(p + 8, keys->secret.scrypt_n);
+    write_le32(p + 12, keys->secret.scrypt_r);
+    write_le32(p + 16, keys->secret.scrypt_p);
+    p += 20;
+    memcpy(p, keys->descriptor, descriptor_length); /* the only one without a fixed size is the last one */
+    return (size_t)(p - data_out) + descriptor_length;
 }
 
-/* password can be NULL */
-static btc_error make_secret(const btc_descriptor* descriptor, const char* password, wallet_secret* secret_out)
+/* The same key and nonce must never encrypt two messages. Every key is only used once, because of its new salt */
+static const uint8_t NONCE[BTC_CHACHA20POLY1305_NONCE_LENGTH] = {0};
+
+static bool get_encryption_key(const wallet_secret* secret, const char* password, uint8_t key_out[BTC_CHACHA20POLY1305_KEY_LENGTH])
 {
+    return btc_scrypt((const uint8_t*)password, strlen(password), secret->salt, sizeof(secret->salt), secret->scrypt_n, secret->scrypt_r, secret->scrypt_p, key_out, BTC_CHACHA20POLY1305_KEY_LENGTH);
+}
+
+/* the other fields of keys have to be complete, because the encryption depends on them */
+static btc_error encrypt_secret(wallet_keys* keys, const char* password)
+{
+    wallet_secret* secret = &keys->secret;
+    uint8_t key[BTC_CHACHA20POLY1305_KEY_LENGTH], additional[MAX_ADDITIONAL_DATA];
+    const size_t additional_size = get_additional_data(keys, additional);
+    const bool ok = get_encryption_key(secret, password, key) &&
+                    btc_chacha20poly1305_encrypt(key, NONCE, additional, additional_size, secret->value, secret->length, secret->value);
+    secret->length += BTC_CHACHA20POLY1305_TAG_LENGTH;
+    btc_mem_zero(key, sizeof(key));
+    return ok ? BTC_OK : BTC_ERR_INVALID_DATA;
+}
+
+/* The tag is wrong. If the key still gives a descriptor with the right checksum, the password isn't the reason: somebody
+   has changed the additional data. Nobody should search for another password then */
+static bool is_right_key(const uint8_t* key, const wallet_secret* secret, const btc_chainparams* chain)
+{
+    char text[sizeof(secret->value)] = {0};
+    btc_descriptor* descriptor;
+    if (secret->length < BTC_CHACHA20POLY1305_TAG_LENGTH)
+        return false;
+    /* encrypting twice is the same as decrypting, but without a check. The new tag behind the text isn't necessary */
+    const size_t length = secret->length - BTC_CHACHA20POLY1305_TAG_LENGTH;
+    btc_error error = BTC_ERR_INVALID_DATA;
+    if (btc_chacha20poly1305_encrypt(key, NONCE, NULL, 0, secret->value, length, (uint8_t*)text)) {
+        text[length] = 0;
+        /* the checksum comes first, so a text for another network is right too */
+        error = btc_descriptor_from_text(text, chain, &descriptor, NULL);
+        btc_descriptor_free(descriptor);
+    }
+    btc_mem_zero(text, sizeof(text));
+    return error == BTC_OK || error == BTC_ERR_WRONG_NETWORK;
+}
+
+/* BTC_ERR_INVALID_DATA: the password is right, but something else was changed */
+static btc_error decrypt_secret(wallet_keys* keys, const btc_chainparams* chain, const char* password)
+{
+    wallet_secret* secret = &keys->secret;
+    uint8_t key[BTC_CHACHA20POLY1305_KEY_LENGTH], additional[MAX_ADDITIONAL_DATA], text[sizeof(secret->value)] = {0};
+    const size_t additional_size = get_additional_data(keys, additional);
+    btc_error error = BTC_OK;
+    if (!get_encryption_key(secret, password, key))
+        return BTC_ERR_INVALID_DATA;
+    if (!btc_chacha20poly1305_decrypt(key, NONCE, additional, additional_size, secret->value, secret->length, text))
+        error = is_right_key(key, secret, chain) ? BTC_ERR_INVALID_DATA : BTC_ERR_WRONG_PASSWORD;
+    btc_mem_zero(key, sizeof(key));
+    /* The text is shorter than the encrypted value, so there is a 0 behind it. After an error, everything is 0 */
+    secret->length = error ? 0 : secret->length - BTC_CHACHA20POLY1305_TAG_LENGTH;
+    memset(secret->value, 0, sizeof(secret->value));
+    memcpy(secret->value, text, secret->length);
+    btc_mem_zero(text, sizeof(text));
+    return error;
+}
+
+/* password can be NULL. The other fields of keys have to be complete */
+static btc_error make_secret(const btc_descriptor* descriptor, const char* password, wallet_keys* keys)
+{
+    wallet_secret* secret_out = &keys->secret;
     if (!btc_descriptor_has_private_key(descriptor))
         return password ? BTC_ERR_NO_KEY : BTC_OK; /* nobody should believe that something is encrypted */
     char* text;
@@ -625,7 +688,7 @@ static btc_error make_secret(const btc_descriptor* descriptor, const char* passw
     secret_out->scrypt_p = SCRYPT_P;
     if (!btc_random_bytes(secret_out->salt, sizeof(secret_out->salt), 0))
         return BTC_ERR_RANDOM;
-    return crypt_secret(secret_out, password, true);
+    return encrypt_secret(keys, password);
 }
 
 /* everything that never changes in a new file. keys_out has to be erased, also after an error */
@@ -643,7 +706,7 @@ static btc_error make_keys(const btc_chainparams* chain, const char* descriptor_
         error = BTC_ERR_UNSUPPORTED_SCRIPT; /* impossible with one key */
     if (!error) {
         strcpy(keys_out->descriptor, text);
-        error = make_secret(descriptor, password, &keys_out->secret);
+        error = make_secret(descriptor, password, keys_out);
     }
     btc_free(text);
     btc_descriptor_free(descriptor);
@@ -703,7 +766,7 @@ btc_error btc_wallet_get_private_descriptor(btc_wallet* wallet, const char* pass
     if (!error && !is_valid_secret(secret))
         error = BTC_ERR_INVALID_DATA;
     if (!error && secret->is_encrypted)
-        error = password ? crypt_secret(secret, password, false) : BTC_ERR_WRONG_PASSWORD;
+        error = password ? decrypt_secret(&keys, wallet->chain, password) : BTC_ERR_WRONG_PASSWORD;
     else if (!error && password && password[0])
         error = BTC_ERR_NOT_ENCRYPTED; /* somebody could have replaced the encrypted key with another one */
     /* there can't be a 0 in the text */

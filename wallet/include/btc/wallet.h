@@ -151,8 +151,8 @@ LIBBTC_API btc_error btc_wallet_get_descriptor(const btc_wallet* wallet, char** 
 //!   - BTC_ERR_WRONG_PASSWORD: also if it is `NULL`, or if the encrypted key is damaged
 //!   - BTC_ERR_NOT_ENCRYPTED: there is a password, but the wallet has none. If it had one before, **don't use its
 //!     addresses**, somebody has replaced the key
-//!   - BTC_ERR_INVALID_DATA: the addresses of the wallet don't belong to this key. **Don't use them**, somebody has changed
-//!     the file. Also if the file is damaged, or if a memory mapper returns `NULL`
+//!   - BTC_ERR_INVALID_DATA: the password is right, but somebody has changed the public descriptor, the birthday or the
+//!     network in the file. **Don't use its addresses.** Also if the file is damaged, or if a memory mapper returns `NULL`
 LIBBTC_API btc_error btc_wallet_get_private_descriptor(btc_wallet* wallet, const char* password, char** text_out);
 
 /* =================================== */

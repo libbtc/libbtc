@@ -67,6 +67,7 @@ extern void test_wallet_random(void);
 extern void test_wallet_records(void);
 extern void test_wallet_damaged_records(void);
 extern void test_wallet_damaged_secret_record(void);
+extern void test_wallet_bound_records(void);
 extern void test_wallet_damaged_last_commit(void);
 extern void test_wallet_failed_create(void);
 extern void test_wallet_damaged_while_open(void);
@@ -154,6 +155,7 @@ int main(void)
     u_run_test(test_wallet_records);
     u_run_test(test_wallet_damaged_records);
     u_run_test(test_wallet_damaged_secret_record);
+    u_run_test(test_wallet_bound_records);
     u_run_test(test_wallet_damaged_last_commit);
     u_run_test(test_wallet_failed_create);
     u_run_test(test_wallet_damaged_while_open);

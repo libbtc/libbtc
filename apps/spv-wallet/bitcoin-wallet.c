@@ -196,7 +196,7 @@ static bool check_password(btc_wallet* wallet, const char* wallet_file)
         btc_mem_zero(descriptor, strlen(descriptor)); /* only the result matters */
     btc_free(descriptor);
     if (error == BTC_ERR_INVALID_DATA) {
-        fprintf(stderr, "Error: the addresses of %s don't belong to its key. Don't use them, the file was changed\n", wallet_file);
+        fprintf(stderr, "Error: somebody has changed %s. Don't use its addresses, they could belong to somebody else\n", wallet_file);
         return false;
     }
     return error ? print_error(wallet_file, error) : true;

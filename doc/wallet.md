@@ -103,7 +103,7 @@ A password encrypts the master key. It is optional, because a lost password mean
 * **A weak password can be guessed.** [scrypt](https://www.rfc-editor.org/rfc/rfc7914) makes each attempt expensive: it needs 128 MB of memory and about 0.1 to 0.5 seconds. That doesn't help if the password is short or a common word, and the wallet doesn't warn about it.
 * **Only printable ASCII characters are allowed.** The same letter with an accent can be stored in different ways, so a password that is typed on another computer could be a different one.
 * **A new wallet is tested:** `create` decrypts the key once and compares it with the addresses. If that fails, for example because of defective memory, there is an error and no file.
-* **A changed file is only noticed when the password is used.** Somebody who can write to the file could replace the public key, and get all payments to new addresses. `checkpassword` and `btc_wallet_get_private_descriptor` calculate the public descriptor again and compare it. They also refuse a password if the key in the file isn't encrypted, because the whole wallet could have been replaced.
+* **A changed file is only noticed when the password is used.** Somebody who can write to the file could replace the public key, and get all payments to new addresses. Or change the time of the creation, so that old payments are never found. The encryption of the private key depends on all of this, so `checkpassword` and `btc_wallet_get_private_descriptor` return an error if anything was changed (`BTC_ERR_INVALID_DATA`, and not a wrong password). They also calculate the public descriptor again and compare it. And they refuse a password if the key in the file isn't encrypted, because the whole wallet could have been replaced.
   * All commands without `--verify` work without the password, so they can't notice it. `getnewaddress` would print an address of the attacker, and `getbalance` would show the payments to it. See [Verify an address](#verify-an-address).
   * `checkpassword` only tests the file as it is now, not the addresses from before. `addressinfo --verify` tests one of them.
   * Without a password, the wallet compares the key and the addresses whenever it is opened. That doesn't help if both were replaced.
@@ -112,11 +112,31 @@ A password encrypts the master key. It is optional, because a lost password mean
 An encrypted key can also be decrypted without libbtc, with any library that has these two functions. The parameters are in the record `SECRET` of [logdb](logdb.md#the-records-of-the-wallet), or in the table `secrets` of SQLite:
 
 ```
-key    = scrypt(password, salt, N, r, p, 32 bytes)
-"wpkh(xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data = "descriptor", value)
+key            = scrypt(password, salt, N, r, p, 32 bytes)
+"wpkh(xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data, value)
 ```
 
 The last 16 bytes of `value` are the tag. The nonce is always zero, because each key is only used once: every file has its own random salt.
+
+The additional data is what must not change, one after the other and without gaps:
+
+| Size | Content |
+|---|---|
+| 10 | The text `descriptor` |
+| 32 | The hash of the genesis block, with the same bytes as in the file |
+| 8 | The time of the creation, little endian like the other numbers |
+| 4 + 4 + 4 | N, r and p |
+| the rest | The public descriptor as text, with its checksum |
+
+If somebody has changed one of them, the private key can still be decrypted: ChaCha20 without Poly1305 (the first block of the key stream has the number 1) doesn't check anything. The checksum at the end of the descriptor shows if the password was right.
+
+**The settings of scrypt come from the file,** so a prepared one could use all memory of the computer. libbtc refuses a file (`BTC_ERR_INVALID_DATA`) before it calculates anything, unless
+
+* N is a power of 2, at least 2, and smaller than 65,536 if r is 1,
+* r is 1 to 64, and p is 1 to 16,
+* N * r is at most 2^23, which is 1 GB of memory.
+
+New files have N = 131,072, r = 8 and p = 1, which is 128 MB.
 
 ## Blocks
 
