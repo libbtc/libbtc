@@ -1170,6 +1170,8 @@ void test_descriptor_trees(void)
         "tr(" XONLY ",{pk(" XONLY "),pk(" XPUB "/*h)})",
         "tr(" XONLY ",multi_a(1," XPUB "/*h," XONLY "))",
         "wsh(multi(1," XPUB "/*h," PUBKEY "))",
+        /* Bitcoin Core would use the private key of the other one, because it belongs to the xpub */
+        "wsh(multi(1," XPUB "/1h," XPRV "))",
     };
     for (size_t i = 0; i < ARRAYLEN(incomplete); i++) {
         btc_error error;

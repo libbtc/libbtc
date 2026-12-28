@@ -113,7 +113,7 @@ LIBBTC_API bool btc_descriptor_has_private_key(const btc_descriptor* descriptor)
 //! @return
 //! - BTC_ERR_INVALID_ARGUMENT: also if the path or the index isn't possible
 //! - BTC_ERR_UNSUPPORTED_SCRIPT: this script has no address, for example `pk`
-//! - BTC_ERR_NO_KEY: a hardened step, but there is only the public key
+//! - BTC_ERR_NO_KEY: a hardened step after an xpub. It doesn't matter if its private key is somewhere else in the text
 //! - BTC_ERR_INVALID_KEY: this index has no key (try the next one, it practically never happens), or the path is too long
 LIBBTC_API btc_error btc_descriptor_get_address(const btc_descriptor* descriptor, size_t path, uint32_t index, char* address_out, size_t address_size);
 

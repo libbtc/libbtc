@@ -54,12 +54,15 @@ libbtc doesn't execute scripts, so its own tests can't prove that a transaction 
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_builder.py build
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_message.py build
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_descriptor.py build
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.py build
 ```
 
 `regtest_builder.py` does the same with 84 transactions of the transaction builder, 60 of them random. The node also has to calculate the same fee, a size that isn't larger than the one of the builder, and the same dust limits.
 
 `regtest_message.py` compares [signed messages](keys-and-addresses.md#sign-a-message) and uses `bitcointool` for it. libbtc and Bitcoin Core have to create the same signatures for random keys and messages. For 1,800 more signatures, most of them damaged, both have to give the same answer. Among them are all values of the first byte, and signatures of uncompressed keys.
+
+`regtest_descriptor.py` compares descriptors (`btc/descriptor.h`). For 2,000 random ones, libbtc and Bitcoin Core have to calculate the same checksums and addresses, and Bitcoin Core has to read what libbtc writes. Then each descriptor is damaged, and both have to accept it or both refuse it. A wallet of Bitcoin Core has to write the same public texts, create the same four accounts for its master key, and find payments to addresses of libbtc. More descriptors are possible as an option, see the top of the file. The largest run so far had 64,000 descriptors with 210,000 addresses.
 
 `regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core, and print the same type, path and received amount for each address.
 

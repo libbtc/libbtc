@@ -574,11 +574,13 @@ IF(USE_TESTS)
         GET_FILENAME_COMPONENT(TAPROOT_VECTORS_PATH "${TAPROOT_VECTORS}" ABSOLUTE)
         TARGET_COMPILE_DEFINITIONS(tests PRIVATE TAPROOT_VECTORS_FILE="${TAPROOT_VECTORS_PATH}")
     ENDIF()
-    # for regtest_taproot.py and regtest_builder.py, which need Bitcoin Core
+    # for regtest_taproot.py, regtest_builder.py and regtest_descriptor.py, which need Bitcoin Core
     ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)
     TARGET_LINK_LIBRARIES(regtest_helper PRIVATE btc)
     ADD_EXECUTABLE(regtest_builder_helper test/regtest_builder_helper.c)
     TARGET_LINK_LIBRARIES(regtest_builder_helper PRIVATE btc)
+    ADD_EXECUTABLE(regtest_descriptor_helper test/regtest_descriptor_helper.c)
+    TARGET_LINK_LIBRARIES(regtest_descriptor_helper PRIVATE btc)
 
     IF(WITH_TOOLS)
         LIBBTC_ADD_TOOL_TESTS(tooltests tooltests.py)
