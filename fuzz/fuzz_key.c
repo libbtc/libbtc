@@ -9,16 +9,20 @@
 
 #include <btc/base58.h>
 #include <btc/bip32.h>
+#include <btc/bip39.h>
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
 #include <btc/ecc_key.h>
 #include <btc/hash.h>
 #include <btc/message.h>
+#include <btc/pbkdf2.h>
 #include <btc/serialize.h>
+#include <btc/sha2.h>
 #include <btc/taproot.h>
 
 #include <string.h>
 
+#include "../src/bip39_words.h"
 #include "fuzz.h"
 
 static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
@@ -377,11 +381,148 @@ static void check_message_signature(const uint8_t* data, size_t size)
     FUZZ_CHECK(!btc_message_verify(valid_address, chains[0], signature, message, len));
 }
 
+/* the word list, its content is checked by the unit tests */
+static const char* mnemonic_words[2048];
+
+static void init_mnemonic_words(void)
+{
+    const char* word = NULL;
+    for (size_t i = 0; i < 2048; i++) {
+        word = i % BIP39_WORDS_PER_ROW == 0 ? bip39_words[i / BIP39_WORDS_PER_ROW] : word + strlen(word) + 1;
+        mnemonic_words[i] = word;
+    }
+}
+
+static size_t find_mnemonic_word(const char* word)
+{
+    size_t index = 0;
+    while (index < 2048 && strcmp(mnemonic_words[index], word) != 0)
+        index++;
+    return index;
+}
+
+/* Seed words again: every bit is a byte, and the words are strings. Returns the length of the entropy, or 0 if the checksum is wrong */
+static size_t mnemonic_entropy(const size_t* indexes, size_t count, uint8_t* entropy)
+{
+    uint8_t bits[24 * 11], hash[32];
+    for (size_t i = 0; i < count * 11; i++)
+        bits[i] = indexes[i / 11] >> (10 - i % 11) & 1;
+    const size_t checksum_len = count / 3, entropy_bits = checksum_len * 32;
+    memset(entropy, 0, BTC_MNEMONIC_MAX_ENTROPY);
+    for (size_t i = 0; i < entropy_bits; i++)
+        entropy[i / 8] = (uint8_t)(entropy[i / 8] + bits[i] * (128 >> i % 8));
+    btc_sha256_raw(entropy, entropy_bits / 8, hash);
+    for (size_t i = 0; i < checksum_len; i++)
+        if (bits[entropy_bits + i] != (hash[0] & 128 >> i ? 1 : 0))
+            return 0;
+    return entropy_bits / 8;
+}
+
+/* any text as seed words */
+static void check_mnemonic(const char* str)
+{
+    uint8_t entropy[BTC_MNEMONIC_MAX_ENTROPY], expected_entropy[BTC_MNEMONIC_MAX_ENTROPY] = {0};
+    char words[513], expected_mnemonic[513] = "", mnemonic[BTC_MNEMONIC_MAX_SIZE];
+    size_t indexes[24], count = 0, unknown = 0, unknown_word = 99, entropy_len = 99, expected_len = 0;
+    btc_error expected = BTC_OK;
+
+    strcpy(words, str);
+    for (char* c = words; *c; c++) {
+        static const char upper[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        const char* pos = strchr(upper, *c);
+        if (pos)
+            *c = "abcdefghijklmnopqrstuvwxyz"[pos - upper];
+    }
+    for (char* word = strtok(words, " \t\r\n"); word && !expected; word = strtok(NULL, " \t\r\n")) {
+        const size_t index = find_mnemonic_word(word);
+        if (count == 24) {
+            expected = BTC_ERR_INVALID_DATA;
+        } else if (index == 2048) {
+            expected = BTC_ERR_UNKNOWN_WORD;
+            unknown = count + 1;
+        } else {
+            indexes[count++] = index;
+            if (count > 1)
+                strcat(expected_mnemonic, " ");
+            strcat(expected_mnemonic, word);
+        }
+    }
+    if (!expected && count != 12 && count != 15 && count != 18 && count != 21 && count != 24)
+        expected = BTC_ERR_INVALID_DATA;
+    if (!expected && (expected_len = mnemonic_entropy(indexes, count, expected_entropy)) == 0) {
+        expected = BTC_ERR_WRONG_CHECKSUM;
+        memset(expected_entropy, 0, sizeof(expected_entropy));
+    }
+
+    FUZZ_CHECK(btc_mnemonic_check(str, &unknown_word) == expected);
+    FUZZ_CHECK(unknown_word == unknown);
+    FUZZ_CHECK(btc_mnemonic_to_entropy(str, entropy, &entropy_len) == expected);
+    FUZZ_CHECK(entropy_len == expected_len && memcmp(entropy, expected_entropy, sizeof(entropy)) == 0);
+    if (!expected) {
+        FUZZ_CHECK(btc_mnemonic_from_entropy(entropy, entropy_len, mnemonic, sizeof(mnemonic)) == BTC_OK);
+        FUZZ_CHECK(strcmp(mnemonic, expected_mnemonic) == 0);
+    }
+    if (!expected && str[0] == '\t') { /* rarely, because it takes much longer than everything else */
+        uint8_t seed[BTC_MNEMONIC_SEED_SIZE], expected_seed[BTC_MNEMONIC_SEED_SIZE];
+        FUZZ_CHECK(btc_pbkdf2_hmac_sha512((const uint8_t*)expected_mnemonic, strlen(expected_mnemonic), (const uint8_t*)"mnemonic", 8, 2048, expected_seed, sizeof(expected_seed)));
+        FUZZ_CHECK(btc_mnemonic_to_seed(str, NULL, seed) == BTC_OK && memcmp(seed, expected_seed, sizeof(seed)) == 0);
+    }
+}
+
+/* Random data to seed words and back, and to the seed. The first byte is the length of the passphrase, which is behind the random data.
+   The seed takes much longer than everything else, so there is only one without a passphrase or with a short one */
+static void check_entropy(const uint8_t* data, size_t size)
+{
+    char mnemonic[BTC_MNEMONIC_MAX_SIZE], passphrase[8] = "", salt[16];
+    uint8_t entropy[BTC_MNEMONIC_MAX_ENTROPY], seed[BTC_MNEMONIC_SEED_SIZE], expected[BTC_MNEMONIC_SEED_SIZE] = {0};
+    size_t indexes[24], count = 0, entropy_len;
+    if (size < 1)
+        return;
+    const size_t passphrase_len = *data++;
+    size--;
+    const bool with_seed = passphrase_len < sizeof(passphrase) && passphrase_len <= size;
+    if (with_seed) {
+        size -= passphrase_len;
+        memcpy(passphrase, data + size, passphrase_len);
+    }
+
+    const bool valid = size == 16 || size == 20 || size == 24 || size == 28 || size == 32;
+    FUZZ_CHECK(btc_mnemonic_from_entropy(data, size, mnemonic, sizeof(mnemonic)) == (valid ? BTC_OK : BTC_ERR_INVALID_ARGUMENT));
+    FUZZ_CHECK((mnemonic[0] != 0) == valid);
+    if (!valid)
+        return;
+    FUZZ_CHECK(btc_mnemonic_to_entropy(mnemonic, entropy, &entropy_len) == BTC_OK);
+    FUZZ_CHECK(entropy_len == size && memcmp(entropy, data, size) == 0);
+
+    char words[BTC_MNEMONIC_MAX_SIZE];
+    strcpy(words, mnemonic);
+    for (char* word = strtok(words, " "); word; word = strtok(NULL, " ")) {
+        const size_t index = find_mnemonic_word(word);
+        FUZZ_CHECK(index < 2048 && count < 24);
+        indexes[count++] = index;
+    }
+    FUZZ_CHECK(count == size / 4 * 3 && mnemonic_entropy(indexes, count, entropy) == size && memcmp(entropy, data, size) == 0);
+
+    if (!with_seed)
+        return;
+    bool printable = true;
+    for (const char* c = passphrase; *c; c++)
+        printable = printable && strchr(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~", *c);
+    if (printable) {
+        strcpy(salt, "mnemonic");
+        strcat(salt, passphrase);
+        FUZZ_CHECK(btc_pbkdf2_hmac_sha512((const uint8_t*)mnemonic, strlen(mnemonic), (const uint8_t*)salt, strlen(salt), 2048, expected, sizeof(expected)));
+    }
+    FUZZ_CHECK(btc_mnemonic_to_seed(mnemonic, passphrase, seed) == (printable ? BTC_OK : BTC_ERR_INVALID_PASSWORD));
+    FUZZ_CHECK(memcmp(seed, expected, sizeof(seed)) == 0);
+}
+
 int LLVMFuzzerInitialize(int* argc, char*** argv)
 {
     (void)argc;
     (void)argv;
     FUZZ_CHECK(btc_ecc_start());
+    init_mnemonic_words();
     return 0;
 }
 
@@ -407,6 +548,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     case 8: check_taproot(data, size); break;
     case 9: check_message(data, size); break;
     case 10: check_message_signature(data, size); break;
+    case 11: check_mnemonic(str); break;
+    case 12: check_entropy(data, size); break;
     }
     return 0;
 }
