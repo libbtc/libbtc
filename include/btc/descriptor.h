@@ -30,6 +30,8 @@
 #ifndef __LIBBTC_DESCRIPTOR_H__
 #define __LIBBTC_DESCRIPTOR_H__
 
+#include "address.h"
+#include "bip32.h"
 #include "btc.h"
 #include "chainparams.h"
 #include "cstr.h"
@@ -74,6 +76,21 @@ LIBBTC_API btc_error btc_descriptor_add_checksum(const char* text, char** text_o
 //! - BTC_ERR_INVALID_ADDRESS
 //! - BTC_ERR_WRONG_NETWORK: a key or an address of another network
 LIBBTC_API btc_error btc_descriptor_from_text(const char* text, const btc_chainparams* chain, btc_descriptor** descriptor_out, size_t* position_out);
+
+//! Create the descriptor of an account, which other wallets use too: BIP44 for BTC_ADDRESS_P2PKH, BIP49 for
+//! BTC_ADDRESS_P2SH_P2WPKH, BIP84 for BTC_ADDRESS_P2WPKH, or BIP86 for BTC_ADDRESS_P2TR.
+//!
+//! Path 0 is for receiving, and 1 for change. The private key in it is the one of the account, and not the master key.
+//! Needs btc_ecc_start().
+//!
+//! @param master from btc_hdnode_from_seed() or btc_hdnode_from_mnemonic(), for example
+//! @param account 0 for the first one
+//! @param chain the path has `0h` for the main network and `1h` for all others. It isn't copied, so it has to stay valid
+//! @param descriptor_out free it with btc_descriptor_free(), `NULL` after an error
+//! @return
+//! - BTC_ERR_NO_KEY: master is only a public key
+//! - BTC_ERR_INVALID_KEY: master isn't a master key, but was derived from one. No other wallet would find the coins
+LIBBTC_API btc_error btc_descriptor_from_master_key(const btc_hdnode* master, btc_address_type type, uint32_t account, const btc_chainparams* chain, btc_descriptor** descriptor_out);
 
 //! Free a descriptor and erase its private keys. `NULL` is allowed.
 LIBBTC_API void btc_descriptor_free(btc_descriptor* descriptor);

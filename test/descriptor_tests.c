@@ -1497,3 +1497,131 @@ void test_descriptor_write_secrets(void)
         }
     }
 }
+
+void test_descriptor_account(void)
+{
+    /* the words in BIP49, BIP84 and BIP86. The addresses are from there, and the fingerprint is the one of this seed */
+    btc_hdnode master, node;
+    btc_descriptor* descriptor;
+    u_assert_int_eq(btc_hdnode_from_mnemonic("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", NULL, &master), BTC_OK);
+    static const struct {
+        btc_address_type type;
+        const btc_chainparams* chain;
+        const char* addresses[3]; /* receiving 0 and 1, change 0. NULL if it isn't in the BIP */
+    } vectors[] = {
+        {BTC_ADDRESS_P2WPKH, &btc_chainparams_main, {"bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g", "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el"}},
+        {BTC_ADDRESS_P2TR, &btc_chainparams_main, {"bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr", "bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh", "bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7"}},
+        {BTC_ADDRESS_P2SH_P2WPKH, &btc_chainparams_test, {"2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2", NULL, NULL}},
+        {BTC_ADDRESS_P2SH_P2WPKH, &btc_chainparams_regtest, {"2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2", NULL, NULL}},
+    };
+    char address[BTC_ADDRESS_MAX_SIZE];
+    for (size_t i = 0; i < ARRAYLEN(vectors); i++) {
+        u_assert_int_eq(btc_descriptor_from_master_key(&master, vectors[i].type, 0, vectors[i].chain, &descriptor), BTC_OK);
+        for (size_t j = 0; j < 3; j++) {
+            if (!vectors[i].addresses[j])
+                continue;
+            u_assert_int_eq(btc_descriptor_get_address(descriptor, j / 2, j % 2, address, sizeof(address)), BTC_OK);
+            u_assert_str_eq(address, vectors[i].addresses[j]);
+        }
+        btc_descriptor_free(descriptor);
+    }
+
+    /* all types, networks and some accounts, compared with the functions for keys and addresses */
+    static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    static const struct {
+        btc_address_type type;
+        int purpose;
+        const char* before;
+        const char* after;
+    } types[] = {
+        {BTC_ADDRESS_P2PKH, 44, "pkh(", ")"},
+        {BTC_ADDRESS_P2SH_P2WPKH, 49, "sh(wpkh(", "))"},
+        {BTC_ADDRESS_P2WPKH, 84, "wpkh(", ")"},
+        {BTC_ADDRESS_P2TR, 86, "tr(", ")"},
+    };
+    static const uint32_t accounts[] = {0, 1, 0x7fffffff};
+    for (size_t i = 0; i < ARRAYLEN(chains) * ARRAYLEN(types) * ARRAYLEN(accounts); i++) {
+        const btc_chainparams* chain = chains[i % 3];
+        const uint32_t account = accounts[i / 3 % 3];
+        const size_t t = i / 9;
+        char path[80], expected[300], key[128], *text;
+        const int coin = i % 3 == 0 ? 0 : 1;
+        u_assert_int_eq(btc_descriptor_from_master_key(&master, types[t].type, account, chain, &descriptor), BTC_OK);
+        u_assert_int_eq(btc_descriptor_is_range(descriptor), true);
+        u_assert_int_eq(btc_descriptor_get_path_count(descriptor), 2);
+        u_assert_int_eq(btc_descriptor_has_private_key(descriptor), true);
+
+        /* the texts. 73c5da0a is the fingerprint of these words in many other projects */
+        snprintf(path, sizeof(path), "m/%dh/%dh/%uh", types[t].purpose, coin, (unsigned int)account);
+        u_assert_int_eq(btc_hdnode_derive(&master, path, &node), BTC_OK);
+        for (int is_private = 0; is_private < 2; is_private++) {
+            u_assert_int_eq(is_private ? btc_hdnode_serialize_private(&node, chain, key, sizeof(key)) : btc_hdnode_serialize_public(&node, chain, key, sizeof(key)), true);
+            snprintf(expected, sizeof(expected), "%s[73c5da0a/%s]%s/<0;1>/*%s", types[t].before, path + 2, key, types[t].after);
+            u_assert_int_eq(is_private ? btc_descriptor_to_private_text(descriptor, &text) : btc_descriptor_to_text(descriptor, &text), BTC_OK);
+            u_assert_int_eq(strlen(text), strlen(expected) + 9);
+            u_assert_int_eq(strncmp(text, expected, strlen(expected)), 0);
+            btc_free(text);
+        }
+
+        for (size_t j = 0; j < 4; j++) {
+            const uint32_t index = j < 2 ? 0 : 0x7fffffff;
+            char expected_address[BTC_ADDRESS_MAX_SIZE];
+            btc_pubkey pubkey = {.compressed = true};
+            snprintf(path, sizeof(path), "m/%dh/%dh/%uh/%d/%u", types[t].purpose, coin, (unsigned int)account, (int)(j % 2), (unsigned int)index);
+            u_assert_int_eq(btc_hdnode_derive(&master, path, &node), BTC_OK);
+            memcpy(pubkey.pubkey, node.public_key, sizeof(node.public_key));
+            u_assert_int_eq(btc_address_from_pubkey(&pubkey, types[t].type, chain, expected_address, sizeof(expected_address)), BTC_OK);
+            u_assert_int_eq(btc_descriptor_get_address(descriptor, j % 2, index, address, sizeof(address)), BTC_OK);
+            u_assert_str_eq(address, expected_address);
+        }
+        btc_descriptor_free(descriptor);
+    }
+
+    /* the network is recognized by its content, and not by the address of the constant */
+    btc_chainparams copy = btc_chainparams_main;
+    char* text;
+    u_assert_int_eq(btc_descriptor_from_master_key(&master, BTC_ADDRESS_P2WPKH, 0, &copy, &descriptor), BTC_OK);
+    u_assert_int_eq(btc_descriptor_to_text(descriptor, &text), BTC_OK);
+    u_assert_int_eq(strstr(text, "/84h/0h/0h]xpub") != NULL, true);
+    btc_free(text);
+    btc_descriptor_free(descriptor);
+
+    /* a master key with a wrong public key still has the right fingerprint */
+    node = master;
+    memset(node.public_key, 0, sizeof(node.public_key));
+    u_assert_int_eq(btc_descriptor_from_master_key(&node, BTC_ADDRESS_P2WPKH, 0, &btc_chainparams_main, &descriptor), BTC_OK);
+    u_assert_int_eq(btc_descriptor_to_text(descriptor, &text), BTC_OK);
+    u_assert_int_eq(strncmp(text, "wpkh([73c5da0a/84h/0h/0h]", 25), 0);
+    btc_free(text);
+    btc_descriptor_free(descriptor);
+
+    /* errors */
+    btc_hdnode child, public_master = master, invalid = master;
+    memset(public_master.private_key, 0, sizeof(public_master.private_key));
+    memset(invalid.private_key, 0xff, sizeof(invalid.private_key));
+    u_assert_int_eq(btc_hdnode_derive(&master, "m/84h/0h/0h", &child), BTC_OK);
+    const struct {
+        const btc_hdnode* master;
+        int type;
+        uint32_t account;
+        const btc_chainparams* chain;
+        btc_error error;
+    } calls[] = {
+        {&child, BTC_ADDRESS_P2WPKH, 0, &btc_chainparams_main, BTC_ERR_INVALID_KEY},
+        {&public_master, BTC_ADDRESS_P2WPKH, 0, &btc_chainparams_main, BTC_ERR_NO_KEY},
+        {&invalid, BTC_ADDRESS_P2WPKH, 0, &btc_chainparams_main, BTC_ERR_INVALID_KEY},
+        {&master, 4, 0, &btc_chainparams_main, BTC_ERR_INVALID_ARGUMENT},
+        {&master, BTC_ADDRESS_P2WPKH, 0x80000000, &btc_chainparams_main, BTC_ERR_INVALID_ARGUMENT},
+        {&master, BTC_ADDRESS_P2WPKH, 0, NULL, BTC_ERR_INVALID_ARGUMENT},
+        {NULL, BTC_ADDRESS_P2WPKH, 0, &btc_chainparams_main, BTC_ERR_INVALID_ARGUMENT},
+    };
+    alloc_count_start();
+    for (size_t i = 0; i < ARRAYLEN(calls); i++) {
+        descriptor = (btc_descriptor*)&master;
+        u_assert_int_eq(btc_descriptor_from_master_key(calls[i].master, (btc_address_type)calls[i].type, calls[i].account, calls[i].chain, &descriptor), calls[i].error);
+        u_assert_is_null(descriptor);
+    }
+    u_assert_int_eq(alloc_count_in_use(), 0);
+    alloc_count_stop();
+    u_assert_int_eq(btc_descriptor_from_master_key(&master, BTC_ADDRESS_P2WPKH, 0, &btc_chainparams_main, NULL), BTC_ERR_INVALID_ARGUMENT);
+}

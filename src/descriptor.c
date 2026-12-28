@@ -358,7 +358,7 @@ static btc_error parse_key(parser* p, bool allow_uncompressed)
 {
     btc_descriptor* descriptor = p->descriptor;
     btc_error error;
-    /* The capacity is only lower than the limit if the text can't have more keys, see descriptor_new() */
+    /* The capacity is only lower than the limit if the text can't have more keys, see max_key_count() */
     if (descriptor->key_count == descriptor->key_capacity || starts_with(p, "musig("))
         return BTC_ERR_UNSUPPORTED_SCRIPT;
     descriptor_key* key = &descriptor->keys[descriptor->key_count];
@@ -549,14 +549,19 @@ out:
     return !error && *p->position != '#' ? BTC_ERR_INVALID_DATA : error;
 }
 
-/* the text ends at the '#' */
-static btc_descriptor* descriptor_new(const char* text, const btc_chainparams* chain)
+/* An upper limit for the number of keys in a text that ends at the '#'. There is a comma before each key, except for the
+   first one */
+static size_t max_key_count(const char* text)
 {
-    /* There is a comma before each key, except for the first one */
-    size_t key_capacity = 1;
-    for (; *text != '#' && key_capacity < BTC_DESCRIPTOR_MAX_KEYS; text++)
+    size_t count = 1;
+    for (; *text != '#' && count < BTC_DESCRIPTOR_MAX_KEYS; text++)
         if (*text == ',')
-            key_capacity++;
+            count++;
+    return count;
+}
+
+static btc_descriptor* descriptor_new(size_t key_capacity, const btc_chainparams* chain)
+{
     btc_descriptor* descriptor = btc_calloc(1, descriptor_size(key_capacity));
     descriptor->chain = chain;
     descriptor->path_count = 1;
@@ -604,7 +609,7 @@ btc_error btc_descriptor_from_text(const char* text, const btc_chainparams* chai
 
     btc_error error = verify_checksum(text, &position);
     if (!error) {
-        parser p = {text, descriptor_new(text, chain)};
+        parser p = {text, descriptor_new(max_key_count(text), chain)};
         error = parse_descriptor(&p);
         if (error) {
             position = (size_t)(p.position - text);
@@ -615,6 +620,86 @@ btc_error btc_descriptor_from_text(const char* text, const btc_chainparams* chai
     }
     if (position_out)
         *position_out = position;
+    return error;
+}
+
+static btc_error derive_step(btc_hdnode* node, uint32_t step)
+{
+    if (btc_hdnode_has_privkey(node))
+        return btc_hdnode_private_ckd(node, step) ? BTC_OK : BTC_ERR_INVALID_KEY;
+    if (step & HARDENED)
+        return BTC_ERR_NO_KEY;
+    return btc_hdnode_public_ckd(node, step) ? BTC_OK : BTC_ERR_INVALID_KEY;
+}
+
+btc_error btc_descriptor_from_master_key(const btc_hdnode* master, btc_address_type type, uint32_t account, const btc_chainparams* chain, btc_descriptor** descriptor_out)
+{
+    uint32_t purpose;
+    uint160 hash;
+    if (!descriptor_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    *descriptor_out = NULL;
+    if (!master || !chain || account >= HARDENED)
+        return BTC_ERR_INVALID_ARGUMENT;
+    switch (type) {
+    case BTC_ADDRESS_P2PKH:
+        purpose = 44;
+        break;
+    case BTC_ADDRESS_P2SH_P2WPKH:
+        purpose = 49;
+        break;
+    case BTC_ADDRESS_P2WPKH:
+        purpose = 84;
+        break;
+    case BTC_ADDRESS_P2TR:
+        purpose = 86;
+        break;
+    default:
+        return BTC_ERR_INVALID_ARGUMENT;
+    }
+    if (!btc_hdnode_has_privkey(master))
+        return BTC_ERR_NO_KEY;
+    /* With the key of an account, the path would be a wrong one, and no other wallet would find the coins */
+    if (master->depth != 0)
+        return BTC_ERR_INVALID_KEY;
+
+    btc_descriptor* descriptor = descriptor_new(1, chain);
+    descriptor->type = type == BTC_ADDRESS_P2TR ? OUTPUT_TAPROOT : OUTPUT_SCRIPT;
+    descriptor->in_sh = type == BTC_ADDRESS_P2SH_P2WPKH;
+    descriptor->is_range = true;
+    descriptor->path_count = 2;
+    descriptor->key_count = 1;
+    if (type != BTC_ADDRESS_P2TR) {
+        descriptor->script_count = 1;
+        descriptor->scripts[0].type = type == BTC_ADDRESS_P2PKH ? SCRIPT_PKH : SCRIPT_WPKH;
+        descriptor->scripts[0].key_count = 1;
+    }
+
+    /* [fingerprint/purpose/coin/account]key/<0;1>/ and the star. The key is the one of the account, and not the master
+       key: whoever gets its private text can't spend the coins of other accounts */
+    descriptor_key* key = &descriptor->keys[0];
+    key->type = KEY_EXTENDED;
+    key->has_origin = true;
+    key->is_range = true;
+    key->origin_step_count = 3;
+    key->step_count = 4;
+    key->steps[0] = purpose | HARDENED;
+    key->steps[1] = (strcmp(chain->bech32_hrp, "bc") == 0 ? 0 : 1) | HARDENED;
+    key->steps[2] = account | HARDENED;
+    key->steps[3] = 0;
+    key->choice = 3;
+    key->second_value = 1;
+    key->u.node = *master;
+    /* the fingerprint has to be the right one, also if somebody has only set the private key */
+    btc_error error = btc_hdnode_fill_public_key(&key->u.node) ? BTC_OK : BTC_ERR_INVALID_KEY;
+    btc_hdnode_get_hash160(&key->u.node, hash);
+    memcpy(key->fingerprint, hash, sizeof(key->fingerprint));
+    for (size_t i = 0; !error && i < key->origin_step_count; i++)
+        error = derive_step(&key->u.node, key->steps[i]);
+    if (error)
+        btc_descriptor_free(descriptor);
+    else
+        *descriptor_out = descriptor;
     return error;
 }
 
@@ -639,15 +724,6 @@ bool btc_descriptor_has_private_key(const btc_descriptor* descriptor)
         if (key_is_private(&descriptor->keys[i]))
             return true;
     return false;
-}
-
-static btc_error derive_step(btc_hdnode* node, uint32_t step)
-{
-    if (btc_hdnode_has_privkey(node))
-        return btc_hdnode_private_ckd(node, step) ? BTC_OK : BTC_ERR_INVALID_KEY;
-    if (step & HARDENED)
-        return BTC_ERR_NO_KEY;
-    return btc_hdnode_public_ckd(node, step) ? BTC_OK : BTC_ERR_INVALID_KEY;
 }
 
 static btc_error derive_key(const descriptor_key* key, size_t path, uint32_t index, btc_pubkey* pubkey_out)
