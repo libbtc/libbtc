@@ -6,6 +6,7 @@
 
 #include <btc/descriptor.h>
 
+#include <stdio.h>
 #include <string.h>
 
 #include <btc/address.h>
@@ -856,4 +857,253 @@ btc_error btc_descriptor_get_address(const btc_descriptor* descriptor, size_t pa
         error = btc_address_from_script(script, descriptor->chain, address_out, address_size);
     cstr_free(script, true);
     return error;
+}
+
+static void write_text(cstring* text, const char* part)
+{
+    cstr_append_buf(text, part, strlen(part));
+}
+
+static void write_hex(cstring* text, const void* data, size_t len)
+{
+    static const char digits[] = "0123456789abcdef";
+    for (size_t i = 0; i < len; i++) {
+        const uint8_t byte = ((const uint8_t*)data)[i];
+        cstr_append_c(text, digits[byte >> 4]);
+        cstr_append_c(text, digits[byte & 15]);
+    }
+}
+
+/* a number without the bit for hardened steps, which gives an h behind it */
+static void write_number(cstring* text, uint32_t number)
+{
+    char part[16];
+    snprintf(part, sizeof(part), "%u%s", (unsigned int)(number & ~HARDENED), number & HARDENED ? "h" : "");
+    write_text(text, part);
+}
+
+/* An upper limit for the length of the text. With enough memory from the beginning, the text never has to move, and
+   leaves no copies of private keys behind */
+static size_t max_text_length(const btc_descriptor* descriptor)
+{
+    /* tr(), a tree has at most 2 brackets and a comma for each script. Or an address or a script. And the checksum */
+    size_t len = 32 + (descriptor->type == OUTPUT_ADDRESS ? BTC_ADDRESS_MAX_SIZE : 2 * descriptor->raw->len);
+    len += descriptor->script_count * sizeof("sortedmulti_a(16){},");
+    /* [fingerprint], the key, the second value and the star, a comma. Then /2147483647h for each step */
+    for (size_t i = 0; i < descriptor->key_count; i++)
+        len += 10 + 2 * BTC_ECKEY_UNCOMPRESSED_LENGTH + 14 + 3 + 1 + 12 * (size_t)descriptor->keys[i].step_count;
+    return len;
+}
+
+/* the number of steps from the master key to the last hardened one */
+static size_t count_to_hardened(const descriptor_key* key)
+{
+    size_t count = key->step_count;
+    while (count > key->origin_step_count && !(key->steps[count - 1] & HARDENED) && !(count - 1 == key->choice && key->second_value & HARDENED))
+        count--;
+    return count;
+}
+
+/* the text of the key without its origin and path */
+static btc_error write_key_only(cstring* text, const btc_descriptor* descriptor, const descriptor_key* key, const btc_hdnode* node, bool with_private_key)
+{
+    char part[EXTENDED_KEY_LENGTH + 1];
+    size_t size = sizeof(part), len;
+    bool ok = true;
+    if (key->type == KEY_HEX) {
+        /* a compressed key in tr stays one, although the first byte isn't used */
+        write_hex(text, key->u.pubkey.pubkey, btc_pubkey_get_length(key->u.pubkey.pubkey[0]));
+        return BTC_OK;
+    } else if (key->type == KEY_XONLY) {
+        write_hex(text, key->u.pubkey.pubkey + 1, BTC_ECKEY_COMPRESSED_LENGTH - 1);
+        return BTC_OK;
+    } else if (key->type == KEY_WIF && !with_private_key) {
+        btc_pubkey pubkey = {.compressed = true};
+        memcpy(pubkey.pubkey, node->public_key, sizeof(node->public_key));
+        const uint8_t* bytes = key_bytes(descriptor, &pubkey, &len);
+        write_hex(text, bytes, len);
+        return BTC_OK;
+    } else if (key->type == KEY_WIF) {
+        btc_key private_key;
+        memcpy(private_key.privkey, node->private_key, sizeof(private_key.privkey));
+        ok = btc_privkey_encode_wif(&private_key, descriptor->chain, part, &size);
+        btc_privkey_cleanse(&private_key);
+    } else if (with_private_key && btc_hdnode_has_privkey(node)) {
+        ok = btc_hdnode_serialize_private(node, descriptor->chain, part, sizeof(part));
+    } else {
+        ok = btc_hdnode_serialize_public(node, descriptor->chain, part, sizeof(part));
+    }
+    if (ok)
+        write_text(text, part);
+    btc_mem_zero(part, sizeof(part));
+    return ok ? BTC_OK : BTC_ERR_INVALID_KEY;
+}
+
+static btc_error write_key(cstring* text, const btc_descriptor* descriptor, const descriptor_key* key, bool with_private_key)
+{
+    btc_hdnode node;
+    uint8_t fingerprint[sizeof(key->fingerprint)];
+    bool has_origin = key->has_origin;
+    size_t origin_step_count = key->origin_step_count;
+    btc_error error = BTC_OK;
+    memset(&node, 0, sizeof(node));
+    memcpy(fingerprint, key->fingerprint, sizeof(fingerprint));
+    if (key->type == KEY_WIF || key->type == KEY_EXTENDED)
+        node = key->u.node;
+
+    /* BIP380: without the private key, nobody can calculate hardened steps. So the public text begins behind the last one,
+       and the steps before belong to the origin. If the star is hardened, no public text can be used for addresses. Then
+       the complete path is written, like in Bitcoin Core */
+    const size_t hardened_count = count_to_hardened(key);
+    if (!with_private_key && key_is_private(key) && !key->is_range_hardened && hardened_count > origin_step_count) {
+        if (key->choice < hardened_count) {
+            error = BTC_ERR_UNSUPPORTED_SCRIPT; /* there would have to be an xpub for each path */
+            goto out;
+        }
+        if (!has_origin) {
+            uint160 hash;
+            btc_hdnode_get_hash160(&node, hash);
+            memcpy(fingerprint, hash, sizeof(fingerprint));
+            has_origin = true;
+        }
+        for (; !error && origin_step_count < hardened_count; origin_step_count++)
+            error = derive_step(&node, key->steps[origin_step_count]);
+        if (error)
+            goto out;
+    }
+
+    if (has_origin) {
+        cstr_append_c(text, '[');
+        write_hex(text, fingerprint, sizeof(fingerprint));
+    }
+    for (size_t i = 0; i < origin_step_count; i++) {
+        cstr_append_c(text, '/');
+        write_number(text, key->steps[i]);
+    }
+    if (has_origin)
+        cstr_append_c(text, ']');
+    if ((error = write_key_only(text, descriptor, key, &node, with_private_key)))
+        goto out;
+    for (size_t i = origin_step_count; i < key->step_count; i++) {
+        write_text(text, i == key->choice ? "/<" : "/");
+        write_number(text, key->steps[i]);
+        if (i == key->choice) {
+            cstr_append_c(text, ';');
+            write_number(text, key->second_value);
+            cstr_append_c(text, '>');
+        }
+    }
+    if (key->is_range)
+        write_text(text, key->is_range_hardened ? "/*h" : "/*");
+out:
+    btc_mem_zero(&node, sizeof(node));
+    return error;
+}
+
+static btc_error write_script(cstring* text, const btc_descriptor* descriptor, const descriptor_script* script, bool with_private_keys)
+{
+    static const char* const names[] = {"pk", "pkh", "wpkh", "multi", "sortedmulti"};
+    const bool has_threshold = script->type == SCRIPT_MULTI || script->type == SCRIPT_SORTEDMULTI;
+    write_text(text, names[script->type]);
+    if (has_threshold && descriptor->type == OUTPUT_TAPROOT)
+        write_text(text, "_a");
+    cstr_append_c(text, '(');
+    if (has_threshold)
+        write_number(text, script->threshold);
+    for (size_t i = 0; i < script->key_count; i++) {
+        if (has_threshold)
+            cstr_append_c(text, ',');
+        const btc_error error = write_key(text, descriptor, &descriptor->keys[script->first_key + i], with_private_keys);
+        if (error)
+            return error;
+    }
+    cstr_append_c(text, ')');
+    return BTC_OK;
+}
+
+/* the opposite of parse_tree() */
+static btc_error write_tree(cstring* text, const btc_descriptor* descriptor, bool with_private_keys)
+{
+    unsigned int depth = 0;
+    uint32_t is_second = 0;
+    for (size_t i = 0; i < descriptor->script_count; i++) {
+        for (; depth < descriptor->scripts[i].depth; depth++, is_second <<= 1)
+            cstr_append_c(text, '{');
+        const btc_error error = write_script(text, descriptor, &descriptor->scripts[i], with_private_keys);
+        if (error)
+            return error;
+        for (; depth > 0 && (is_second & 1); depth--, is_second >>= 1)
+            cstr_append_c(text, '}');
+        if (depth > 0)
+            cstr_append_c(text, ',');
+        is_second |= 1;
+    }
+    return BTC_OK;
+}
+
+static btc_error write_descriptor(cstring* text, const btc_descriptor* descriptor, bool with_private_keys)
+{
+    btc_error error = BTC_OK;
+    if (descriptor->type == OUTPUT_TAPROOT) {
+        write_text(text, "tr(");
+        error = write_key(text, descriptor, &descriptor->keys[0], with_private_keys);
+        if (!error && descriptor->script_count > 0) {
+            cstr_append_c(text, ',');
+            error = write_tree(text, descriptor, with_private_keys);
+        }
+        cstr_append_c(text, ')');
+    } else if (descriptor->type == OUTPUT_ADDRESS) {
+        char address[BTC_ADDRESS_MAX_SIZE];
+        error = btc_address_from_script(descriptor->raw, descriptor->chain, address, sizeof(address));
+        write_text(text, "addr(");
+        write_text(text, address);
+        cstr_append_c(text, ')');
+    } else if (descriptor->type == OUTPUT_RAW) {
+        write_text(text, "raw(");
+        write_hex(text, descriptor->raw->str, descriptor->raw->len);
+        cstr_append_c(text, ')');
+    } else {
+        write_text(text, descriptor->in_sh ? "sh(" : "");
+        write_text(text, descriptor->in_wsh ? "wsh(" : "");
+        error = write_script(text, descriptor, &descriptor->scripts[0], with_private_keys);
+        write_text(text, descriptor->in_sh ? ")" : "");
+        write_text(text, descriptor->in_wsh ? ")" : "");
+    }
+    return error;
+}
+
+static btc_error to_text(const btc_descriptor* descriptor, bool with_private_keys, char** text_out)
+{
+    char checksum[CHECKSUM_LENGTH];
+    if (!text_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    *text_out = NULL;
+    if (!descriptor)
+        return BTC_ERR_INVALID_ARGUMENT;
+    if (with_private_keys && !btc_descriptor_has_private_key(descriptor))
+        return BTC_ERR_NO_KEY;
+
+    cstring* text = cstr_new_sz(max_text_length(descriptor));
+    const btc_error error = write_descriptor(text, descriptor, with_private_keys);
+    if (error) {
+        btc_mem_zero(text->str, text->len);
+        cstr_free(text, true);
+        return error;
+    }
+    calculate_checksum(text->str, text->len, checksum);
+    cstr_append_c(text, '#');
+    cstr_append_buf(text, checksum, sizeof(checksum));
+    *text_out = text->str;
+    cstr_free(text, false);
+    return BTC_OK;
+}
+
+btc_error btc_descriptor_to_text(const btc_descriptor* descriptor, char** text_out)
+{
+    return to_text(descriptor, false, text_out);
+}
+
+btc_error btc_descriptor_to_private_text(const btc_descriptor* descriptor, char** text_out)
+{
+    return to_text(descriptor, true, text_out);
 }

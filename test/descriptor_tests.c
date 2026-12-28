@@ -1182,3 +1182,318 @@ void test_descriptor_trees(void)
         btc_descriptor_free(descriptor);
     }
 }
+
+/* Reads a text and writes it again, with or without the private keys. NULL after an error */
+static char* rewrite(const char* text, bool with_private_keys, btc_error* error_out)
+{
+    char* result = (char*)text;
+    btc_descriptor* descriptor = parse(text, error_out);
+    if (!descriptor)
+        return NULL;
+    *error_out = with_private_keys ? btc_descriptor_to_private_text(descriptor, &result) : btc_descriptor_to_text(descriptor, &result);
+    btc_descriptor_free(descriptor);
+    return result;
+}
+
+/* both have the same scripts, for each path and some indexes */
+static bool same_scripts(const char* a_text, const char* b_text)
+{
+    btc_error a_error, b_error;
+    btc_descriptor *a = parse(a_text, &a_error), *b = parse(b_text, &b_error);
+    bool same = a && b && btc_descriptor_is_range(a) == btc_descriptor_is_range(b) && btc_descriptor_get_path_count(a) == btc_descriptor_get_path_count(b);
+    for (size_t path = 0; same && path < btc_descriptor_get_path_count(a); path++) {
+        for (uint32_t index = 0; same && index < (btc_descriptor_is_range(a) ? 3 : 1); index++) {
+            char *a_hex = script_hex(a, path, index, &a_error), *b_hex = script_hex(b, path, index, &b_error);
+            same = a_error == b_error && strcmp(a_hex, b_hex) == 0;
+            btc_free(a_hex);
+            btc_free(b_hex);
+        }
+    }
+    btc_descriptor_free(a);
+    btc_descriptor_free(b);
+    return same;
+}
+
+/* xprv, tprv or a WIF, wherever it is in the text */
+static bool contains_private_key(const char* text)
+{
+    static const char base58[] = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    btc_key key;
+    for (; *text; text++) {
+        const size_t len = strspn(text, base58);
+        if (len >= 4 && strncmp(text + 1, "prv", 3) == 0)
+            return true;
+        if (len == 52 || len == 51) {
+            char wif[53] = {0};
+            memcpy(wif, text, len);
+            if (btc_privkey_decode_wif(wif, &btc_chainparams_main, &key) || btc_privkey_decode_wif(wif, &btc_chainparams_test, &key))
+                return true;
+        }
+    }
+    return false;
+}
+
+void test_descriptor_write(void)
+{
+    btc_error error;
+    /* the public texts of Bitcoin Core */
+    for (size_t i = 0; i < ARRAYLEN(descriptor_public_vectors); i++) {
+        const struct descriptor_public_vector* v = &descriptor_public_vectors[i];
+        char* text = rewrite(v->text, false, &error);
+        u_assert_int_eq(error, BTC_OK);
+        const size_t len = strcspn(v->public_text, "#");
+        const bool ok = strlen(text) == len + 9 && strncmp(text, v->public_text, len) == 0 && (!v->public_text[len] || strcmp(text, v->public_text) == 0);
+        if (!ok)
+            printf("%s\n%s\n", text, v->public_text);
+        btc_free(text);
+        u_assert_int_eq(ok, true);
+    }
+
+    /* all others: the scripts are the same as before, and no private key is in the public text */
+    int with_private_key = 0;
+    for (size_t i = 0; i < ARRAYLEN(descriptor_vectors) + ARRAYLEN(descriptor_paths_vectors); i++) {
+        const char* text = i < ARRAYLEN(descriptor_vectors) ? descriptor_vectors[i].text : descriptor_paths_vectors[i - ARRAYLEN(descriptor_vectors)].text;
+        char* public_text = rewrite(text, false, &error);
+        const bool is_private = contains_private_key(text);
+        if (error == BTC_ERR_UNSUPPORTED_SCRIPT) {
+            /* there is a hardened step in <> */
+            u_assert_is_null(public_text);
+            u_assert_int_eq(is_private && strchr(text, '<'), true);
+        } else {
+            u_assert_int_eq(error, BTC_OK);
+            u_assert_int_eq(contains_private_key(public_text), false);
+            if (strstr(public_text, "/*h") && is_private) {
+                char* hex;
+                btc_descriptor* descriptor = parse(public_text, &error);
+                u_assert_int_eq(error, BTC_OK);
+                hex = script_hex(descriptor, 0, 0, &error);
+                u_assert_int_eq(error, BTC_ERR_NO_KEY);
+                btc_free(hex);
+                btc_descriptor_free(descriptor);
+            } else {
+                if (!same_scripts(text, public_text))
+                    printf("%s\n%s\n", text, public_text);
+                u_assert_int_eq(same_scripts(text, public_text), true);
+            }
+            /* writing it once more changes nothing */
+            char* again = rewrite(public_text, false, &error);
+            u_assert_str_eq(again, public_text);
+            btc_free(again);
+            btc_free(public_text);
+        }
+
+        /* the private text is the original one, always with h, and without zeros at the beginning of a number */
+        char* private_text = rewrite(text, true, &error);
+        u_assert_int_eq(error, is_private ? BTC_OK : BTC_ERR_NO_KEY);
+        u_assert_int_eq(private_text != NULL, is_private);
+        if (!is_private)
+            continue;
+        with_private_key++;
+        char* expected = btc_calloc(1, strlen(text) + 1);
+        size_t len = 0;
+        for (const char* c = text; *c && *c != '#'; c++)
+            expected[len++] = *c == '\'' ? 'h' : *c;
+        u_assert_int_eq(strlen(private_text), len + 9);
+        u_assert_int_eq(strncmp(private_text, expected, len), 0);
+        u_assert_int_eq(same_scripts(text, private_text), true);
+        btc_free(expected);
+        btc_free(private_text);
+    }
+    u_assert_int_eq(with_private_key > 50, true);
+
+    static const struct {
+        const char* text;
+        const char* public_text; /* NULL if it isn't possible */
+        const char* private_text;
+    } vectors[] = {
+        /* one xpub can't stand for two paths */
+        {"wpkh(" XPRV "/<0h;1>)", NULL, "wpkh(" XPRV "/<0h;1>)"},
+        {"wpkh(" XPRV "/<0;1h>/*)", NULL, "wpkh(" XPRV "/<0;1h>/*)"},
+        {"wpkh(" XPRV "/<0;1>/2h/*)", NULL, "wpkh(" XPRV "/<0;1>/2h/*)"},
+        {"tr(" XONLY ",{pk(" XONLY "),pk(" XPRV "/<0;1>/2h)})", NULL, "tr(" XONLY ",{pk(" XONLY "),pk(" XPRV "/<0;1>/2h)})"},
+        /* with a hardened star, the path stays complete, like in Bitcoin Core */
+        {"wpkh(" XPRV "/<0h;1>/2'/*')", "wpkh(" XPUB "/<0h;1>/2h/*h)", "wpkh(" XPRV "/<0h;1>/2h/*h)"},
+        /* an xpub with a hardened step stays what it is */
+        {"wpkh(" XPUB "/0'/<1;2'>/*)", "wpkh(" XPUB "/0h/<1;2h>/*)", NULL},
+        /* only one of the keys is private */
+        {"wsh(multi(1," XPUB "/0/*," WIF "," PUBKEY "))", "wsh(multi(1," XPUB "/0/*,03" XONLY "," PUBKEY "))", "wsh(multi(1," XPUB "/0/*," WIF "," PUBKEY "))"},
+        {"tr([D34DB33F/1/0002']" WIF ",sortedmulti_a(01,02" XONLY "," XONLY "))", "tr([d34db33f/1/2h]" XONLY ",sortedmulti_a(1,02" XONLY "," XONLY "))", "tr([d34db33f/1/2h]" WIF ",sortedmulti_a(1,02" XONLY "," XONLY "))"},
+        {"pk([d34db33f]" XPUB ")", "pk([d34db33f]" XPUB ")", NULL},
+        {"pkh(" UNCOMPRESSED ")", "pkh(" UNCOMPRESSED ")", NULL},
+        {"raw(DEADbeef)", "raw(deadbeef)", NULL},
+        {"addr(BC1QCR8TE4KR609GCAWUTMRZA0J4XV80JY8Z306FYU)", "addr(bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu)", NULL},
+        {"addr(3PUNyaW7M55oKWJ3kDukwk9bsKvryra15j)", "addr(3PUNyaW7M55oKWJ3kDukwk9bsKvryra15j)", NULL},
+    };
+    for (size_t i = 0; i < ARRAYLEN(vectors); i++) {
+        char* public_text = rewrite(vectors[i].text, false, &error);
+        u_assert_int_eq(error, vectors[i].public_text ? BTC_OK : BTC_ERR_UNSUPPORTED_SCRIPT);
+        u_assert_int_eq(public_text != NULL, vectors[i].public_text != NULL);
+        if (public_text) {
+            u_assert_int_eq(contains_private_key(public_text), false);
+            if (!strstr(public_text, "/*h"))
+                u_assert_int_eq(same_scripts(public_text, vectors[i].text), true);
+            u_assert_int_eq(strlen(public_text), strlen(vectors[i].public_text) + 9);
+            u_assert_int_eq(strncmp(public_text, vectors[i].public_text, strlen(vectors[i].public_text)), 0);
+        }
+        btc_free(public_text);
+        char* private_text = rewrite(vectors[i].text, true, &error);
+        u_assert_int_eq(error, vectors[i].private_text ? BTC_OK : BTC_ERR_NO_KEY);
+        u_assert_int_eq(private_text != NULL, vectors[i].private_text != NULL);
+        if (private_text) {
+            u_assert_int_eq(strlen(private_text), strlen(vectors[i].private_text) + 9);
+            u_assert_int_eq(strncmp(private_text, vectors[i].private_text, strlen(vectors[i].private_text)), 0);
+        }
+        btc_free(private_text);
+    }
+
+    /* The origin gets all steps up to the last hardened one. The fingerprint of XPRV is bd16bee5, see the vectors of
+       Bitcoin Core */
+    static const struct {
+        const char* origin;
+        const char* path;
+        const char* public_origin;
+        const char* derived; /* the path of the xpub */
+        const char* public_path;
+    } origins[] = {
+        {"", "/84h/0h/0h/<0;1>/*", "[bd16bee5/84h/0h/0h]", "m/84h/0h/0h", "/<0;1>/*"},
+        {"", "/0/1h/2/<3;4h>/*h", "", "m/", "/0/1h/2/<3;4h>/*h"},
+        {"", "/0/1h/2/3h/4/<5;6>/7/*", "[bd16bee5/0/1h/2/3h]", "m/0/1h/2/3h", "/4/<5;6>/7/*"},
+        {"[d34db33f/5]", "/0/1h/2", "[d34db33f/5/0/1h]", "m/0/1h", "/2"},
+        {"[d34db33f/5h/6h]", "/7/*", "[d34db33f/5h/6h]", "m/", "/7/*"},
+        {"[d34db33f]", "/2147483647h", "[d34db33f/2147483647h]", "m/2147483647h", ""},
+    };
+    btc_hdnode master, node;
+    u_assert_int_eq(btc_hdnode_deserialize(XPRV, &btc_chainparams_main, &master), true);
+    for (size_t i = 0; i < ARRAYLEN(origins); i++) {
+        char text[300], expected[300], xpub[128];
+        u_assert_int_eq(btc_hdnode_derive(&master, origins[i].derived, &node), BTC_OK);
+        u_assert_int_eq(btc_hdnode_serialize_public(&node, &btc_chainparams_main, xpub, sizeof(xpub)), true);
+        snprintf(text, sizeof(text), "wpkh(%s" XPRV "%s)", origins[i].origin, origins[i].path);
+        snprintf(expected, sizeof(expected), "wpkh(%s%s%s)", origins[i].public_origin, xpub, origins[i].public_path);
+        char* public_text = rewrite(text, false, &error);
+        u_assert_int_eq(error, BTC_OK);
+        u_assert_int_eq(strlen(public_text), strlen(expected) + 9);
+        u_assert_int_eq(strncmp(public_text, expected, strlen(expected)), 0);
+        btc_free(public_text);
+    }
+
+    /* the shape of a tree survives */
+    for (unsigned int i = 0; i < 100; i++) {
+        unsigned int shape = i * 21000011;
+        size_t next_key = 2;
+        uint256 root;
+        cstring* text = cstr_new("tr(" XONLY ",");
+        write_tree(text, 1 + i % 15, &shape, &next_key, root);
+        cstr_append_c(text, ')');
+        char* written = rewrite(text->str, false, &error);
+        u_assert_int_eq(strlen(written), text->len + 9);
+        u_assert_int_eq(strncmp(written, text->str, text->len), 0);
+        btc_free(written);
+        cstr_free(text, true);
+    }
+
+    /* test networks */
+    char tprv[128], text[300], *public_text, *private_text;
+    u_assert_int_eq(btc_hdnode_serialize_private(&master, &btc_chainparams_test, tprv, sizeof(tprv)), true);
+    snprintf(text, sizeof(text), "wsh(multi(1,%s/1h/*,cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA))", tprv);
+    btc_descriptor* descriptor = parse_for(text, &btc_chainparams_test, &error, NULL);
+    u_assert_int_eq(error, BTC_OK);
+    u_assert_int_eq(btc_descriptor_to_text(descriptor, &public_text), BTC_OK);
+    u_assert_int_eq(btc_descriptor_to_private_text(descriptor, &private_text), BTC_OK);
+    u_assert_int_eq(strncmp(public_text, "wsh(multi(1,[bd16bee5/1h]tpub", 29), 0);
+    u_assert_int_eq(contains_private_key(public_text), false);
+    u_assert_int_eq(strncmp(private_text, text, strlen(text)), 0);
+    btc_free(public_text);
+    btc_free(private_text);
+
+    /* arguments */
+    public_text = text;
+    u_assert_int_eq(btc_descriptor_to_text(NULL, &public_text), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_is_null(public_text);
+    public_text = text;
+    u_assert_int_eq(btc_descriptor_to_private_text(NULL, &public_text), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_is_null(public_text);
+    u_assert_int_eq(btc_descriptor_to_text(descriptor, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_descriptor_to_private_text(descriptor, NULL), BTC_ERR_INVALID_ARGUMENT);
+    btc_descriptor_free(descriptor);
+}
+
+/* the longest texts: all limits at the same time. The memory has to be enough from the beginning */
+void test_descriptor_write_secrets(void)
+{
+    static const btc_mem_mapper mapper = {secret_malloc, secret_calloc, secret_realloc, secret_free};
+    static const struct {
+        const char* before;
+        const char* key;
+        const char* after;
+        size_t keys;
+    } vectors[] = {
+        {"sh(wsh(sortedmulti(16", ",[d34db33f/2147483647h/2147483647h]" XPRV "/2147483647h/2147483647h/2147483647h/2147483647/<2147483646;2147483647>/*", ")))", 16},
+        {"tr(" XPRV "/<2147483646h;2147483647h>/2147483647h/*h,sortedmulti_a(15", "," XPRV "/2147483647h/2147483647h/2147483647h/2147483647h/2147483647h/2147483647h/<2147483646h;2147483647h>/*h", "))", 15},
+        {"wpkh(" XPRV "/<0h;1h>/*", "", ")", 1},
+        {"tr(" XONLY ",{pk(" WIF "),pk(" XPRV "/1/*", "", ")})", 1},
+        {"sh(multi(1,", UNCOMPRESSED "," UNCOMPRESSED "," UNCOMPRESSED "," UNCOMPRESSED "," UNCOMPRESSED "," UNCOMPRESSED "," XPRV, "))", 1},
+    };
+    btc_hdnode master;
+    u_assert_int_eq(btc_hdnode_deserialize(XPRV, &btc_chainparams_main, &master), true);
+    memcpy(secret_key, master.private_key, sizeof(secret_key));
+    for (size_t i = 0; i < ARRAYLEN(vectors); i++) {
+        cstring* text = cstr_new(vectors[i].before);
+        for (size_t j = 0; j < vectors[i].keys; j++)
+            cstr_append_buf(text, vectors[i].key, strlen(vectors[i].key));
+        cstr_append_buf(text, vectors[i].after, strlen(vectors[i].after));
+        btc_error error;
+        btc_descriptor* descriptor = parse(text->str, &error);
+        u_assert_int_eq(error, BTC_OK);
+
+        char *public_text, *private_text;
+        leaked_secrets = freed_blocks = 0;
+        btc_mem_set_mapper(mapper);
+        const btc_error public_error = btc_descriptor_to_text(descriptor, &public_text);
+        const btc_error private_error = btc_descriptor_to_private_text(descriptor, &private_text);
+        const int leaked = leaked_secrets;
+        const bool same = private_text && strncmp(private_text, text->str, text->len) == 0;
+        const bool is_public = !public_text || !contains_private_key(public_text);
+        btc_free(public_text);
+        btc_free(private_text);
+        /* the test itself works: the private text wasn't erased */
+        const int found = leaked_secrets;
+        btc_mem_set_mapper_default();
+        u_assert_int_eq(public_error, strstr(vectors[i].before, "wpkh(") ? BTC_ERR_UNSUPPORTED_SCRIPT : BTC_OK);
+        u_assert_int_eq(private_error, BTC_OK);
+        u_assert_int_eq(same, true);
+        u_assert_int_eq(is_public, true);
+        u_assert_int_eq(leaked, 0);
+        u_assert_int_eq(found, 1);
+        btc_descriptor_free(descriptor);
+        cstr_free(text, true);
+    }
+
+    /* Every number of keys and steps. A text that has to move while it grows leaves a copy of the keys */
+    for (size_t keys = 1; keys <= 15; keys++) {
+        for (size_t steps = 0; steps <= 7; steps++) {
+            cstring* text = cstr_new("tr(" XONLY ",multi_a(1");
+            btc_error error;
+            for (size_t i = 0; i < keys; i++) {
+                cstr_append_buf(text, "," XPRV, strlen(XPRV) + 1);
+                for (size_t j = 0; j < steps; j++)
+                    cstr_append_buf(text, "/2147483647h", 12);
+                cstr_append_buf(text, "/*", 2);
+            }
+            cstr_append_buf(text, "))", 2);
+            btc_descriptor* descriptor = parse(text->str, &error);
+            u_assert_int_eq(error, BTC_OK);
+            char* private_text;
+            leaked_secrets = 0;
+            btc_mem_set_mapper(mapper);
+            const btc_error private_error = btc_descriptor_to_private_text(descriptor, &private_text);
+            const int leaked = leaked_secrets;
+            btc_free(private_text);
+            btc_mem_set_mapper_default();
+            u_assert_int_eq(private_error, BTC_OK);
+            u_assert_int_eq(leaked, 0);
+            btc_descriptor_free(descriptor);
+            cstr_free(text, true);
+        }
+    }
+}

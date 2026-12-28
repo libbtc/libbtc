@@ -115,6 +115,28 @@ LIBBTC_API btc_error btc_descriptor_get_script(const btc_descriptor* descriptor,
 //! @param witness_script_out the script in `wsh`, otherwise empty
 LIBBTC_API btc_error btc_descriptor_get_inner_scripts(const btc_descriptor* descriptor, size_t path, uint32_t index, cstring* redeem_script_out, cstring* witness_script_out);
 
+//! Write a descriptor with public keys only, and with its checksum. Whoever has this text sees all addresses, but can't
+//! spend anything.
+//!
+//! The hardened steps after a private key are calculated, because nobody could do that with the public key. So an xprv
+//! with the path `/84h/0h/0h/<0;1>/*` gets an xpub with the origin `[fingerprint/84h/0h/0h]` and the path `/<0;1>/*`.
+//! Hardened steps are always written with `h`. With `/*h`, the text is valid, but has no addresses without the private key.
+//!
+//! @param text_out free it with btc_free(), `NULL` after an error
+//! @return
+//! - BTC_ERR_UNSUPPORTED_SCRIPT: there is a hardened step in `<0;1>` or behind it. Write a descriptor for each path then
+//! - BTC_ERR_INVALID_KEY: one of the hardened steps has no key (practically impossible), or without btc_ecc_start()
+LIBBTC_API btc_error btc_descriptor_to_text(const btc_descriptor* descriptor, char** text_out);
+
+//! Write a descriptor with its private keys. **Whoever has this text can spend everything.** For everything else than a
+//! backup, use btc_descriptor_to_text().
+//!
+//! Keys that are public in the descriptor stay public.
+//!
+//! @param text_out erase it with btc_mem_zero() and free it with btc_free(), `NULL` after an error
+//! @return BTC_ERR_NO_KEY: there is no private key at all
+LIBBTC_API btc_error btc_descriptor_to_private_text(const btc_descriptor* descriptor, char** text_out);
+
 LIBBTC_END_DECL
 
 #endif // __LIBBTC_DESCRIPTOR_H__
