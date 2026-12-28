@@ -522,7 +522,7 @@ ENDIF()
 # ---- fuzzing ----
 
 IF(WITH_FUZZ)
-    FOREACH(FUZZ_TARGET tx script address key taproot txbuilder)
+    FOREACH(FUZZ_TARGET tx script address key descriptor taproot txbuilder)
         LIBBTC_ADD_FUZZ_TARGET(${FUZZ_TARGET} btc)
     ENDFOREACH()
 ENDIF()

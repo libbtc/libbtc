@@ -1221,7 +1221,7 @@ static bool contains_private_key(const char* text)
     btc_key key;
     for (; *text; text++) {
         const size_t len = strspn(text, base58);
-        if (len >= 4 && strncmp(text + 1, "prv", 3) == 0)
+        if (len >= 107 && strncmp(text + 1, "prv", 3) == 0)
             return true;
         if (len == 52 || len == 51) {
             char wif[53] = {0};

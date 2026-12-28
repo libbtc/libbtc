@@ -88,7 +88,7 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_EXAMPLES=ON -DWITH_FUZZ=ON
-            tests: 16 # with the 9 fuzz targets, only the inputs in the repository
+            tests: 17 # with the 10 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -419,7 +419,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [tx, script, address, key, taproot, txbuilder, p2p, net, wallet]
+        target: [tx, script, address, key, descriptor, taproot, txbuilder, p2p, net, wallet]
         include: # adds the directory of the part to these targets, the core has none
           - target: p2p
             part: net/

@@ -224,6 +224,86 @@ keys = {
     "message-signature-no-key": b"\x0a" + bytes([31]) + b"\xff" * 64 + b"I agree",
 }
 
+# ---- descriptors, the first byte selects the network and the index. Some characters stand for a key, see
+#      fuzz_descriptor.c: $ xpub, % xprv, & public key, ! WIF, " x-only key, ~ uncompressed key, ^ address, = other xprv ----
+
+
+def descriptor(text, options=2):
+    return bytes([options]) + text.encode()
+
+
+DEEP_LEFT = '{' * 14 + 'pk(")' + ',pk(")}' * 14
+descriptors = {
+    "pk": descriptor("pk(&)"),
+    "pk-uncompressed": descriptor("pk(~)"),
+    "pkh-wif": descriptor("pkh(!)"),
+    "wpkh-account": descriptor("wpkh([d34db33f/84h/0h/0h]$/<0;1>/*)"),
+    "wpkh-regtest": descriptor("wpkh(%/84h/1h/0h/<0;1>/*)", 7),
+    "wpkh-uncompressed": descriptor("wpkh(~)"),
+    "sh-wpkh": descriptor("sh(wpkh(%/49'/0'/0'/0/*))"),
+    "sh-pk-uncompressed": descriptor("sh(pk(~))"),
+    "wsh-pkh": descriptor("wsh(pkh(=/*h))"),
+    "wsh-pk-uncompressed": descriptor("wsh(pk(~))"),
+    "wsh-wpkh": descriptor("wsh(wpkh(&))"),
+    "sh-wsh-sortedmulti": descriptor("sh(wsh(sortedmulti(2,%/0/*,&,=/<3;4>/*)))", 4),
+    "multi-3-keys": descriptor("multi(3,&,~,!)"),
+    "multi-4-keys": descriptor("multi(1,&,&,&,&)"),
+    "multi-threshold-0": descriptor("multi(0,&)"),
+    "multi-threshold-too-high": descriptor("multi(2,&)"),
+    "sh-multi-15-keys": descriptor("sh(multi(15" + ",&" * 15 + "))"),
+    "sh-multi-16-keys": descriptor("sh(multi(15" + ",&" * 16 + "))"),
+    "sh-multi-7-uncompressed": descriptor("sh(multi(1" + ",~" * 7 + "))"),
+    "sh-multi-8-uncompressed": descriptor("sh(multi(1" + ",~" * 8 + "))"),
+    "wsh-multi-16-keys": descriptor("wsh(multi(16" + ",%/1h/2/*" * 16 + "))"),
+    "wsh-multi-17-keys": descriptor("wsh(multi(16" + ",&" * 17 + "))"),
+    "tr-key": descriptor('tr([d34db33f/86h/0h/0h]=/0/*)'),
+    "tr-tree": descriptor('tr(",{pk(!),{pkh(%/1h/<2;3>/*),{multi_a(1,&,"),sortedmulti_a(2,$/*,=/*,!)}}})', 5),
+    "tr-multi-a-15-keys": descriptor('tr(",multi_a(15' + ',"' * 15 + "))"),
+    "tr-multi-a-16-keys": descriptor('tr(",multi_a(15' + ',"' * 16 + "))"),
+    "tr-deepest": descriptor('tr(",' + DEEP_LEFT + ")"),
+    "tr-too-deep": descriptor('tr(",{' + DEEP_LEFT + ',pk(")})'),
+    "tr-bracket-missing": descriptor('tr(",{pk("),{pk("),pk(")})'),
+    "tr-uncompressed": descriptor("tr(~)"),
+    "addr": descriptor("addr(^)"),
+    "addr-wrong": descriptor("addr(1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN3)"),
+    "raw": descriptor("raw(0014" + HASH160 + ")"),
+    "raw-longest": descriptor("raw(" + "6A" * 520 + ")"),
+    "raw-too-long": descriptor("raw(" + "6a" * 521 + ")"),
+    "raw-odd": descriptor("raw(6a6)"),
+    "raw-empty": descriptor("raw()"),
+    "origin-8-steps": descriptor("pk([d34db33f/1/2/3/4/5/6/7/8h]$)"),
+    "origin-9-steps": descriptor("pk([d34db33f/1/2/3/4/5/6/7/8/9]$)"),
+    "path-8-steps": descriptor("pk([d34db33f/1/2h]%/3h/4/<5;6>/7/8/*)", 6),
+    "path-9-steps": descriptor("pk([d34db33f/1/2h]%/3h/4/<5;6>/7/8/9/*)"),
+    "number-largest": descriptor("pk(%/2147483647h/2147483647)"),
+    "number-too-large": descriptor("pk(%/2147483648)"),
+    "number-with-zeros": descriptor("pk(%/0000000000001/*')"),
+    "choice-hardened": descriptor("pk(%/<0;1h>/*)"),
+    "choice-before-hardened": descriptor("pk(%/<0;1>/2h)"),
+    "choice-hardened-star": descriptor("pk(%/<0h;1>/*h)"),
+    "choice-same": descriptor("pk($/<1;01>)"),
+    "choice-3-values": descriptor("pk($/<0;1;2>)"),
+    "choice-twice": descriptor("pk($/<0;1>/<0;1>)"),
+    "choice-behind-hardened": descriptor("pk(%/1h/<0;1>/*)"),
+    "origin-and-hardened": descriptor("pk([d34db33f/5]%/1h/2)"),
+    "path-behind-star": descriptor("pk($/*/1)"),
+    "path-capital-h": descriptor("pk(%/1H)"),
+    "bracket-too-many": descriptor("pk(&))"),
+    "xpub-hardened": descriptor("pk($/1h)"),
+    "xpub-hardened-first-script": descriptor('tr(",{pk($/1h),pk(")})'),
+    "sortedmulti-other-order": descriptor("sortedmulti(1,~,!,$)"),
+    "sortedmulti-same-order": descriptor("sortedmulti(1,$,!,~)"),
+    "multi-other-order": descriptor("multi(1,~,!,$)"),
+    "wif-with-path": descriptor("pk(!/1)"),
+    "wrong-network": descriptor("wpkh(" + base58check(b"\xef" + bytes(31) + b"\1\1").decode() + ")"),
+    "miniscript": descriptor("wsh(and_v(v:pk(&),older(10)))"),
+    "musig": descriptor('tr(musig(&,&))'),
+    "checksum": descriptor("raw(deadbeef)#89f8spxm"),
+    "checksum-wrong": descriptor("raw(deadbeef)#89f8spxq"),
+    "not-ascii": descriptor("pk(é)"),
+    "empty": descriptor(""),
+}
+
 # ---- script trees ----
 
 
@@ -521,8 +601,8 @@ def write(directory, seeds):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees),
-            ("txbuilder", builder_calls)]
+    core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("descriptor", descriptors),
+            ("taproot", trees), ("txbuilder", builder_calls)]
     net = [("p2p", messages), ("net", streams)]
     wallet = [("wallet", wallets)]
     for part, targets in [("", core), ("net", net), ("wallet", wallet)]:

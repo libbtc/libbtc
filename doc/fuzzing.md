@@ -22,6 +22,7 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_script` | A script | |
 | `fuzz_address` | An address as text, and binary data that gets encoded | |
 | `fuzz_key` | Extended keys, WIF, derivation paths, public keys, ECDSA and Schnorr signatures, signed messages, seed words, key tweaking for Taproot. The first byte selects the test | |
+| `fuzz_descriptor` | An output descriptor without its checksum. Some characters stand for a key, for example `$` for an xpub. The first byte selects the network and the index | |
 | `fuzz_taproot` | A Taproot script tree, as a list of scripts with their depths. The same bytes are also used as a control block | |
 | `fuzz_txbuilder` | A list of calls of the transaction builder: inputs, outputs, change, keys and limits | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
@@ -51,13 +52,15 @@ What is the right result for an input nobody has seen before? There are three wa
 |---|---|
 | **Round trip:** convert there and back | A parsed transaction has to be serialized to exactly the same bytes. A decoded address has to be encoded to the same text |
 | **Two ways to the same result** | A child key derived from the private key and one derived from the public key have to fit together. A public key recovered from a signature has to verify it |
-| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_taproot` calculates the Merkle root from the root to the leaves, the library does it from the leaves to the root. `fuzz_script` contains the classification of scripts again, as a comparison of bytes. `fuzz_key` reads seed words again, with one byte for each bit. `fuzz_txbuilder` adds up the amounts and measures the signed transaction |
+| **A second implementation** | `fuzz_tx` contains the signature hashes again, written directly from BIP143, BIP341, BIP342 and the original rules. `fuzz_taproot` calculates the Merkle root from the root to the leaves, the library does it from the leaves to the root. `fuzz_script` contains the classification of scripts again, as a comparison of bytes. `fuzz_key` reads seed words again, with one byte for each bit. `fuzz_descriptor` contains the rules of the BIPs again, as a recursive parser that writes the scripts directly from the input. `fuzz_txbuilder` adds up the amounts and measures the signed transaction |
 
 The second implementations are slower or simpler than the ones in the library, and share no code with them where it matters. They will be most useful when the library gets faster versions of these functions: the fuzzers compare the new code with them for millions of transactions.
 
 ### Checksums
 
 An address ends with a checksum. The chance to guess it is 1 to 4 billion, so a fuzzer that only changes the text of an address would never get behind this check. Therefore `fuzz_address` and `fuzz_key` also use the input as *data*, add the right checksum, and pass on the result. This is how an extended key with an invalid public key gets tested.
+
+A descriptor has a checksum of its own, and the keys in it have one too, or are points on the curve. `fuzz_descriptor` adds the first one, and replaces single characters by keys. So the fuzzer only has to find the structure, and the inputs stay short.
 
 `fuzz_p2p` ignores the checksum in the message header for the same reason.
 
@@ -78,18 +81,18 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 582 files with 119 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 715 files with 124 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 582 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 715 unusual inputs.
 
 Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 
 ## In CI
 
 * The job with ASan and UBSan runs the regression tests.
-* Nine jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
+* Ten jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
 
 If a job fails, the input is attached to it as an artifact.
 
@@ -164,6 +167,8 @@ The first version of `fuzz_net` missed three mistakes in a replay. A crash would
 
 The tests for seed words in `fuzz_key` were checked with 64 mistakes in `bip39.c`. The seeds alone find 50 of them in a replay. Two of the others make no difference, and the rest is in functions that the target doesn't call, or only shows with a buffer that is too small or with a leak check. The unit tests find all 62 that make a difference.
 
+`fuzz_descriptor` was checked with 202 mistakes in `descriptor.c`. The first version only compared the library with itself: the scripts of a descriptor with those of the text that it writes. The seeds found just 69 of the mistakes, because a hardened step that gets lost while reading is also lost in the written text. With the second implementation and some more seeds, the corpus finds 134. The unit tests find 189, and none of the other 13 changes a result: six of them don't erase a secret, and the rest makes no difference.
+
 `fuzz_wallet` was tested in the same way, with 14 mistakes in `logdb.c`, `store_logdb.c` and `wallet.c`. The first version found only 5 of them in a replay, because it didn't know that the wallet has to refuse a file. The corpus finds all of them now. libFuzzer got only two of the seeds and 25 seconds, two times:
 
 | Mistake | libFuzzer |
@@ -193,6 +198,7 @@ Three more were left out, because they have no effect that the target could see.
 | macOS arm64, `fuzz_net` after the network client was rewritten, 3 processes for 500 seconds | 17.8 million | none |
 | Linux x86_64, `fuzz_net` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 1.5 million | none |
 | macOS arm64, `fuzz_txbuilder`, standalone driver, 46,000 of the runs with ASan and UBSan | 0.3 million | none |
+| macOS arm64, `fuzz_descriptor`, libFuzzer with ASan and UBSan, 8 processes for 55 seconds | 3.7 million | none |
 | macOS arm64, `fuzz_wallet`, libFuzzer with ASan and UBSan, 6 processes for 500 seconds | 0.2 million | see below |
 | Linux x86_64, `fuzz_wallet` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 10,000 | none |
 
