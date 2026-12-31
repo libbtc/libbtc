@@ -411,4 +411,30 @@ void test_scan_timeout(void)
     u_assert_int_eq(is_connected(&w, other), true);
     u_assert_int_eq((int)w.done + w.wrong, 0);
     world_stop(&w);
+
+    /* the only node has fewer blocks than it could take. Nobody waits for them, so it has the two minutes */
+    world_start(&w, PER_NODE - 1);
+    add_node(&w);
+    u_assert_int_eq(w.request_count[slow], PER_NODE - 1);
+    timer(&w, slow, 17);
+    timer(&w, slow, 119);
+    u_assert_int_eq(is_connected(&w, slow), true);
+    timer(&w, slow, 123);
+    u_assert_int_eq((w.node[slow]->state & NODE_TIMEOUT) != 0 && !is_connected(&w, slow), true);
+    world_stop(&w);
+
+    /* the same with a second node that has enough to do: it couldn't take the block */
+    world_start(&w, 2 * PER_NODE);
+    add_node(&w);
+    add_node(&w);
+    for (int i = 0; i < PER_NODE - 1; i++)
+        answer(&w, slow, 0, true);
+    u_assert_int_eq(w.request_count[slow], 1);
+    u_assert_int_eq(w.request_count[fast], PER_NODE);
+    timer(&w, slow, 17);
+    timer(&w, slow, 119);
+    u_assert_int_eq(is_connected(&w, slow) && is_connected(&w, fast), true);
+    u_assert_int_eq((int)w.done, PER_NODE - 1);
+    u_assert_int_eq(w.wrong, 0);
+    world_stop(&w);
 }
