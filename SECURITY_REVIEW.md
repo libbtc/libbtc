@@ -93,7 +93,7 @@ The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document
 
 ### 0.7 Fuzz targets
 
-Ten libFuzzer targets cover transactions, scripts, addresses, keys, descriptors, Taproot, the transaction builder, the P2P message parsers (`protocol.c`), the network client (`net.c`, `netspv.c`, `headersdb_file.c`) and the file of the wallet (`logdb.c`, `store_logdb.c`, `wallet.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. (The transaction builder and descriptors came later, and only had a short run.) To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). Not covered are the functions that download single blocks or many of them (`netblock.c`, `blockscan.c`).
+Thirteen libFuzzer targets cover transactions, scripts, addresses, keys, descriptors, Taproot, the transaction builder, the P2P message parsers (`protocol.c`), the network client (`net.c`, `netspv.c`, `headersdb_file.c`), the download of blocks (`netblock.c`, `blockscan.c`) and the file of the wallet (`logdb.c`, `store_logdb.c`, `wallet.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. (The transaction builder, descriptors and the three targets for the download of blocks came later, and only had short runs.) To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md).
 
 ### 0.8 The network client
 

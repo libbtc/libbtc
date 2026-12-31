@@ -471,6 +471,226 @@ streams = {
 }
 
 
+# ---- blocks as a peer sends them, see fuzz_block.c ----
+
+SEGWIT = 1503626400  # from this time on, a block needs its witnesses
+COMMITMENT = h("6a24aa21a9ed") + bytes(32)  # fuzz_block.c replaces the zeros by the hash of the witnesses
+RESERVED = [[bytes(32)]]  # the witness of a coinbase with a commitment
+OTHER_TX = tx([txin(index=7)], [txout(P2WPKH, 2000)], locktime=3)
+TX_PAIR = [tx([txin(index=2)], [txout(P2SH)]), tx([txin(index=3)], [txout(P2WSH)])]
+
+
+def coinbase(script=h("03a0bb0d"), outputs=(txout(P2PKH, 5000000000),), witness=None):
+    return tx([bytes(32) + struct.pack("<I", 0xffffffff) + varint(len(script)) + script + struct.pack("<I", 0xffffffff)],
+              outputs, witness)
+
+
+def block(txs, timestamp=SEGWIT, version=4, root=bytes(32)):
+    return struct.pack("<i", version) + bytes(32) + root + struct.pack("<III", timestamp, 0x207fffff, 0) + \
+        varint(len(txs)) + b"".join(txs)
+
+
+COMMITTED = coinbase(outputs=[txout(P2PKH), txout(COMMITMENT, 0)], witness=RESERVED)
+blocks = {
+    "genesis": HEADER + varint(1) + GENESIS_TX,
+    "one-transaction": block([coinbase()]),
+    "four-transactions": block([coinbase(), BIP143_TX, OTHER_TX, tx([txin()], [txout(P2TR)])]),
+    "witnesses": block([COMMITTED, WITNESS_TX, BIP143_TX]),
+    "commitment-only": block([COMMITTED, BIP143_TX]),
+    "two-commitments": block([coinbase(outputs=[txout(h("6a24aa21a9ed") + b"\1" * 32, 0), txout(COMMITMENT + b"\0", 0)],
+                                       witness=RESERVED), WITNESS_TX]),
+    "wrong-commitment": block([coinbase(outputs=[txout(h("6a24aa21a9ed") + b"\1" * 32, 0)], witness=RESERVED), WITNESS_TX]),
+    "commitment-too-short": block([coinbase(outputs=[txout(COMMITMENT[:-1], 0)], witness=RESERVED), WITNESS_TX]),
+    "witness-without-commitment": block([coinbase(), WITNESS_TX]),
+    "without-witnesses": block([coinbase(outputs=[txout(COMMITMENT, 0)]), BIP143_TX]),  # they were removed
+    "without-witnesses-old": block([coinbase(outputs=[txout(COMMITMENT, 0)]), BIP143_TX], SEGWIT - 1),
+    "reserved-value-missing": block([coinbase(outputs=[txout(COMMITMENT, 0)]), WITNESS_TX]),
+    "reserved-value-too-short": block([coinbase(outputs=[txout(COMMITMENT, 0)], witness=[[bytes(31)]]), WITNESS_TX]),
+    "reserved-value-too-long": block([coinbase(outputs=[txout(COMMITMENT, 0)], witness=[[bytes(33)]]), WITNESS_TX]),
+    "two-reserved-values": block([coinbase(outputs=[txout(COMMITMENT, 0)], witness=[[bytes(32), bytes(32)]]), WITNESS_TX]),
+    "two-coinbases": block([coinbase(), coinbase(h("03a1bb0d"))]),
+    "no-coinbase": block([BIP143_TX, OTHER_TX]),
+    "coinbase-with-two-inputs": block([tx([bytes(32) + h("ffffffff0151ffffffff"), txin()], [txout(P2PKH)])]),
+    "no-transactions": block([]),
+    "wrong-merkle-root": block([coinbase(), BIP143_TX], root=b"\1" * 32),
+    "six-transactions": block([coinbase(), BIP143_TX, OTHER_TX, tx([txin()], [txout(P2TR)])] + TX_PAIR),
+    "equal-neighbours": block([coinbase(), BIP143_TX, OTHER_TX, OTHER_TX]),  # the same root as without the last one
+    "equal-neighbours-above": block([coinbase(), BIP143_TX, OTHER_TX, tx([txin()], [txout(P2TR)])] + TX_PAIR + TX_PAIR),
+    "additional-byte": block([coinbase(), BIP143_TX]) + b"\0",
+    "cut": block([coinbase(), BIP143_TX])[:-1],
+    "only-header": block([coinbase()])[:80],
+    "long-count": block([coinbase()])[:80] + h("fd0100") + coinbase(),  # 1, written with 3 bytes
+    "transaction-without-outputs": block([coinbase(), tx([txin()], [])]),  # the library may accept or refuse it
+    "smallest-transaction": block([tx([bytes(32) + h("ffffffff00ffffffff")], [txout(b"", 0)])]),  # 60 bytes
+    "height-1": block([coinbase(h("51"))], version=2),
+    "height-16": block([coinbase(h("60ff"))], version=2),
+    "height-opcode-before-1": block([coinbase(h("50ff"))], version=2),
+    "height-opcode-after-16": block([coinbase(h("61ff"))], version=2),
+    "height-17": block([coinbase(h("0111"))], version=2),
+    "height-4-bytes": block([coinbase(h("04ffffff7f00"))], version=2),
+    "height-negative": block([coinbase(h("03a0bb8d"))], version=2),
+    "height-5-bytes": block([coinbase(h("050102030405"))], version=2),
+    "height-cut": block([coinbase(h("03a0bb"))], version=2),
+    "height-zero": block([coinbase(h("00a0bb0d"))], version=2),
+    "height-old-version": block([coinbase()], version=1),
+    "height-empty-script": block([coinbase(b"")], version=2),
+}
+
+# ---- what the peers of a block scanner or of a block fetcher do: steps of 4 bytes, see fuzz_peers.h ----
+
+ADD, HELLO, ANSWER, BLOCK, HEADERS, WAIT, CLOSE, OTHER = range(8)  # enum step_kind
+RIGHT, STRIPPED, CHANGED, CUT, FORGED = range(5)  # enum form
+PONG, PING, BLOCK_MESSAGE, HEADERS_MESSAGE, INV, VERSION, VERACK = range(7)  # some of the messages of STEP_OTHER
+
+
+def step(kind, peer=0, a=0, b=0, form=RIGHT, position=None):
+    if position is not None:
+        b = position & 0xff
+    return bytes([kind | form << 3 | (position or 0) >> 8 << 6, peer, a, b])
+
+
+def peers(count):
+    return b"".join(step(ADD) for _ in range(count)) + b"".join(step(HELLO, peer) for peer in range(count))
+
+
+# 90 equal bytes are a valid version message if the byte is small. An odd one says that the peer has all blocks
+HANDSHAKE = step(OTHER, 0, VERSION + 7 * 8, 1) + step(OTHER, 0, VERACK)
+
+
+def answers(count, rounds, first=0, **args):
+    """each peer answers its oldest request, again and again"""
+    return b"".join(step(ANSWER, peer, **args) for _ in range(rounds) for peer in range(first, count))
+
+
+def scan(count, steps, stop_at=255):
+    return bytes([count - 1, stop_at]) + steps
+
+
+# The scanner asks up to four peers for four blocks each: the first peer gets the blocks 0 to 3, the next one 4 to 7.
+# A request is two messages, for the block and a ping, so the ping of the first block is request 1.
+# The blocks 1, 4 and 7 are old ones with witnesses, 10 and 13 are new ones, see build_chain in fuzz_peers.h
+scans = {
+    "honest": scan(40, peers(4) + answers(4, 24)),
+    "one-peer": scan(10, peers(1) + answers(1, 20)),
+    "one-block": scan(1, peers(2) + answers(2, 2)),
+    "ten-peers": scan(40, peers(10) + answers(10, 9)),
+    "stopped": scan(40, peers(4) + answers(4, 6), stop_at=5),
+    "stopped-at-the-end": scan(4, peers(1) + answers(1, 8), stop_at=3),
+    "not-found": scan(1, peers(3) + b"".join(step(ANSWER, peer, 1) for peer in range(3))),
+    "not-found-by-two": scan(1, peers(3) + step(ANSWER, 0, 1) + step(ANSWER, 1, 1) + answers(3, 2, first=2)),
+    "not-found-later": scan(20, peers(4) + answers(4, 8, first=1) + step(ANSWER, 0, 7) + step(ANSWER, 1, 1) + step(ADD) +
+                            step(HELLO, 4) + step(ANSWER, 4, 1) + step(ADD) + step(HELLO, 5) + step(ANSWER, 5, 1)),
+    # Two peers don't have block 0. Then all blocks up to 15 arrive, and one peer doesn't have block 16, which is kept
+    # at the same place as block 0 was. The pings of the blocks 0 and 16 are the requests 1, 8 and 9 at that time
+    "not-found-for-another-block": scan(40, peers(4) + step(ANSWER, 0, 1) + step(ANSWER, 1, 0) + step(ANSWER, 1, 8) +
+                                        b"".join(step(BLOCK, 2, b) for b in range(16)) + step(ANSWER, 2, 9)),
+    "pong-after-the-block": scan(2, peers(1) + step(ANSWER, 0, 0) + step(ANSWER, 0, 0) + answers(1, 2)),
+    "pong-of-another-peer": scan(1, peers(2) + step(OTHER, 1, PONG + 8) + step(OTHER, 0, PONG + 8, 7) + answers(1, 2)),
+    "not-requested": scan(16, peers(2) + b"".join(step(BLOCK, 1, b) for b in range(16))),
+    "last-block-first": scan(16, peers(1) + b"".join(step(BLOCK, 0, b) for b in reversed(range(16)))),
+    "too-early": scan(40, peers(1) + step(BLOCK, 0, 16) + step(BLOCK, 0, 39) + answers(1, 8) + step(BLOCK, 0, 16)),
+    "not-in-the-list": scan(5, peers(1) + step(BLOCK, 0, 5) + step(BLOCK, 0, 30) + answers(1, 10)),
+    "block-again": scan(8, peers(2) + step(BLOCK, 1, 0) + step(BLOCK, 1, 0) + step(BLOCK, 0, 1) + step(BLOCK, 1, 1) + answers(2, 9)),
+    "block-again-before-its-turn": scan(8, peers(2) + step(BLOCK, 1, 2) + step(BLOCK, 0, 2) + step(BLOCK, 1, 2) + answers(2, 9)),
+    "without-witnesses": scan(16, peers(2) + step(BLOCK, 0, 1, form=STRIPPED) + step(BLOCK, 0, 0) + step(BLOCK, 1, 10, form=STRIPPED)),
+    "wrong-witness": scan(16, peers(2) + step(BLOCK, 0, 13, form=CHANGED, position=535) + step(BLOCK, 1, 1, form=CHANGED, position=257)),
+    "wrong-reserved-value": scan(16, peers(1) + step(BLOCK, 0, 10, form=CHANGED, position=150)),
+    "wrong-transaction": scan(16, peers(2) + step(ANSWER, 0, form=CHANGED, position=10) + step(ANSWER, 1, form=CHANGED, position=0)),
+    "cut-block": scan(16, peers(3) + step(ANSWER, 0, form=CUT, position=0) + step(ANSWER, 1, form=CUT, position=1) +
+                      step(ANSWER, 2, 2, form=CUT, position=200)),
+    "short-block": scan(4, peers(1) + step(OTHER, 0, BLOCK_MESSAGE + 4 * 8)),
+    "timeout": scan(8, peers(2) + step(WAIT, a=120) + step(ANSWER, 1) + step(WAIT, a=121) + step(ADD) + step(HELLO, 2) + answers(3, 9, first=2)),
+    "others-wait": scan(40, peers(4) + answers(4, 8, first=1) + step(WAIT, a=15) + step(WAIT, a=16) + answers(4, 8, first=1)),
+    "others-wait-again": scan(40, peers(4) + answers(4, 8, first=1) + step(WAIT, a=16) + step(WAIT, a=30) + step(WAIT, a=31) +
+                              answers(4, 8, first=2) + step(WAIT, a=60) + step(WAIT, a=61)),
+    "nobody-else": scan(4, peers(1) + step(WAIT, a=119)),
+    "peer-leaves": scan(16, peers(3) + step(CLOSE, 0) + answers(3, 8, first=1) + step(CLOSE, 1) + step(CLOSE, 2)),
+    "no-handshake": scan(4, step(ADD) + step(ADD) + step(BLOCK, 0, 0) + step(OTHER, 1, VERACK) + step(HELLO, 0) + step(BLOCK, 1, 0)),
+    "handshake-of-equal-bytes": scan(4, step(ADD) + HANDSHAKE + answers(1, 8)),
+    "not-all-blocks": scan(4, step(ADD) + step(OTHER, 0, VERSION + 7 * 8, 2) + step(OTHER, 0, VERACK)),
+    "short-wait": scan(4, peers(2) + step(WAIT, a=14) + answers(2, 4)),  # each peer could take the blocks of the other
+    "handshake-again": scan(4, peers(1) + step(HELLO, 0) + answers(1, 8)),
+    "other-messages": scan(4, peers(1) + b"".join(step(OTHER, 0, which + 8 * size, 3) for which in range(8) for size in (1, 5, 6)) + answers(1, 8)),
+    "headers": scan(4, peers(1) + step(HEADERS, 0, 0, 11) + step(HEADERS, 0, 3, form=STRIPPED) + answers(1, 8)),
+    "block-of-another-chain": scan(4, peers(1) + step(BLOCK, 0, 0, form=FORGED) + step(ANSWER, 0, form=FORGED) + answers(1, 8)),
+    "no-peers": scan(40, step(HELLO) + step(ANSWER) + step(WAIT, a=200)),
+}
+
+
+def fetch(want, steps, first=None, last=None):
+    """by height between the blocks first and last, or by hash without them"""
+    return bytes([first is not None, want, first or 0, last or 0]) + steps
+
+
+# The fetcher asks one peer at a time. A request is two messages, for the block or the headers and a ping. With byte 3,
+# a peer sends up to 12 headers. From block 5 to block 35, that is three messages: 6 to 17, 18 to 29, and 30 to 39
+ALL_HEADERS_OF_5_TO_35 = b"".join(step(ANSWER, 0, which, 11) for which in range(3))
+fetches = {
+    "by-hash": fetch(20, peers(1) + answers(1, 2)),
+    "by-height": fetch(20, peers(1) + ALL_HEADERS_OF_5_TO_35 + step(ANSWER, 0, 3), 5, 35),
+    "at-the-first-checkpoint": fetch(5, peers(1) + answers(1, 2), 5, 35),
+    "at-the-second-checkpoint": fetch(35, peers(1) + answers(1, 2), 5, 35),
+    "between-neighbours": fetch(6, peers(1) + answers(1, 2), 5, 6),
+    "after-the-second-checkpoint": fetch(36, b"", 5, 35),
+    "before-the-first-checkpoint": fetch(4, b"", 5, 35),
+    "last-block": fetch(38, peers(1) + answers(1, 4, b=11), 30, 39),
+    "one-header-per-message": fetch(20, peers(1) + answers(1, 64), 5, 35),
+    "more-headers-than-necessary": fetch(7, peers(1) + answers(1, 4, b=11), 5, 8),
+    "block-before-the-headers": fetch(20, peers(1) + step(BLOCK, 0, 20) + ALL_HEADERS_OF_5_TO_35 + step(ANSWER, 0, 3), 5, 35),
+    "block-without-request": fetch(20, peers(2) + step(BLOCK, 1, 20) + step(BLOCK, 0, 21) + step(BLOCK, 0, 20, form=FORGED) +
+                                   step(BLOCK, 0, 20)),
+    # the headers have passed the block, but not the second checkpoint: nobody knows yet if they are right
+    "block-between-the-headers": fetch(20, peers(1) + ALL_HEADERS_OF_5_TO_35[:8] + step(BLOCK, 0, 20) + ALL_HEADERS_OF_5_TO_35[8:] +
+                                       step(ANSWER, 0, 3), 5, 35),
+    "block-of-another-chain-between-the-headers": fetch(20, peers(2) + step(ANSWER, 0, 0, 11) + step(ANSWER, 0, 1, 1) +
+                                                        step(ANSWER, 0, 2, 11, form=FORGED) + step(BLOCK, 0, 20, form=FORGED) +
+                                                        step(ANSWER, 0, 3, 11, form=FORGED) + answers(2, 8, first=1, b=11), 5, 35),
+    # a position changes one bit: 47 is in the first header of twelve, 447 in the sixth, and 445 in the sixth of ten
+    "wrong-first-header": fetch(20, peers(2) + step(ANSWER, 0, form=CHANGED, position=47) + answers(2, 8, first=1, b=11), 5, 35),
+    "wrong-header-in-the-middle": fetch(20, peers(1) + step(ANSWER, 0, form=CHANGED, position=447), 5, 35),
+    # 231 is in the third header of the second message, which is the one of block 20. The peer goes on after it
+    "wrong-header-of-the-block": fetch(20, peers(2) + step(ANSWER, 0, 0, 11) + step(ANSWER, 0, 1, form=CHANGED, position=231) +
+                                       step(ANSWER, 0, 2, 11) + step(ANSWER, 0, 3, 11) + answers(2, 8, first=1, b=11), 5, 35),
+    "wrong-last-header": fetch(20, peers(2) + ALL_HEADERS_OF_5_TO_35[:8] + step(ANSWER, 0, 2, form=CHANGED, position=445) +
+                               answers(2, 8, first=1, b=11), 5, 35),
+    "other-chain": fetch(20, peers(2) + b"".join(step(ANSWER, 0, which, 11, form=FORGED) for which in range(3)) +
+                         answers(2, 8, first=1, b=11), 5, 35),
+    "other-chain-after-some": fetch(20, peers(2) + step(ANSWER, 0, 0, 11) + step(ANSWER, 0, 1, 11, form=FORGED) +
+                                    step(ANSWER, 0, 2, 11, form=FORGED) + answers(2, 8, first=1, b=11), 5, 35),
+    "other-chain-without-request": fetch(20, peers(1) + step(HEADERS, 0, 6, 11, form=FORGED) + step(HEADERS, 0, 18, 11, form=FORGED), 5, 35),
+    "headers-with-a-gap": fetch(20, peers(1) + step(ANSWER, 0, b=2) + step(HEADERS, 0, 12, 3), 5, 35),
+    "headers-again": fetch(20, peers(1) + step(ANSWER, 0, b=2) + step(HEADERS, 0, 6, 2), 5, 35),
+    "headers-of-another-peer": fetch(20, peers(2) + step(HEADERS, 1, 6, 11) + ALL_HEADERS_OF_5_TO_35 + step(ANSWER, 0, 3), 5, 35),
+    "headers-without-request": fetch(20, peers(1) + step(HEADERS, 0, 21, 3) + answers(1, 2)),
+    "headers-after-the-second-checkpoint": fetch(20, peers(1) + ALL_HEADERS_OF_5_TO_35 + step(HEADERS, 0, 36, 3) +
+                                                 step(ANSWER, 0, 3), 5, 35),
+    "cut-headers": fetch(20, peers(3) + step(ANSWER, 0, form=CUT, position=0) + step(ANSWER, 1, form=CUT, position=81) +
+                         step(ANSWER, 2, form=CUT, position=82), 5, 35),
+    "no-headers": fetch(20, peers(3) + b"".join(step(ANSWER, peer, form=STRIPPED) for peer in range(3)), 5, 35),
+    "no-headers-after-some": fetch(20, peers(2) + step(ANSWER, 0, b=3) + step(HEADERS, 0, form=STRIPPED) +
+                                   answers(2, 8, first=1, b=11), 5, 35),
+    "not-found": fetch(20, peers(3) + b"".join(step(ANSWER, peer, 1) for peer in range(3))),
+    "not-found-by-two": fetch(20, peers(3) + step(ANSWER, 0, 1) + step(ANSWER, 1, 1) + answers(3, 2, first=2)),
+    "pong-after-the-headers": fetch(20, peers(1) + step(ANSWER, 0, b=3) + step(ANSWER, 0) + answers(1, 8, b=11), 5, 35),
+    "pong-of-another-peer": fetch(20, peers(2) + step(OTHER, 1, PONG + 8) + step(OTHER, 0, PONG + 8, 7) + answers(1, 2)),
+    "without-witnesses": fetch(10, peers(2) + step(ANSWER, 0, form=STRIPPED) + answers(2, 2, first=1)),
+    "without-witnesses-old": fetch(4, peers(1) + step(ANSWER, 0, form=STRIPPED)),
+    "wrong-witness": fetch(13, peers(2) + step(ANSWER, 0, form=CHANGED, position=535) + answers(2, 2, first=1)),
+    "wrong-transaction": fetch(13, peers(2) + step(ANSWER, 0, form=CHANGED, position=10) + answers(2, 2, first=1)),
+    "cut-block": fetch(13, peers(2) + step(ANSWER, 0, form=CUT, position=300) + answers(2, 2, first=1)),
+    "short-block": fetch(13, peers(1) + step(OTHER, 0, BLOCK_MESSAGE + 4 * 8)),
+    "timeout": fetch(20, peers(2) + step(WAIT, a=120) + step(WAIT, a=121) + answers(2, 2, first=1)),
+    "timeout-of-headers": fetch(20, peers(2) + step(ANSWER, 0, b=3) + step(WAIT, a=200) + answers(2, 8, first=1, b=11), 5, 35),
+    "peer-leaves": fetch(20, peers(2) + step(ANSWER, 0, b=7) + step(CLOSE, 0) + answers(2, 8, first=1, b=11), 5, 35),
+    "all-peers-leave": fetch(20, peers(2) + step(CLOSE, 0) + step(CLOSE, 1) + step(ADD) + step(HELLO, 2)),
+    "no-handshake": fetch(20, step(ADD) + step(ADD) + step(BLOCK, 0, 20) + step(HEADERS, 0, 0, 3) + step(OTHER, 1, VERACK) + step(HELLO, 0)),
+    "handshake-of-equal-bytes": fetch(20, step(ADD) + HANDSHAKE + answers(1, 2)),
+    "not-all-blocks": fetch(20, step(ADD) + step(OTHER, 0, VERSION + 7 * 8, 2) + step(OTHER, 0, VERACK)),
+    "more-peers-than-necessary": fetch(20, peers(6) + step(BLOCK, 4, 20) + step(CLOSE, 0) + answers(6, 2, first=1)),
+    "other-messages": fetch(20, peers(1) + b"".join(step(OTHER, 0, which + 8 * size, 3) for which in range(8) for size in (1, 5, 6)), 5, 35),
+    "no-peers": fetch(20, step(ANSWER) + step(WAIT, a=200), 5, 35),
+}
+
 # ---- transaction builder: a list of calls, see fuzz_txbuilder.c ----
 
 
@@ -616,7 +836,7 @@ def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("descriptor", descriptors),
             ("taproot", trees), ("txbuilder", builder_calls)]
-    net = [("p2p", messages), ("net", streams)]
+    net = [("p2p", messages), ("net", streams), ("block", blocks), ("scan", scans), ("fetch", fetches)]
     wallet = [("wallet", wallets)]
     for part, targets in [("", core), ("net", net), ("wallet", wallet)]:
         out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, part, "fuzz", "corpus")

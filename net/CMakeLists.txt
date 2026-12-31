@@ -45,8 +45,9 @@ IF(WITH_TOOLS)
 ENDIF()
 
 IF(WITH_FUZZ)
-    LIBBTC_ADD_FUZZ_TARGET(p2p btc_net)
-    LIBBTC_ADD_FUZZ_TARGET(net btc_net)
+    FOREACH(FUZZ_TARGET p2p net block scan fetch)
+        LIBBTC_ADD_FUZZ_TARGET(${FUZZ_TARGET} btc_net)
+    ENDFOREACH()
 ENDIF()
 
 IF(USE_TESTS)

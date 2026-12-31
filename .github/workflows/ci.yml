@@ -88,7 +88,7 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_EXAMPLES=ON -DWITH_FUZZ=ON
-            tests: 17 # with the 10 fuzz targets, only the inputs in the repository
+            tests: 20 # with the 13 fuzz targets, only the inputs in the repository
 
           # two jobs, because all of it at the same time takes more than 25 minutes
           - name: Linux, valgrind, unit tests
@@ -445,11 +445,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [tx, script, address, key, descriptor, taproot, txbuilder, p2p, net, wallet]
+        target: [tx, script, address, key, descriptor, taproot, txbuilder, p2p, net, block, scan, fetch, wallet]
         include: # adds the directory of the part to these targets, the core has none
           - target: p2p
             part: net/
           - target: net
+            part: net/
+          - target: block
+            part: net/
+          - target: scan
+            part: net/
+          - target: fetch
             part: net/
           - target: wallet
             part: wallet/
