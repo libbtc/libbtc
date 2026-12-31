@@ -579,11 +579,12 @@ void test_net_send_errors(void)
 
 /* ======== nodes with a socket ======== */
 
-/* runs the loop until condition is true, returns false if that doesn't happen within 30 seconds */
+/* runs the loop until condition is true, or for 60 seconds. With valgrind next to other jobs, test_net_unread_answers
+   needs more than 30 */
 #define RUN_UNTIL(base, condition)                         \
     do {                                                   \
         const time_t start_ = time(NULL);                  \
-        while (!(condition) && time(NULL) - start_ < 30) { \
+        while (!(condition) && time(NULL) - start_ < 60) { \
             const struct timeval tick_ = {0, 10000};       \
             event_base_loopexit((base), &tick_);           \
             event_base_dispatch(base);                     \
