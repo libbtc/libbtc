@@ -74,8 +74,8 @@ static void finish(btc_block_scanner* scanner, enum btc_scan_result result)
 /* REQUESTS */
 /* =================================== */
 
-/* the node with the fewest requests, NULL if none can take another one */
-static btc_node* choose_node(const btc_block_scanner* scanner)
+/* the node with the fewest requests, NULL if none can take another one. except is never chosen, it can be NULL */
+static btc_node* choose_node(const btc_block_scanner* scanner, const btc_node* except)
 {
     btc_node* best = NULL;
     int best_requests = MAX_REQUESTS_PER_NODE;
@@ -83,7 +83,7 @@ static btc_node* choose_node(const btc_block_scanner* scanner)
     for (size_t i = 0; i < nodes->len; i++) {
         btc_node* node = vector_idx(nodes, i);
         int requests = 0;
-        if (!node_is_ready(node))
+        if (node == except || !node_is_ready(node))
             continue;
         for (int j = 0; j < WINDOW_SIZE; j++)
             requests += scanner->window[j].node == node;
@@ -102,7 +102,7 @@ static void request_blocks(btc_block_scanner* scanner)
         scan_slot* slot = slot_at(scanner, position);
         if (slot->node || slot->block)
             continue;
-        btc_node* node = choose_node(scanner);
+        btc_node* node = choose_node(scanner, NULL);
         if (!node)
             return;
         slot->node = node;
@@ -130,8 +130,11 @@ static void check_timeout(btc_block_scanner* scanner, btc_node* node, uint64_t n
         }
         all_requested = all_requested && (slot->node || slot->block);
     }
+    /* The others only wait if one of them could take another block. The node itself doesn't count: it can have
+       less than it could take, and still be the only one */
     const scan_slot* slot = slot_at(scanner, scanner->next);
-    if (all_requested && slot->node == node && slot->time + scanner->stall_time < now && choose_node(scanner)) {
+    const bool is_late = slot->node == node && slot->time + scanner->stall_time < now;
+    if (all_requested && is_late && choose_node(scanner, node)) {
         scanner->stall_time = 2 * scanner->stall_time < MAX_RESPONSE_TIME_S ? 2 * scanner->stall_time : MAX_RESPONSE_TIME_S;
         replace_node(scanner, node, NODE_ERRORED | NODE_TIMEOUT, "the others wait for its block");
     }
