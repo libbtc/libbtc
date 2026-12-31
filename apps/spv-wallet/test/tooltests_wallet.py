@@ -171,7 +171,10 @@ def replace_keys(file, other, everything):
         return
     change_sqlite(file, ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'descriptor') WHERE key = 'descriptor'"], other)
     if everything:
+        # the trigger has to be there again, a file without it is refused
+        trigger = "CREATE TRIGGER secrets_delete BEFORE DELETE ON secrets BEGIN SELECT RAISE(ABORT, 'a key is never deleted'); END"
         change_sqlite(file, ["DROP TRIGGER main.secrets_delete", "DELETE FROM main.secrets", "INSERT INTO main.secrets SELECT * FROM other.secrets"], other)
+        change_sqlite(file, [trigger])
 
 
 def use_known_keys(file):
@@ -181,8 +184,10 @@ def use_known_keys(file):
         commits[0] = [(logdb.WALLET, commits[0][0][1][:40] + KNOWN_PUBLIC.encode()), (logdb.SECRET, commits[0][1][1][:2] + KNOWN_PRIVATE.encode())]
         logdb.write(file, commits)
     else:
+        # the trigger has to be there again, a file without it is refused
+        trigger = "CREATE TRIGGER secrets_update BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'a key never changes'); END"
         change_sqlite(file, ["DROP TRIGGER secrets_update", "UPDATE secrets SET value = '%s'" % KNOWN_PRIVATE,
-                             "UPDATE meta SET value = '%s' WHERE key = 'descriptor'" % KNOWN_PUBLIC])
+                             "UPDATE meta SET value = '%s' WHERE key = 'descriptor'" % KNOWN_PUBLIC, trigger])
 
 
 def parse_transaction(data):
