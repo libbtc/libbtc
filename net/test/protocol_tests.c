@@ -245,6 +245,68 @@ void test_protocol_version_relay(void)
     cstr_free(s, true);
 }
 
+/* the largest values that are accepted, and the first ones that aren't */
+void test_protocol_limits(void)
+{
+    u_assert_int_eq(command_is_valid("a ~\0\0\0\0\0\0\0\0"), true); /* 0x20 and 0x7e */
+    u_assert_int_eq(command_is_valid("a\x1f\0\0\0\0\0\0\0\0\0"), false);
+
+    /* a name of 127 characters fits, a longer one isn't sent */
+    char name[129];
+    memset(name, 'a', sizeof(name));
+    name[127] = 0;
+    btc_p2p_version_msg msg, check;
+    memset(&msg, 0xff, sizeof(msg));
+    btc_p2p_msg_version_init(&msg, NULL, NULL, name, false);
+    u_assert_str_eq(msg.useragent, name);
+    name[127] = 'a';
+    name[128] = 0;
+    btc_p2p_msg_version_init(&msg, NULL, NULL, name, false);
+    u_assert_str_eq(msg.useragent, "");
+
+    /* a peer can send up to 1024 bytes, and the first 127 are kept */
+    cstring* s = cstr_new_sz(256);
+    btc_p2p_msg_version_ser(&msg, s);
+    const size_t name_position = s->len - 6; /* then the length 0, the height and the relay byte */
+    for (uint16_t len = 1024; len <= 1025; len++) {
+        cstring* longer = cstr_new_buf(s->str, name_position);
+        ser_varlen(longer, len);
+        for (uint16_t i = 0; i < len; i++)
+            cstr_append_c(longer, i == 126 ? 'y' : 'x');
+        cstr_append_buf(longer, s->str + name_position + 1, 5);
+        struct const_buffer buf = {longer->str, longer->len};
+        memset(&check, 0xff, sizeof(check));
+        u_assert_int_eq(btc_p2p_msg_version_deser(&check, &buf), len == 1024);
+        if (len == 1024) {
+            u_assert_int_eq((int)strlen(check.useragent), 127);
+            u_assert_int_eq(check.useragent[126], 'y');
+            u_assert_int_eq(buf.len, 0);
+        }
+        cstr_free(longer, true);
+    }
+    cstr_free(s, true);
+
+    /* a locator with as many hashes as the data has, but then the last hash is missing */
+    const uint32_t max_count = 101; /* like in Bitcoin Core */
+    for (uint32_t count = max_count - 1; count <= max_count + 1; count++) {
+        cstring* getheaders = cstr_new_sz(4096);
+        ser_s32(getheaders, BTC_PROTOCOL_VERSION);
+        ser_varlen(getheaders, count);
+        for (uint32_t i = 0; i < (count + 1) * BTC_HASH_LENGTH; i++)
+            cstr_append_c(getheaders, (char)i);
+        for (int missing = 0; missing <= 1; missing++) {
+            uint256 stop;
+            vector* locator = vector_new(1, btc_free);
+            struct const_buffer buf = {getheaders->str, getheaders->len - (size_t)missing};
+            u_assert_int_eq(btc_p2p_deser_msg_getheaders(locator, stop, &buf), count <= max_count && !missing);
+            if (count > max_count)
+                u_assert_int_eq((int)locator->len, 0);
+            vector_free(locator, true);
+        }
+        cstr_free(getheaders, true);
+    }
+}
+
 static cstring* cstr_from_hex(const char* hex)
 {
     int outlen = 0;

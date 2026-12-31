@@ -111,6 +111,9 @@ void test_validation_next_target(void)
     u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN * 2, 0x207fffff, &easy), 0x207fffff);
     u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN * 2, 0x20123456, &easy), 0x202468ac);
     u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN / 2, 0x207fffff, &easy), 0x203fffff);
+    /* all of the target is in the lowest 32 bits */
+    u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN / 2, 0x03123456, &easy), 0x03091a2b);
+    u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN * 2, 0x03123456, &easy), 0x032468ac);
     /* and not a target that isn't valid */
     u_assert_uint32_eq(btc_next_target_bits(0, BTC_DIFFICULTY_TIMESPAN, 0xffffffff, chain), 0x1d00ffff);
 }

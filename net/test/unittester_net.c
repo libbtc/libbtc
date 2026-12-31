@@ -40,6 +40,7 @@ extern void test_protocol(void);
 extern void test_protocol_address(void);
 extern void test_protocol_msghdr(void);
 extern void test_protocol_version_relay(void);
+extern void test_protocol_limits(void);
 extern void test_sec_protocol(void);
 extern void test_scan_order(void);
 extern void test_scan_requests(void);
@@ -152,6 +153,7 @@ int main(void)
     u_run_test(test_protocol_address);
     u_run_test(test_protocol_msghdr);
     u_run_test(test_protocol_version_relay);
+    u_run_test(test_protocol_limits);
     u_run_test(test_net_basics_plus_download_block);
     u_run_test(test_net_sigpipe);
     u_run_test(test_net_receive_framing);
