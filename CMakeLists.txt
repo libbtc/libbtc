@@ -548,6 +548,7 @@ IF(USE_TESTS)
         test/error_tests.c
         test/hash_tests.c
         test/kdf_tests.c
+        test/limit_tests.c
         test/memory_tests.c
         test/message_tests.c
         test/random_tests.c
