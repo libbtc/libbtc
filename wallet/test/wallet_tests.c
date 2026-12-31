@@ -787,6 +787,8 @@ void test_wallet_damaged_file(void)
         {"DROP TRIGGER secrets_update; UPDATE secrets SET value = zeroblob(1000)", BTC_ERR_INVALID_DATA},
         {"DROP TRIGGER secrets_update; UPDATE secrets SET type = 'words'", BTC_ERR_NEWER_VERSION},
         {"DROP TRIGGER secrets_update; UPDATE secrets SET salt = zeroblob(16)", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = value || x'00' WHERE key = 'genesis'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 4294967296 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA}, /* 0 with 32 bits */
         {"DELETE FROM meta WHERE key = 'descriptor'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = 'wpkh(xpub' WHERE key = 'descriptor'", BTC_ERR_INVALID_DATA},
         /* a private key, and the public key of another wallet (vector 1 of BIP32) */
@@ -841,6 +843,8 @@ void test_wallet_damaged_content(void)
         {"UPDATE txs SET raw = x''", BTC_ERR_INVALID_DATA},
         {"UPDATE txs SET raw = raw || x'00'", BTC_ERR_INVALID_DATA},
         {"UPDATE txs SET raw = (SELECT raw FROM txs WHERE height = 2) WHERE height = 1", BTC_ERR_INVALID_DATA},
+        /* the txid of another transaction */
+        {"UPDATE outputs SET txid = zeroblob(32) WHERE spent_by IS NULL; UPDATE outputs SET spent_by = zeroblob(32) WHERE spent_by IS NOT NULL; UPDATE txs SET txid = zeroblob(32) WHERE height = 2", BTC_ERR_INVALID_DATA},
         {"UPDATE txs SET position = -1", BTC_ERR_INVALID_DATA},
         {"UPDATE txs SET time = 'now'", BTC_ERR_INVALID_DATA},
         {"UPDATE txs SET height = 3 WHERE height = 2", BTC_ERR_INVALID_DATA}, /* there is no such block */
@@ -859,6 +863,8 @@ void test_wallet_damaged_content(void)
         {"UPDATE outputs SET n = 0", BTC_ERR_INVALID_DATA}, /* this one isn't ours */
         {"UPDATE outputs SET n = 2", BTC_ERR_INVALID_DATA},
         {"INSERT INTO outputs (txid, n, value, branch, key_index) SELECT txid, 5, 1, 0, 0 FROM outputs", BTC_ERR_INVALID_DATA},
+        /* more rows than the transaction has outputs */
+        {"INSERT INTO outputs (txid, n, value, branch, key_index) SELECT txid, 0, 1, 0, 0 FROM outputs UNION ALL SELECT txid, 2, 1, 0, 0 FROM outputs UNION ALL SELECT txid, 3, 1, 0, 0 FROM outputs", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks WHERE height = 1", BTC_ERR_INVALID_DATA},
         {"DELETE FROM blocks WHERE height = 2", BTC_ERR_INVALID_DATA},
@@ -905,6 +911,80 @@ void test_wallet_damaged_content(void)
     u_assert_int_eq(count == 2 && outputs[0].value == 5 && outputs[0].spent && outputs[1].value == 1 && !outputs[1].spent, true);
     btc_free(outputs);
     btc_wallet_close(wallet);
+    remove_files();
+}
+#endif
+
+#ifdef WITH_SQLITE
+/* the first number that a statement returns, or -1. Only while the wallet is closed */
+static sqlite3_int64 query_file(const char* sql)
+{
+    sqlite3* db;
+    sqlite3_stmt* statement = NULL;
+    sqlite3_int64 result = -1;
+    if (sqlite3_open(WALLET_FILE, &db) == SQLITE_OK && sqlite3_prepare_v2(db, sql, -1, &statement, NULL) == SQLITE_OK &&
+        sqlite3_step(statement) == SQLITE_ROW)
+        result = sqlite3_column_int64(statement, 0);
+    sqlite3_finalize(statement);
+    sqlite3_close(db);
+    return result;
+}
+
+/* The wallet calculates value and spent_by itself, but other programs read them. Blocks are only kept as long as a
+   reorganization can need them */
+void test_wallet_tables(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(4, free_block);
+    uint256 txid;
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 1), true);
+    /* block 1 pays to two keys, and the second input of block 2 spends the second one of these outputs */
+    test_block* block = new_block(vector_idx(chain, 0));
+    btc_tx* tx = add_tx(block);
+    add_foreign_input(tx);
+    pay_to_others(tx, 3);
+    pay_to_key(tx, 0, 5);
+    pay_to_key(tx, 1, 6);
+    btc_tx_hash(tx, txid);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 1, block), BTC_OK);
+    block = new_block(block);
+    tx = add_tx(block);
+    add_foreign_input(tx);
+    add_input(tx, txid, 2);
+    pay_to_others(tx, 4);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 2, block), BTC_OK);
+    u_assert_int_eq(btc_wallet_close(wallet), BTC_OK);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM outputs"), 2);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM outputs WHERE n = 1 AND value = 5 AND branch = 0 AND key_index = 0 AND spent_by IS NULL"), 1);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM outputs JOIN txs ON txs.txid = spent_by WHERE n = 2 AND value = 6 AND branch = 0 AND key_index = 1 AND height = 2"), 1);
+
+    /* without block 2, nothing is spent */
+    u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    vector_resize(chain, 2);
+    vector_add(chain, new_block(vector_idx(chain, 1)));
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 2, get_chain_hash, chain, NULL), BTC_OK);
+    u_assert_int_eq(btc_wallet_close(wallet), BTC_OK);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM outputs WHERE spent_by IS NULL"), 2);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM txs"), 1);
+    u_assert_int_eq((int)query_file("SELECT max(height) FROM blocks"), 1);
+
+    /* the old blocks are deleted, their transactions aren't */
+    u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    vector_resize(chain, 2);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, BTC_WALLET_MAX_REORG + 5), true);
+    u_assert_int_eq(btc_wallet_close(wallet), BTC_OK);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM blocks"), BTC_WALLET_MAX_REORG + 1);
+    u_assert_int_eq((int)query_file("SELECT min(height) FROM blocks"), 6);
+    u_assert_int_eq((int)query_file("SELECT count(*) FROM txs"), 1);
+
+    /* a time before 1970 means that all blocks are needed */
+    u_assert_int_eq(change_file("UPDATE meta SET value = -5 WHERE key = 'birthday'"), true);
+    u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_uint32_eq(btc_wallet_get_scan_start_time(wallet), 0);
+    btc_wallet_close(wallet);
+    vector_free(chain, true);
     remove_files();
 }
 #endif
