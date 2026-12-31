@@ -28,8 +28,10 @@ static const uint64_t SCAN_START_GAP_S = 2 * 60 * 60;
 static const uint32_t COINBASE_MATURITY = 100;
 /* writing to the disk is slow, so it isn't done for each block without a transaction for us */
 static const uint64_t MAX_COMMIT_DELAY_S = 5;
-/* indexes above are for hardened keys */
-static const uint32_t MAX_KEYS = 0x80000000;
+/* Indexes from 2^31 on are for hardened keys, but the wallet can't have that many keys. Their list has up to twice the
+   necessary size, and its table has twice as many slots as the list: the number of slots has to fit into 32 bits, and
+   the sizes in bytes into size_t. That is up to 40 bytes per key for the list, and 16 for the table */
+static const uint32_t MAX_KEYS = SIZE_MAX / 64 < 0x40000000 ? (uint32_t)(SIZE_MAX / 64) : 0x40000000;
 static const int64_t MAX_MONEY = 21000000 * (int64_t)100000000;
 
 /* 128 MB of memory, and about 0.1 to 0.5 seconds. They are stored in the file, so new files can use more later */

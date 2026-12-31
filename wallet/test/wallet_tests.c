@@ -780,6 +780,9 @@ void test_wallet_damaged_file(void)
         {"UPDATE meta SET value = 'many' WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = -1 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
         {"UPDATE meta SET value = 2147483648 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 2147483548 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 1073741725 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 1073741725 WHERE key = 'next_change_index'", BTC_ERR_INVALID_DATA},
         {"DROP TABLE secrets", BTC_ERR_INVALID_DATA},
         {"DROP TABLE outputs", BTC_ERR_INVALID_DATA},
         {"DROP TRIGGER secrets_update; UPDATE secrets SET value = 'wpkh(xprv'", BTC_ERR_INVALID_DATA},
@@ -1077,6 +1080,8 @@ void test_wallet_damaged_records(void)
         {2, 2, "02", -1, BTC_OK},
         {2, 2, "09", -1, BTC_ERR_INVALID_DATA}, /* the next record is smaller */
         {2, 2, "00000080", -1, BTC_ERR_INVALID_DATA},
+        {2, 2, "9cffff7f", -1, BTC_ERR_INVALID_DATA}, /* fewer than 2^31 keys, but more than the lists can hold */
+        {2, 2, "9dffff3f", -1, BTC_ERR_INVALID_DATA},
         {2, 1, "01", -1, BTC_OK}, /* the other branch */
         {2, 1, "02", -1, BTC_ERR_INVALID_DATA},
         {2, 1, "ff", -1, BTC_ERR_INVALID_DATA},
